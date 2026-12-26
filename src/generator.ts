@@ -1,5 +1,6 @@
 import { PRESETS, PRESET_IDS, type PresetId } from './presets.ts';
 import type { CoverageRect, PinPattern, SolverConfig } from './solver2d.ts';
+import { drawPaintingVariant } from './paintingPool.ts';
 
 export interface Palette {
   name: string;
@@ -65,11 +66,13 @@ export interface BoxSpec {
   depth: number;
 }
 
-export type ItemKind = 'gpu' | 'cpu' | 'smartphone' | 'headphones' | 'gamepad' | 'camera' | 'rifle' | 'dildo';
+export type ItemKind = 'gpu' | 'cpu' | 'smartphone' | 'headphones' | 'gamepad' | 'camera' | 'rifle' | 'dildo' | 'painting';
 
 export interface ItemSpec {
   kind: ItemKind;
   name: string;
+  /** Meme indices (0-based) shown in a 2x2 photo collage; only set for paintings. */
+  photos?: number[];
 }
 
 export interface ItemDef extends ItemSpec {
@@ -87,6 +90,7 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   camera: { kind: 'camera', name: 'Фотоаппарат', boxWidth: 1.2, boxHeight: 0.9, boxDepth: 0.5 },
   rifle: { kind: 'rifle', name: 'Автомат', boxWidth: 2.25, boxHeight: 0.72, boxDepth: 0.36 },
   dildo: { kind: 'dildo', name: 'Дилдо', boxWidth: 0.68, boxHeight: 0.92, boxDepth: 0.4 },
+  painting: { kind: 'painting', name: 'Картина с мемами', boxWidth: 1.4, boxHeight: 1.6, boxDepth: 0.18 },
 };
 
 export interface WrapperSpec {
@@ -143,7 +147,7 @@ function randomPastelColor(rng: Rng): number {
 
 export type Rng = () => number;
 
-function pickFrom<T>(items: T[], rng: Rng): T {
+function pickFrom<T>(items: readonly T[], rng: Rng): T {
   return items[Math.min(items.length - 1, Math.floor(rng() * items.length))];
 }
 
@@ -162,6 +166,18 @@ const PRESET_WEIGHTS: Array<[PresetId, number]> = [
   ['mattePaper', 0.34],
   ['mirrorFoil', 0.3],
 ];
+
+// Four tickets out of twelve: the painting drops three times as often (1/3)
+// as each of the other gifts did before.
+const PAINTING_WEIGHT = 4;
+
+function pickItem(rng: Rng): ItemDef {
+  const entries = Object.values(ITEMS).map((def): [ItemDef, number] => [
+    def,
+    def.kind === 'painting' ? PAINTING_WEIGHT : 1,
+  ]);
+  return pickWeighted(entries, rng);
+}
 
 export function solverConfigFor(
   presetId: PresetId,
@@ -190,8 +206,11 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const giftNumber = openedCount + 1;
   const rare = openedCount > 0 && giftNumber % 8 === 0;
   const palette = pickFrom(PALETTES, rng);
-  const item = pickFrom(Object.values(ITEMS), rng);
-  const box: BoxSpec = { width: item.boxWidth, height: item.boxHeight, depth: item.boxDepth };
+  const picked = pickItem(rng);
+  const item: ItemSpec = picked.kind === 'painting'
+    ? { kind: picked.kind, name: picked.name, photos: [...drawPaintingVariant(rng)] }
+    : picked;
+  const box: BoxSpec = { width: picked.boxWidth, height: picked.boxHeight, depth: picked.boxDepth };
   const boxColor = randomPastelColor(rng);
 
   if (openedCount === 0) {

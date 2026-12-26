@@ -1,0 +1,90 @@
+import * as THREE from 'three';
+import { MEME_COUNT, memeAssetUrl } from './memes.ts';
+
+// Matches the 0.484 x 0.584 photo openings of the 2x2 painting frame.
+const PHOTO_TEXTURE_WIDTH = 544;
+const PHOTO_TEXTURE_HEIGHT = 656;
+const PAPER_COLOR = '#f4efe5';
+const PLACEHOLDER_INK = '#c7bcaa';
+
+const textures = new Map<number, THREE.CanvasTexture>();
+
+function fillPaper(ctx: CanvasRenderingContext2D): void {
+  ctx.fillStyle = PAPER_COLOR;
+  ctx.fillRect(0, 0, PHOTO_TEXTURE_WIDTH, PHOTO_TEXTURE_HEIGHT);
+}
+
+function drawPlaceholder(ctx: CanvasRenderingContext2D): void {
+  fillPaper(ctx);
+  ctx.strokeStyle = '#e3dbcd';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, PHOTO_TEXTURE_WIDTH - 6, PHOTO_TEXTURE_HEIGHT - 6);
+  ctx.fillStyle = PLACEHOLDER_INK;
+  ctx.font = '700 42px Manrope, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('МЕМ 2026', PHOTO_TEXTURE_WIDTH / 2, PHOTO_TEXTURE_HEIGHT / 2);
+}
+
+function drawMeme(ctx: CanvasRenderingContext2D, image: HTMLImageElement): void {
+  const width = PHOTO_TEXTURE_WIDTH;
+  const height = PHOTO_TEXTURE_HEIGHT;
+  fillPaper(ctx);
+
+  const inset = 14;
+  const scale = Math.min(
+    (width - inset * 2) / Math.max(1, image.naturalWidth),
+    (height - inset * 2) / Math.max(1, image.naturalHeight),
+  );
+  const drawWidth = image.naturalWidth * scale;
+  const drawHeight = image.naturalHeight * scale;
+  const x = (width - drawWidth) / 2;
+  const y = (height - drawHeight) / 2;
+
+  // A small print-like border with a soft shadow so any aspect ratio sits nicely in the mount.
+  const border = 7;
+  ctx.save();
+  ctx.shadowColor = 'rgba(42, 32, 22, 0.38)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 5;
+  ctx.fillStyle = '#fffdf8';
+  ctx.fillRect(x - border, y - border, drawWidth + border * 2, drawHeight + border * 2);
+  ctx.restore();
+
+  ctx.drawImage(image, x, y, drawWidth, drawHeight);
+  ctx.strokeStyle = 'rgba(42, 32, 22, 0.2)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, drawWidth, drawHeight);
+  ctx.strokeStyle = 'rgba(42, 32, 22, 0.12)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x - border, y - border, drawWidth + border * 2, drawHeight + border * 2);
+}
+
+export function getMemeTexture(index: number): THREE.CanvasTexture {
+  const normalized = ((Math.trunc(index) % MEME_COUNT) + MEME_COUNT) % MEME_COUNT;
+  const cached = textures.get(normalized);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = PHOTO_TEXTURE_WIDTH;
+  canvas.height = PHOTO_TEXTURE_HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  drawPlaceholder(ctx);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  textures.set(normalized, texture);
+
+  const image = new Image();
+  image.decoding = 'async';
+  image.onload = () => {
+    drawMeme(ctx, image);
+    texture.needsUpdate = true;
+  };
+  image.src = memeAssetUrl(normalized);
+  return texture;
+}

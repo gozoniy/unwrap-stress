@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PRESETS, type WrapperMapping, type WrapperPreset } from './presets.ts';
 import type { BreakEvent, Solver2D } from './solver2d.ts';
 import type { GiftSpec, ItemSpec, Palette, WrapperSpec } from './generator.ts';
+import { getMemeTexture } from './memeTextures.ts';
 import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
@@ -19,6 +20,11 @@ function clamp01(value: number): number {
 function easeOutCubic(value: number): number {
   const t = 1 - clamp01(value);
   return 1 - t * t * t;
+}
+
+function easeInOutCubic(value: number): number {
+  const t = clamp01(value);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -341,6 +347,8 @@ export class GameView {
   private gift: GiftSpec | null = null;
   private boxRoot: THREE.Group | null = null;
   private itemGroup: THREE.Group | null = null;
+  private itemTilt: THREE.Group | null = null;
+  private itemIsPainting = false;
   private frontPanel: THREE.Mesh | null = null;
   private frontPanelMaterial: THREE.MeshStandardMaterial | null = null;
   private underlayerMesh: THREE.Mesh | null = null;
@@ -808,6 +816,15 @@ export class GameView {
     this.itemGroup.position.lerpVectors(this.itemStartLocal, this.itemEndLocal, move);
     const scale = lerp(this.itemStartScale, this.itemEndScale, move);
     this.itemGroup.scale.setScalar(scale);
+    if (this.itemIsPainting && this.itemTilt) {
+      // Let the painting float out lying flat first, then raise it to face the player.
+      const stand = easeInOutCubic((t - 0.14) / 0.6);
+      this.itemTilt.rotation.x = (Math.PI / 2) * stand;
+      const settle = Math.max(0, t - 0.74);
+      const damping = Math.exp(-settle * 5.5);
+      this.itemGroup.rotation.z = Math.sin(settle * 7.5) * damping * 0.07;
+      return;
+    }
     const settle = t - 0.42;
     if (settle > 0) {
       const damping = Math.exp(-settle * 5.5);
@@ -1007,23 +1024,37 @@ export class GameView {
     const fitY = (d - 2 * e - 0.03) / Math.max(0.001, itemSize.y);
     this.itemStartScale = Math.max(0.2, Math.min(1, fitX, fitDepth, fitY) * 0.95);
     this.itemEndScale = Math.min(1.55, Math.max(0.95, this.itemStartScale * 1.35));
-    this.itemStartLocal.set(0, -h / 2 + e + 0.32, -d / 2);
+    const isPainting = gift.item.kind === 'painting';
+    if (isPainting) {
+      // Paintings start lying flat on the bottom of the box and stand up on reveal.
+      this.itemStartLocal.set(0, 0, -d + 0.065);
+    } else {
+      this.itemStartLocal.set(0, -h / 2 + e + 0.32, -d / 2);
+    }
     this.itemEndLocal.set(0, 0.14, 0.62);
     this.revealFitPoints.length = 0;
     const end = this.itemEndScale;
     for (const sx of [-1, 1]) {
       for (const sy of [-1, 1]) {
         for (const sz of [-1, 1]) {
-          this.revealFitPoints.push([
-            (sx * itemSize.x * end) / 2,
-            BOX_Y + this.itemEndLocal.z + (sy * itemSize.y * end) / 2,
-            -this.itemEndLocal.y + (sz * itemSize.z * end) / 2,
-          ]);
+          if (isPainting) {
+            this.revealFitPoints.push([
+              (sx * itemSize.x * end) / 2,
+              BOX_Y + this.itemEndLocal.z + (sz * itemSize.z * end) / 2,
+              -this.itemEndLocal.y - (sy * itemSize.y * end) / 2,
+            ]);
+          } else {
+            this.revealFitPoints.push([
+              (sx * itemSize.x * end) / 2,
+              BOX_Y + this.itemEndLocal.z + (sy * itemSize.y * end) / 2,
+              -this.itemEndLocal.y + (sz * itemSize.z * end) / 2,
+            ]);
+          }
         }
       }
     }
     const itemTilt = new THREE.Group();
-    itemTilt.rotation.x = Math.PI / 2;
+    itemTilt.rotation.x = isPainting ? 0 : Math.PI / 2;
     itemTilt.add(item);
     const itemMount = new THREE.Group();
     itemMount.position.copy(this.itemStartLocal);
@@ -1033,6 +1064,8 @@ export class GameView {
 
     this.boxRoot = root;
     this.itemGroup = itemMount;
+    this.itemTilt = itemTilt;
+    this.itemIsPainting = isPainting;
     this.frontPanel = panel;
     this.frontPanelMaterial = frontMat;
     this.boxWallMaterial = coverMat;
@@ -1244,6 +1277,86 @@ export class GameView {
         add(new THREE.TorusGeometry(0.158, 0.02, 10, 28), accent, 0, -0.29, 0, Math.PI / 2);
         break;
       }
+      case 'painting': {
+        // A wooden collage frame with a cream mount and a 2x2 grid of meme photos.
+        const outerW = 1.24;
+        const outerH = 1.44;
+        const depth = 0.1;
+        const frameBar = 0.065;
+        const lip = 0.013;
+        const openW = outerW - 2 * frameBar - 2 * lip;
+        const openH = outerH - 2 * frameBar - 2 * lip;
+        const matMargin = 0.04;
+        const photoGap = 0.036;
+        const photoW = (openW - 2 * matMargin - photoGap) / 2;
+        const photoH = (openH - 2 * matMargin - photoGap) / 2;
+
+        const wood = new THREE.MeshStandardMaterial({
+          color: 0x4a3120,
+          roughness: 0.36,
+          metalness: 0.12,
+          envMap: this.envMap,
+          envMapIntensity: 0.7,
+        });
+        const gilded = new THREE.MeshStandardMaterial({
+          color: palette.accent,
+          roughness: 0.26,
+          metalness: 0.78,
+          envMap: this.envMap,
+          envMapIntensity: 1.3,
+        });
+        const mount = new THREE.MeshStandardMaterial({
+          color: 0xf3eee3,
+          roughness: 0.94,
+          metalness: 0,
+        });
+        const backing = new THREE.MeshStandardMaterial({
+          color: 0x2f2118,
+          roughness: 0.72,
+          metalness: 0.05,
+        });
+
+        add(new THREE.BoxGeometry(outerW, frameBar, depth), wood, 0, outerH / 2 - frameBar / 2, 0);
+        add(new THREE.BoxGeometry(outerW, frameBar, depth), wood, 0, -outerH / 2 + frameBar / 2, 0);
+        add(new THREE.BoxGeometry(frameBar, outerH - 2 * frameBar, depth), wood, -outerW / 2 + frameBar / 2, 0, 0);
+        add(new THREE.BoxGeometry(frameBar, outerH - 2 * frameBar, depth), wood, outerW / 2 - frameBar / 2, 0, 0);
+
+        const lipX = outerW / 2 - frameBar - lip / 2;
+        const lipY = outerH / 2 - frameBar - lip / 2;
+        const lipZ = 0.004;
+        const lipDepth = depth - 0.004;
+        add(new THREE.BoxGeometry(outerW - 2 * frameBar, lip, lipDepth), gilded, 0, lipY, lipZ);
+        add(new THREE.BoxGeometry(outerW - 2 * frameBar, lip, lipDepth), gilded, 0, -lipY, lipZ);
+        add(new THREE.BoxGeometry(lip, outerH - 2 * frameBar - 2 * lip, lipDepth), gilded, -lipX, 0, lipZ);
+        add(new THREE.BoxGeometry(lip, outerH - 2 * frameBar - 2 * lip, lipDepth), gilded, lipX, 0, lipZ);
+
+        add(new THREE.BoxGeometry(outerW - 0.004, outerH - 0.004, 0.02), backing, 0, 0, -depth / 2 + 0.01);
+        add(new THREE.PlaneGeometry(outerW - 2 * frameBar, outerH - 2 * frameBar), mount, 0, 0, 0.0452);
+
+        const photos = spec.photos ?? [];
+        const offsetX = (photoW + photoGap) / 2;
+        const offsetY = (photoH + photoGap) / 2;
+        const slots: Array<[number, number]> = [
+          [-offsetX, offsetY],
+          [offsetX, offsetY],
+          [-offsetX, -offsetY],
+          [offsetX, -offsetY],
+        ];
+        for (let slot = 0; slot < slots.length; slot += 1) {
+          const photoIndex = photos[slot];
+          const photoMaterial = new THREE.MeshStandardMaterial({
+            color: photoIndex === undefined ? 0xe3dccf : 0xffffff,
+            map: photoIndex === undefined ? null : getMemeTexture(photoIndex),
+            roughness: 0.58,
+            metalness: 0,
+            envMap: this.envMap,
+            envMapIntensity: 0.3,
+          });
+          const [px, py] = slots[slot];
+          add(new THREE.PlaneGeometry(photoW, photoH), photoMaterial, px, py, 0.0486);
+        }
+        break;
+      }
     }
 
     group.traverse((child) => {
@@ -1266,6 +1379,8 @@ export class GameView {
     this.revealFitPoints.length = 0;
     this.boxRoot = null;
     this.itemGroup = null;
+    this.itemTilt = null;
+    this.itemIsPainting = false;
     this.frontPanel = null;
     this.frontPanelMaterial = null;
     this.boxWallMaterial = null;
