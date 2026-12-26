@@ -1,0 +1,195 @@
+import { PRESETS, PRESET_IDS, type PresetId } from './presets.ts';
+import type { CoverageRect, PinPattern, SolverConfig } from './solver2d.ts';
+
+export interface Palette {
+  name: string;
+  wrap: number;
+  box: number;
+  boxInner: number;
+  accent: number;
+  item: number;
+  confetti: number[];
+}
+
+export const PALETTES: Palette[] = [
+  {
+    name: 'ruby',
+    wrap: 0xb81e4f,
+    box: 0xefe3d0,
+    boxInner: 0x3b2530,
+    accent: 0xe6b04a,
+    item: 0xffd166,
+    confetti: [0xffd166, 0xff6b8a, 0xffffff, 0xe6b04a],
+  },
+  {
+    name: 'emerald',
+    wrap: 0x0e8a72,
+    box: 0xf1e8da,
+    boxInner: 0x22352f,
+    accent: 0xe8c26a,
+    item: 0x52d6b0,
+    confetti: [0x52d6b0, 0xffd166, 0xffffff, 0x7be0c4],
+  },
+  {
+    name: 'sapphire',
+    wrap: 0x2d58d8,
+    box: 0xe9e4dc,
+    boxInner: 0x202b4a,
+    accent: 0xf0b95a,
+    item: 0x7aa7ff,
+    confetti: [0x7aa7ff, 0xffd166, 0xffffff, 0x4d7dff],
+  },
+  {
+    name: 'amber',
+    wrap: 0xd98a24,
+    box: 0xf5ead9,
+    boxInner: 0x3d2c1c,
+    accent: 0xb03a4b,
+    item: 0xffc857,
+    confetti: [0xffc857, 0xff7b54, 0xffffff, 0xb03a4b],
+  },
+  {
+    name: 'plum',
+    wrap: 0x8a3ff0,
+    box: 0xeee4e4,
+    boxInner: 0x30203f,
+    accent: 0xffc46b,
+    item: 0xc08bff,
+    confetti: [0xc08bff, 0xffc46b, 0xffffff, 0xf07bd1],
+  },
+];
+
+export type BoxShape = 'classic' | 'wide' | 'tall';
+
+export interface BoxSpec {
+  shape: BoxShape;
+  width: number;
+  height: number;
+  depth: number;
+}
+
+export const BOXES: Record<BoxShape, BoxSpec> = {
+  classic: { shape: 'classic', width: 1.8, height: 1.35, depth: 1.05 },
+  wide: { shape: 'wide', width: 1.95, height: 1.15, depth: 1 },
+  tall: { shape: 'tall', width: 1.55, height: 1.5, depth: 1 },
+};
+
+export type ItemShape = 'gem' | 'star' | 'ring' | 'orb' | 'crystal';
+
+export interface ItemSpec {
+  shape: ItemShape;
+  metalness: number;
+  roughness: number;
+}
+
+export const ITEMS: Record<ItemShape, ItemSpec> = {
+  gem: { shape: 'gem', metalness: 0.9, roughness: 0.12 },
+  star: { shape: 'star', metalness: 0.8, roughness: 0.2 },
+  ring: { shape: 'ring', metalness: 0.95, roughness: 0.12 },
+  orb: { shape: 'orb', metalness: 0.2, roughness: 0.15 },
+  crystal: { shape: 'crystal', metalness: 0.6, roughness: 0.1 },
+};
+
+export interface WrapperSpec {
+  presetId: PresetId;
+  palette: Palette;
+  pins: PinPattern;
+  lowTier: boolean;
+}
+
+export interface GiftSpec {
+  layers: WrapperSpec[];
+  palette: Palette;
+  box: BoxSpec;
+  item: ItemSpec;
+  rare: boolean;
+}
+
+export const REVEAL_RECT: CoverageRect = {
+  minX: -0.72,
+  maxX: 0.72,
+  minY: -0.62,
+  maxY: 0.28,
+};
+
+export const AUTO_REVEAL_COVERAGE = 0.55;
+export const BUTTON_REVEAL_COVERAGE = 0.25;
+
+export type Rng = () => number;
+
+function pickFrom<T>(items: T[], rng: Rng): T {
+  return items[Math.min(items.length - 1, Math.floor(rng() * items.length))];
+}
+
+function pickWeighted<T>(entries: Array<[T, number]>, rng: Rng): T {
+  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+  let roll = rng() * total;
+  for (const [value, weight] of entries) {
+    roll -= weight;
+    if (roll <= 0) return value;
+  }
+  return entries[entries.length - 1][0];
+}
+
+const PIN_WEIGHTS: Array<[PinPattern, number]> = [
+  ['top', 0.5],
+  ['corners', 0.25],
+  ['sides', 0.25],
+];
+
+const PRESET_WEIGHTS: Array<[PresetId, number]> = [
+  ['satin', 0.36],
+  ['mattePaper', 0.34],
+  ['mirrorFoil', 0.3],
+];
+
+export function solverConfigFor(presetId: PresetId, lowTier: boolean): SolverConfig {
+  const preset = PRESETS[presetId];
+  const config = { ...preset.solver };
+  if (lowTier) {
+    config.cols = Math.max(8, config.cols - 4);
+    config.rows = Math.max(10, config.rows - 5);
+  }
+  return config;
+}
+
+export function generateGift(openedCount: number, rng: Rng = Math.random, lowTier = false): GiftSpec {
+  const giftNumber = openedCount + 1;
+  const rare = openedCount > 0 && giftNumber % 8 === 0;
+  const palette = pickFrom(PALETTES, rng);
+  const box = pickFrom(Object.values(BOXES), rng);
+  const item = pickFrom(Object.values(ITEMS), rng);
+
+  if (openedCount === 0) {
+    return {
+      layers: [{ presetId: 'satin', palette, pins: 'top', lowTier }],
+      palette,
+      box: BOXES.classic,
+      item: ITEMS.gem,
+      rare: false,
+    };
+  }
+
+  const presetId = pickWeighted(PRESET_WEIGHTS, rng);
+  const pins = pickWeighted(PIN_WEIGHTS, rng);
+  const layers: WrapperSpec[] = [{ presetId, palette, pins, lowTier }];
+
+  if (rare) {
+    const innerPreset = pickWeighted(
+      PRESET_WEIGHTS.filter(([id]) => id !== presetId),
+      rng,
+    );
+    let innerPalette = pickFrom(PALETTES, rng);
+    if (innerPalette.name === palette.name) {
+      innerPalette = PALETTES[(PALETTES.indexOf(palette) + 2) % PALETTES.length];
+    }
+    const innerPins = pickWeighted(PIN_WEIGHTS, rng);
+    layers.push({ presetId: innerPreset, palette: innerPalette, pins: innerPins, lowTier });
+  }
+
+  return { layers, palette, box, item, rare };
+}
+
+export function allPresetIds(): PresetId[] {
+  return PRESET_IDS.slice();
+}
