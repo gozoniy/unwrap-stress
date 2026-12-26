@@ -27,6 +27,7 @@ const STORAGE_KEY = 'unwrap-stress-count';
 const STEP = 1 / 60;
 const REVEAL_READY_MS = 1000;
 const BETWEEN_MS = 230;
+const UNWRAP_TOTAL_MS = 630;
 const WALL_OPEN_DISTANCE = 0.24;
 
 type Phase = 'wrapping' | 'between' | 'wall' | 'reveal' | 'next';
@@ -198,18 +199,19 @@ function clearLayer(): void {
   if (layerIndex < gift.layers.length - 1) {
     betweenTarget = 'layer';
     view.fadeWrapper(0.22);
+    betweenUntil = performance.now() + BETWEEN_MS;
   } else {
     betweenTarget = 'wall';
     view.fadeWrapper(0.2);
+    view.unwrapBox(0.22);
+    betweenUntil = performance.now() + UNWRAP_TOTAL_MS;
   }
-  betweenUntil = performance.now() + BETWEEN_MS;
 }
 
 function enterWall(): void {
   phase = 'wall';
   solver = null;
   view.setUnderlayer(null);
-  view.unwrapBox();
   wallPointerId = null;
   wallDx = 0;
   wallDy = 0;

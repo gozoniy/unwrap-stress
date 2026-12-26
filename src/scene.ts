@@ -238,9 +238,20 @@ export class GameView {
   private frontPanelMaterial: THREE.MeshStandardMaterial | null = null;
   private underlayerMesh: THREE.Mesh | null = null;
   private underlayerMaterial: THREE.MeshStandardMaterial | null = null;
-  private boxWallMeshes: THREE.Mesh[] = [];
   private boxWallMaterial: THREE.MeshStandardMaterial | null = null;
-  private boxWhiteMaterial: THREE.MeshStandardMaterial | null = null;
+  private readonly boxBaseColor = new THREE.Color(0xf1efea);
+  private boxUnwrapPending = false;
+  private boxUnwrapActive = false;
+  private boxUnwrapDelay = 0;
+  private boxUnwrapTime = 0;
+  private readonly boxFromColor = new THREE.Color();
+  private boxFromMetalness = 0;
+  private boxFromRoughness = 0;
+  private boxFromEnv = 0;
+  private boxFromClearcoat = 0;
+  private boxFromClearcoatRoughness = 0;
+  private boxFromSheen = 0;
+  private boxFromSheenRoughness = 0;
   private pbrDebug: PbrDebugInfo | null = null;
   private readonly itemStartLocal = new THREE.Vector3();
   private readonly itemEndLocal = new THREE.Vector3();
@@ -549,6 +560,7 @@ export class GameView {
     }
 
     this.updateWrapperFade(dt);
+    this.updateBoxUnwrap(dt);
     this.syncWrapper();
     this.updateWall(dt);
     this.updateItemReveal(dt);
@@ -682,12 +694,80 @@ export class GameView {
     this.underlayerMaterial = null;
   }
 
-  unwrapBox(): void {
-    if (!this.boxWhiteMaterial || !this.boxWallMaterial) return;
-    for (const mesh of this.boxWallMeshes) mesh.material = this.boxWhiteMaterial;
-    this.boxWallMeshes = [];
-    this.boxWallMaterial.dispose();
-    this.boxWallMaterial = null;
+  unwrapBox(delay = 0): void {
+    if (!this.boxWallMaterial) return;
+    this.boxUnwrapPending = true;
+    this.boxUnwrapActive = false;
+    this.boxUnwrapDelay = Math.max(0, delay);
+    this.boxUnwrapTime = 0;
+    if (this.boxUnwrapDelay === 0) this.beginBoxUnwrap();
+  }
+
+  private beginBoxUnwrap(): void {
+    this.boxUnwrapPending = false;
+    const material = this.boxWallMaterial;
+    if (!material) return;
+    this.boxFromColor.copy(material.color);
+    this.boxFromMetalness = material.metalness;
+    this.boxFromRoughness = material.roughness;
+    this.boxFromEnv = material.envMapIntensity;
+    if (material instanceof THREE.MeshPhysicalMaterial) {
+      this.boxFromClearcoat = material.clearcoat;
+      this.boxFromClearcoatRoughness = material.clearcoatRoughness;
+      this.boxFromSheen = material.sheen;
+      this.boxFromSheenRoughness = material.sheenRoughness;
+    } else {
+      this.boxFromClearcoat = 0;
+      this.boxFromClearcoatRoughness = 0.5;
+      this.boxFromSheen = 0;
+      this.boxFromSheenRoughness = 0.5;
+    }
+    material.map = null;
+    material.bumpMap = null;
+    material.roughnessMap = null;
+    material.bumpScale = 0;
+    material.needsUpdate = true;
+    this.boxUnwrapTime = 0;
+    this.boxUnwrapActive = true;
+  }
+
+  private updateBoxUnwrap(dt: number): void {
+    if (this.boxUnwrapPending) {
+      this.boxUnwrapDelay -= dt;
+      if (this.boxUnwrapDelay <= 0) this.beginBoxUnwrap();
+    }
+    if (!this.boxUnwrapActive) return;
+    const material = this.boxWallMaterial;
+    if (!material) {
+      this.boxUnwrapActive = false;
+      return;
+    }
+    this.boxUnwrapTime += dt;
+    const t = Math.min(1, this.boxUnwrapTime / 0.36);
+    const k = t * t * (3 - 2 * t);
+    material.color.copy(this.boxFromColor).lerp(this.boxBaseColor, k);
+    material.metalness = lerp(this.boxFromMetalness, 0.04, k);
+    material.roughness = lerp(this.boxFromRoughness, 0.62, k);
+    material.envMapIntensity = lerp(this.boxFromEnv, 0, k);
+    if (material instanceof THREE.MeshPhysicalMaterial) {
+      material.clearcoat = lerp(this.boxFromClearcoat, 0, k);
+      material.clearcoatRoughness = lerp(this.boxFromClearcoatRoughness, 0.5, k);
+      material.sheen = lerp(this.boxFromSheen, 0, k);
+      material.sheenRoughness = lerp(this.boxFromSheenRoughness, 0.5, k);
+    }
+    if (t >= 1) {
+      material.color.copy(this.boxBaseColor);
+      material.metalness = 0.04;
+      material.roughness = 0.62;
+      material.envMapIntensity = 0;
+      if (material instanceof THREE.MeshPhysicalMaterial) {
+        material.clearcoat = 0;
+        material.clearcoatRoughness = 0.5;
+        material.sheen = 0;
+        material.sheenRoughness = 0.5;
+      }
+      this.boxUnwrapActive = false;
+    }
   }
 
   private buildBox(gift: GiftSpec): void {
@@ -710,11 +790,7 @@ export class GameView {
       metalness: 0,
       side: THREE.FrontSide,
     });
-    const whiteMat = new THREE.MeshStandardMaterial({
-      color: gift.boxColor,
-      roughness: 0.62,
-      metalness: 0.04,
-    });
+    this.boxBaseColor.setHex(gift.boxColor);
     const frontMat = new THREE.MeshStandardMaterial({
       color: gift.boxColor,
       roughness: 0.62,
@@ -748,13 +824,11 @@ export class GameView {
     const d = box.depth;
     const e = INNER_INSET;
 
-    const wallMeshes = [
-      addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, h / 2, -d / 2, -Math.PI / 2, 0),
-      addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, -h / 2, -d / 2, Math.PI / 2, 0),
-      addPlane(new THREE.PlaneGeometry(d, h), coverMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2),
-      addPlane(new THREE.PlaneGeometry(d, h), coverMat, w / 2, 0, -d / 2, 0, Math.PI / 2),
-      addPlane(new THREE.PlaneGeometry(w, h), coverMat, 0, 0, -d, 0, Math.PI),
-    ];
+    addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, h / 2, -d / 2, -Math.PI / 2, 0);
+    addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, -h / 2, -d / 2, Math.PI / 2, 0);
+    addPlane(new THREE.PlaneGeometry(d, h), coverMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2);
+    addPlane(new THREE.PlaneGeometry(d, h), coverMat, w / 2, 0, -d / 2, 0, Math.PI / 2);
+    addPlane(new THREE.PlaneGeometry(w, h), coverMat, 0, 0, -d, 0, Math.PI);
 
     addPlane(new THREE.PlaneGeometry(w - 2 * e, h - 2 * e), innerMat, 0, 0, -d + e, 0, 0, false);
     addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, h / 2 - e, -d / 2, Math.PI / 2, 0, false);
@@ -784,9 +858,11 @@ export class GameView {
     this.itemGroup = itemMount;
     this.frontPanel = panel;
     this.frontPanelMaterial = frontMat;
-    this.boxWallMeshes = wallMeshes;
     this.boxWallMaterial = coverMat;
-    this.boxWhiteMaterial = whiteMat;
+    this.boxUnwrapPending = false;
+    this.boxUnwrapActive = false;
+    this.boxUnwrapDelay = 0;
+    this.boxUnwrapTime = 0;
     this.wallMode = 'idle';
     this.wallT = 0;
     this.wallOffset.set(0, 0);
@@ -870,9 +946,9 @@ export class GameView {
     this.itemGroup = null;
     this.frontPanel = null;
     this.frontPanelMaterial = null;
-    this.boxWallMeshes = [];
     this.boxWallMaterial = null;
-    this.boxWhiteMaterial = null;
+    this.boxUnwrapPending = false;
+    this.boxUnwrapActive = false;
     this.wallMode = 'idle';
     this.wallT = 0;
     this.wallOffset.set(0, 0);
