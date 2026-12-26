@@ -131,7 +131,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 152px;
+  width: 228px;
+  max-width: calc(100vw - 24px);
   padding: 9px 11px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 12px;
@@ -159,4 +160,16 @@ body {
   margin: 0;
   accent-color: #ffd58a;
   cursor: pointer;
+}
+
+.pbr-debug {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #9fb0c8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
 }

@@ -9,6 +9,7 @@ const FILM_Z = 0.0005;
 const FILM_MIN_Z = 0.0002;
 const UNDERLAYER_Z = -0.01;
 const LID_Z = -0.022;
+const LID_LIFT = 0.06;
 const INNER_INSET = 0.018;
 const BOX_WHITE = 0xf1efea;
 const MAX_BOX_WIDTH = 2.3;
@@ -194,6 +195,25 @@ function createSurfaceTextures(): SurfaceTextures {
   };
 }
 
+export interface PbrDebugInfo {
+  preset: string;
+  kind: string;
+  lowTier: boolean;
+  metalness: number;
+  roughness: number;
+  roughnessMap: boolean;
+  roughnessRange: string;
+  envMap: boolean;
+  envMapIntensity: number;
+  clearcoat: number;
+  clearcoatRoughness: number;
+  sheen: number;
+  sheenRoughness: number;
+  bumpScale: number;
+  bumpMap: boolean;
+  colorMap: boolean;
+}
+
 type WallMode = 'idle' | 'dragging' | 'returning' | 'opening';
 
 export class GameView {
@@ -226,6 +246,7 @@ export class GameView {
   private boxWallMeshes: THREE.Mesh[] = [];
   private boxWallMaterial: THREE.MeshStandardMaterial | null = null;
   private boxWhiteMaterial: THREE.MeshStandardMaterial | null = null;
+  private pbrDebug: PbrDebugInfo | null = null;
   private readonly itemStartLocal = new THREE.Vector3();
   private readonly itemEndLocal = new THREE.Vector3();
   private wallMode: WallMode = 'idle';
@@ -335,6 +356,10 @@ export class GameView {
     return this.renderer.domElement;
   }
 
+  getPbrDebugInfo(): PbrDebugInfo | null {
+    return this.pbrDebug;
+  }
+
   setQuality(low: boolean): void {
     this.lowTier = low;
     const ratio = low ? 1 : Math.min(window.devicePixelRatio || 1, 2);
@@ -404,6 +429,25 @@ export class GameView {
       vertexColors: true,
       side: THREE.DoubleSide,
     });
+    const physical = material instanceof THREE.MeshPhysicalMaterial ? material : null;
+    this.pbrDebug = {
+      preset: spec.presetId,
+      kind: preset.look.kind,
+      lowTier: this.lowTier,
+      metalness: material.metalness,
+      roughness: material.roughness,
+      roughnessMap: Boolean(material.roughnessMap),
+      roughnessRange: preset.look.kind === 'satin' ? '0.24-0.45' : preset.look.kind === 'foil' ? '0.04-0.18' : '0.86-0.96',
+      envMap: Boolean(material.envMap),
+      envMapIntensity: material.envMapIntensity,
+      clearcoat: physical ? physical.clearcoat : 0,
+      clearcoatRoughness: physical ? physical.clearcoatRoughness : 0,
+      sheen: physical ? physical.sheen : 0,
+      sheenRoughness: physical ? physical.sheenRoughness : 0,
+      bumpScale: material.bumpScale,
+      bumpMap: Boolean(material.bumpMap),
+      colorMap: Boolean(material.map),
+    };
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.castShadow = true;
@@ -436,7 +480,7 @@ export class GameView {
     if (this.wallMode === 'opening' || this.wallMode === 'returning') return;
     this.wallMode = 'dragging';
     this.wallOffset.set(dx, dy);
-    this.frontPanel.position.set(dx, dy, LID_Z);
+    this.frontPanel.position.set(dx, dy, LID_Z + LID_LIFT);
   }
 
   returnWall(): void {
@@ -570,8 +614,9 @@ export class GameView {
       const k = easeOutCubic(this.wallT / 0.18);
       const x = lerp(this.wallFrom.x, 0, k);
       const y = lerp(this.wallFrom.y, 0, k);
+      const z = lerp(LID_Z + LID_LIFT, LID_Z, k);
       this.wallOffset.set(x, y);
-      this.frontPanel.position.set(x, y, LID_Z);
+      this.frontPanel.position.set(x, y, z);
       if (k >= 1) {
         this.wallMode = 'idle';
         this.wallOffset.set(0, 0);
@@ -586,7 +631,7 @@ export class GameView {
       const x = lerp(this.wallFrom.x, this.wallTarget.x, k);
       const y = lerp(this.wallFrom.y, this.wallTarget.y, k);
       this.wallOffset.set(x, y);
-      this.frontPanel.position.set(x, y, LID_Z);
+      this.frontPanel.position.set(x, y, LID_Z + LID_LIFT);
       if (this.frontPanelMaterial) {
         this.frontPanelMaterial.opacity = 1 - clamp01((raw - 0.55) / 0.45);
       }
@@ -858,7 +903,7 @@ export class GameView {
     preset: WrapperPreset,
     palette: Palette,
     options: { transparent: boolean; vertexColors: boolean; side: THREE.Side },
-  ): THREE.MeshStandardMaterial {
+  ): THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial {
     const color = new THREE.Color(palette.wrap);
     const common = {
       color,

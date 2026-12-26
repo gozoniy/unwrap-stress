@@ -21,6 +21,7 @@ const finishButton = document.querySelector<HTMLButtonElement>('#finish');
 const nextButton = document.querySelector<HTMLButtonElement>('#next');
 const strengthInput = document.querySelector<HTMLInputElement>('#strength');
 const strengthValue = document.querySelector<HTMLSpanElement>('#strength-value');
+const pbrDebugElement = document.querySelector<HTMLDivElement>('#pbr-debug');
 
 const STORAGE_KEY = 'unwrap-stress-count';
 const STEP = 1 / 60;
@@ -118,6 +119,28 @@ if (strengthInput) {
   });
 }
 
+function updatePbrDebug(): void {
+  if (!pbrDebugElement) return;
+  const info = view.getPbrDebugInfo();
+  if (!info) {
+    pbrDebugElement.textContent = 'PBR: —';
+    return;
+  }
+  const maps = [
+    info.colorMap ? 'map' : '',
+    info.bumpMap ? 'bump' : '',
+    info.roughnessMap ? 'rough' : '',
+    info.envMap ? 'env' : '',
+  ].filter(Boolean).join('+');
+  const roughness = info.roughnessMap ? `map ${info.roughnessRange}` : info.roughness.toFixed(2);
+  pbrDebugElement.textContent = [
+    `PBR: ${info.preset}${info.lowTier ? ' low' : ''} · ${info.kind}`,
+    `metal ${info.metalness.toFixed(2)} · rough ${roughness} · env ${info.envMapIntensity.toFixed(2)}`,
+    `clearcoat ${info.clearcoat.toFixed(2)}/${info.clearcoatRoughness.toFixed(2)} · sheen ${info.sheen.toFixed(2)}/${info.sheenRoughness.toFixed(2)}`,
+    `bump ${info.bumpScale.toFixed(3)} · maps ${maps}`,
+  ].join('\n');
+}
+
 function createSolverFor(spec: WrapperSpec, currentGift: GiftSpec): Solver2D {
   const config = solverConfigFor(
     spec.presetId,
@@ -140,6 +163,7 @@ function beginLayer(): void {
   filmProbes = makeCoverageProbes(filmRect, 9, 7);
   view.setUnderlayer(gift.layers[layerIndex + 1] ?? null);
   view.setWrapper(wrapperSpec, solver);
+  updatePbrDebug();
   phase = 'wrapping';
   manualAvailable = false;
   maxCoverage = 0;
