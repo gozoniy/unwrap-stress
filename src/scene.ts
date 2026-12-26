@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PRESETS, type WrapperMapping, type WrapperPreset } from './presets.ts';
 import type { BreakEvent, Solver2D } from './solver2d.ts';
 import type { GiftSpec, ItemSpec, Palette, WrapperSpec } from './generator.ts';
+import { getMemeTexture } from './memeTextures.ts';
 import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
@@ -1036,6 +1037,86 @@ export class GameView {
         add(new THREE.SphereGeometry(0.108, 20, 14), silicone, 0, 0.3, 0);
         add(new THREE.CylinderGeometry(0.17, 0.15, 0.16, 20), silicone, 0, -0.3, 0);
         add(new THREE.TorusGeometry(0.15, 0.022, 8, 24), accent, 0, -0.29, 0, Math.PI / 2);
+        break;
+      }
+      case 'painting': {
+        // A wooden collage frame with a cream mount and a 2x2 grid of meme photos.
+        const outerW = 1.24;
+        const outerH = 1.44;
+        const depth = 0.1;
+        const frameBar = 0.065;
+        const lip = 0.013;
+        const openW = outerW - 2 * frameBar - 2 * lip;
+        const openH = outerH - 2 * frameBar - 2 * lip;
+        const matMargin = 0.04;
+        const photoGap = 0.036;
+        const photoW = (openW - 2 * matMargin - photoGap) / 2;
+        const photoH = (openH - 2 * matMargin - photoGap) / 2;
+
+        const wood = new THREE.MeshStandardMaterial({
+          color: 0x4a3120,
+          roughness: 0.36,
+          metalness: 0.12,
+          envMap: this.envMap,
+          envMapIntensity: 0.7,
+        });
+        const gilded = new THREE.MeshStandardMaterial({
+          color: palette.accent,
+          roughness: 0.26,
+          metalness: 0.78,
+          envMap: this.envMap,
+          envMapIntensity: 1.3,
+        });
+        const mount = new THREE.MeshStandardMaterial({
+          color: 0xf3eee3,
+          roughness: 0.94,
+          metalness: 0,
+        });
+        const backing = new THREE.MeshStandardMaterial({
+          color: 0x2f2118,
+          roughness: 0.72,
+          metalness: 0.05,
+        });
+
+        add(new THREE.BoxGeometry(outerW, frameBar, depth), wood, 0, outerH / 2 - frameBar / 2, 0);
+        add(new THREE.BoxGeometry(outerW, frameBar, depth), wood, 0, -outerH / 2 + frameBar / 2, 0);
+        add(new THREE.BoxGeometry(frameBar, outerH - 2 * frameBar, depth), wood, -outerW / 2 + frameBar / 2, 0, 0);
+        add(new THREE.BoxGeometry(frameBar, outerH - 2 * frameBar, depth), wood, outerW / 2 - frameBar / 2, 0, 0);
+
+        const lipX = outerW / 2 - frameBar - lip / 2;
+        const lipY = outerH / 2 - frameBar - lip / 2;
+        const lipZ = 0.004;
+        const lipDepth = depth - 0.004;
+        add(new THREE.BoxGeometry(outerW - 2 * frameBar, lip, lipDepth), gilded, 0, lipY, lipZ);
+        add(new THREE.BoxGeometry(outerW - 2 * frameBar, lip, lipDepth), gilded, 0, -lipY, lipZ);
+        add(new THREE.BoxGeometry(lip, outerH - 2 * frameBar - 2 * lip, lipDepth), gilded, -lipX, 0, lipZ);
+        add(new THREE.BoxGeometry(lip, outerH - 2 * frameBar - 2 * lip, lipDepth), gilded, lipX, 0, lipZ);
+
+        add(new THREE.BoxGeometry(outerW - 0.004, outerH - 0.004, 0.02), backing, 0, 0, -depth / 2 + 0.01);
+        add(new THREE.PlaneGeometry(outerW - 2 * frameBar, outerH - 2 * frameBar), mount, 0, 0, 0.0452);
+
+        const photos = spec.photos ?? [];
+        const offsetX = (photoW + photoGap) / 2;
+        const offsetY = (photoH + photoGap) / 2;
+        const slots: Array<[number, number]> = [
+          [-offsetX, offsetY],
+          [offsetX, offsetY],
+          [-offsetX, -offsetY],
+          [offsetX, -offsetY],
+        ];
+        for (let slot = 0; slot < slots.length; slot += 1) {
+          const photoIndex = photos[slot];
+          const photoMaterial = new THREE.MeshStandardMaterial({
+            color: photoIndex === undefined ? 0xe3dccf : 0xffffff,
+            map: photoIndex === undefined ? null : getMemeTexture(photoIndex),
+            roughness: 0.58,
+            metalness: 0,
+            envMap: this.envMap,
+            envMapIntensity: 0.3,
+          });
+          const [px, py] = slots[slot];
+          add(new THREE.PlaneGeometry(photoW, photoH), photoMaterial, px, py, 0.0486);
+        }
         break;
       }
     }
