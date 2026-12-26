@@ -70,10 +70,17 @@ async function clearFilm(page) {
     [195, 460, 75, -35],
     [150, 440, -70, -35],
     [240, 380, 70, 55],
+    [160, 410, 60, -55],
+    [230, 410, -65, 55],
+    [195, 385, 75, 40],
+    [195, 440, -70, -40],
+    [175, 420, 80, -30],
+    [215, 400, -80, 30],
+    [185, 380, 20, 70],
   ];
   for (const [x, y, dx, dy] of gestures) {
     await drag(page, x, y, dx, dy);
-    const state = await settle(page);
+    const state = await settle(page, 1000);
     if (state !== 'unknown') return state;
   }
   throw new Error('Не удалось очистить плёнку');
@@ -91,6 +98,17 @@ try {
     const { context, page, errors } = await openMobile();
     assert.equal(await page.locator('#count').textContent(), '0');
     assert.equal((await hintText(page)).includes('Потяни'), true);
+    assert.equal(await page.locator('#strength').isVisible(), true);
+    assert.equal(await page.locator('#strength-value').textContent(), '1.00');
+    await page.locator('#strength').evaluate((element) => {
+      element.value = '2.5';
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(await page.locator('#strength-value').textContent(), '2.50');
+    await page.locator('#strength').evaluate((element) => {
+      element.value = '1';
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     await page.screenshot({ path: 'test-results/smoke-01-start.png' });
 
     const filmState = await clearFilm(page);
@@ -98,6 +116,12 @@ try {
     assert.equal(await page.locator('#count').textContent(), '0');
     await page.waitForTimeout(250);
     await page.screenshot({ path: 'test-results/smoke-02-wall.png' });
+
+    await drag(page, 195, 410, 8, 4, 8);
+    await page.waitForTimeout(350);
+    assert.equal(await page.locator('#next').isVisible(), false);
+    assert.equal(await page.locator('#count').textContent(), '0');
+    assert.equal((await hintText(page)).includes('стенку'), true);
 
     await openWall(page);
     assert.equal(await page.locator('#count').textContent(), '1');

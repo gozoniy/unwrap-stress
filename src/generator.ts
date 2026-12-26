@@ -59,20 +59,28 @@ export const PALETTES: Palette[] = [
   },
 ];
 
-export type BoxShape = 'classic' | 'wide' | 'tall';
-
 export interface BoxSpec {
-  shape: BoxShape;
   width: number;
   height: number;
   depth: number;
 }
 
-export const BOXES: Record<BoxShape, BoxSpec> = {
-  classic: { shape: 'classic', width: 2.05, height: 1.55, depth: 0.95 },
-  wide: { shape: 'wide', width: 2.3, height: 1.3, depth: 0.9 },
-  tall: { shape: 'tall', width: 1.75, height: 1.85, depth: 0.95 },
-};
+export const BOX_LIMITS = {
+  width: [1.75, 2.3],
+  height: [1.3, 1.85],
+  depth: [0.85, 1.0],
+} as const;
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export function randomBox(rng: Rng): BoxSpec {
+  const width = round2(BOX_LIMITS.width[0] + rng() * (BOX_LIMITS.width[1] - BOX_LIMITS.width[0]));
+  const height = round2(BOX_LIMITS.height[0] + rng() * (BOX_LIMITS.height[1] - BOX_LIMITS.height[0]));
+  const depth = round2(BOX_LIMITS.depth[0] + rng() * (BOX_LIMITS.depth[1] - BOX_LIMITS.depth[0]));
+  return { width, height, depth };
+}
 
 export type ItemShape = 'gem' | 'star' | 'ring' | 'orb' | 'crystal';
 
@@ -143,8 +151,8 @@ export function solverConfigFor(
   const preset = PRESETS[presetId];
   const config = { ...preset.solver };
   if (lowTier) {
-    config.cols = Math.max(8, config.cols - 4);
-    config.rows = Math.max(7, config.rows - 3);
+    config.cols = Math.max(10, Math.round(config.cols * 0.7));
+    config.rows = Math.max(8, Math.round(config.rows * 0.7));
   }
   if (boxWidth !== undefined) config.width = boxWidth;
   if (boxHeight !== undefined) config.height = boxHeight;
@@ -155,14 +163,14 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const giftNumber = openedCount + 1;
   const rare = openedCount > 0 && giftNumber % 8 === 0;
   const palette = pickFrom(PALETTES, rng);
-  const box = pickFrom(Object.values(BOXES), rng);
+  const box = randomBox(rng);
   const item = pickFrom(Object.values(ITEMS), rng);
 
   if (openedCount === 0) {
     return {
       layers: [{ presetId: 'satin', palette, pins: 'perimeter', lowTier }],
       palette,
-      box: BOXES.classic,
+      box,
       item: ITEMS.gem,
       rare: false,
     };

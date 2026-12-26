@@ -31,8 +31,8 @@ export interface WrapperPreset {
 }
 
 const baseSolver = {
-  cols: 16,
-  rows: 12,
+  cols: 23,
+  rows: 17,
   width: 2.05,
   height: 1.55,
   iterations: 4,
@@ -51,14 +51,14 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
     base: 'fabric',
     solver: { ...baseSolver },
     mapping: {
-      bulge: 0.022,
-      wrinkleAmp: 0.026,
-      wrinkleFreqU: 3.2,
-      wrinkleFreqV: 2.4,
+      bulge: 0.012,
+      wrinkleAmp: 0.01,
+      wrinkleFreqU: 1.8,
+      wrinkleFreqV: 1.5,
       wrinklePhase: 0.7,
       tensionRef: 0.5,
       highlight: 0.4,
-      lift: 0.09,
+      lift: 0.07,
     },
     look: {
       kind: 'satin',
@@ -74,8 +74,8 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
     base: 'paper',
     solver: {
       ...baseSolver,
-      cols: 20,
-      rows: 15,
+      cols: 28,
+      rows: 21,
       iterations: 6,
       damping: 0.07,
       grabFollow: 0.42,
@@ -86,14 +86,14 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
       snapStrain: 1.2,
     },
     mapping: {
-      bulge: 0.012,
-      wrinkleAmp: 0.01,
-      wrinkleFreqU: 4.1,
-      wrinkleFreqV: 3.1,
+      bulge: 0.006,
+      wrinkleAmp: 0.004,
+      wrinkleFreqU: 2.2,
+      wrinkleFreqV: 1.8,
       wrinklePhase: 1.9,
       tensionRef: 0.35,
       highlight: 0.3,
-      lift: 0.06,
+      lift: 0.045,
     },
     look: {
       kind: 'paper',
@@ -109,8 +109,8 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
     base: 'paper',
     solver: {
       ...baseSolver,
-      cols: 20,
-      rows: 15,
+      cols: 28,
+      rows: 21,
       iterations: 5,
       damping: 0.07,
       grabFollow: 0.42,
@@ -121,14 +121,14 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
       snapStrain: 1.1,
     },
     mapping: {
-      bulge: 0.016,
-      wrinkleAmp: 0.016,
-      wrinkleFreqU: 4.3,
-      wrinkleFreqV: 3.3,
+      bulge: 0.008,
+      wrinkleAmp: 0.007,
+      wrinkleFreqU: 2.3,
+      wrinkleFreqV: 1.9,
       wrinklePhase: 2.6,
       tensionRef: 0.3,
       highlight: 0.25,
-      lift: 0.075,
+      lift: 0.06,
     },
     look: {
       kind: 'foil',
@@ -142,3 +142,12 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
 };
 
 export const PRESET_IDS: PresetId[] = ['satin', 'mattePaper', 'mirrorFoil'];
+
+export function applyFilmStrength(config: SolverConfig, strength: number): void {
+  const effective = Math.pow(strength, 0.6);
+  config.damageStrain *= effective;
+  config.snapStrain *= effective;
+  const rateScale = Math.sqrt(effective);
+  config.damageRate /= rateScale;
+  config.propagation /= rateScale;
+}

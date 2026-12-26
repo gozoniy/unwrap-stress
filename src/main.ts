@@ -1,4 +1,4 @@
-import { Solver2D, makeCoverageProbes, type CoverageProbe, type CoverageRect } from './solver2d.ts';
+import { Solver2D, makeCoverageProbes, type CoverageProbe, type CoverageRect, type SolverConfig } from './solver2d.ts';
 import {
   AUTO_REVEAL_COVERAGE,
   BUTTON_REVEAL_COVERAGE,
@@ -9,6 +9,7 @@ import {
   type WrapperSpec,
 } from './generator.ts';
 import { GameView } from './scene.ts';
+import { applyFilmStrength } from './presets.ts';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -18,6 +19,8 @@ const countElement = document.querySelector<HTMLSpanElement>('#count');
 const hintElement = document.querySelector<HTMLDivElement>('#hint');
 const finishButton = document.querySelector<HTMLButtonElement>('#finish');
 const nextButton = document.querySelector<HTMLButtonElement>('#next');
+const strengthInput = document.querySelector<HTMLInputElement>('#strength');
+const strengthValue = document.querySelector<HTMLSpanElement>('#strength-value');
 
 const STORAGE_KEY = 'unwrap-stress-count';
 const STEP = 1 / 60;
@@ -79,6 +82,8 @@ let accumulator = 0;
 let lastFrame = performance.now();
 let perfSamples = 0;
 let perfSum = 0;
+let filmStrength = 1;
+let baseSolverConfig: SolverConfig | null = null;
 
 if (countElement) countElement.textContent = String(opened);
 
@@ -93,6 +98,26 @@ function hideButtons(): void {
   if (nextButton) nextButton.hidden = true;
 }
 
+function setStrength(value: number): void {
+  filmStrength = Math.min(3, Math.max(0.4, value));
+  if (strengthValue) strengthValue.textContent = filmStrength.toFixed(2);
+  if (solver && baseSolverConfig) {
+    solver.config.damageStrain = baseSolverConfig.damageStrain;
+    solver.config.snapStrain = baseSolverConfig.snapStrain;
+    solver.config.damageRate = baseSolverConfig.damageRate;
+    solver.config.propagation = baseSolverConfig.propagation;
+    applyFilmStrength(solver.config, filmStrength);
+  }
+}
+
+if (strengthInput) {
+  const initial = Number.parseFloat(strengthInput.value);
+  if (Number.isFinite(initial)) setStrength(initial);
+  strengthInput.addEventListener('input', () => {
+    setStrength(Number.parseFloat(strengthInput.value));
+  });
+}
+
 function createSolverFor(spec: WrapperSpec, currentGift: GiftSpec): Solver2D {
   const config = solverConfigFor(
     spec.presetId,
@@ -100,6 +125,8 @@ function createSolverFor(spec: WrapperSpec, currentGift: GiftSpec): Solver2D {
     currentGift.box.width,
     currentGift.box.height,
   );
+  baseSolverConfig = { ...config };
+  applyFilmStrength(config, filmStrength);
   const next = new Solver2D(config);
   next.applyPinPattern(spec.pins);
   return next;

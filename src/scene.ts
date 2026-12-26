@@ -7,8 +7,7 @@ import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
 const FILM_Z = 0.075;
-const WALL_T = 0.055;
-const PANEL_T = 0.06;
+const INNER_INSET = 0.018;
 const MAX_BOX_WIDTH = 2.3;
 const MAX_BOX_HEIGHT = 1.85;
 
@@ -406,33 +405,38 @@ export class GameView {
     const root = new THREE.Group();
     root.position.set(0, BOX_Y, 0);
 
-    const wallMat = this.createCoverMaterial(preset, palette, {
+    const coverMat = this.createCoverMaterial(preset, palette, {
       transparent: false,
       vertexColors: false,
       side: THREE.FrontSide,
     });
-    const panelMat = this.createCoverMaterial(preset, palette, {
-      transparent: true,
-      vertexColors: false,
-      side: THREE.FrontSide,
-    });
-    panelMat.color.multiplyScalar(0.62);
     const innerMat = new THREE.MeshStandardMaterial({
       color: palette.boxInner,
       roughness: 0.92,
       metalness: 0,
-      side: THREE.BackSide,
+      side: THREE.FrontSide,
+    });
+    const frontMat = new THREE.MeshStandardMaterial({
+      color: palette.box,
+      roughness: 0.62,
+      metalness: 0.04,
+      side: THREE.FrontSide,
+      transparent: true,
+      opacity: 1,
     });
 
-    const addBox = (
+    const addPlane = (
       geometry: THREE.BufferGeometry,
       material: THREE.Material,
       x: number,
       y: number,
       z: number,
+      rx = 0,
+      ry = 0,
     ): THREE.Mesh => {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, 0);
       root.add(mesh);
       return mesh;
     };
@@ -440,30 +444,26 @@ export class GameView {
     const w = box.width;
     const h = box.height;
     const d = box.depth;
-    const t = WALL_T;
+    const e = INNER_INSET;
 
-    addBox(new THREE.BoxGeometry(w, t, d), wallMat, 0, h / 2 - t / 2, -d / 2);
-    addBox(new THREE.BoxGeometry(w, t, d), wallMat, 0, -h / 2 + t / 2, -d / 2);
-    addBox(new THREE.BoxGeometry(t, h - 2 * t, d), wallMat, -w / 2 + t / 2, 0, -d / 2);
-    addBox(new THREE.BoxGeometry(t, h - 2 * t, d), wallMat, w / 2 - t / 2, 0, -d / 2);
-    addBox(new THREE.BoxGeometry(w - 2 * t, h - 2 * t, t), wallMat, 0, 0, -d + t / 2);
+    addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, h / 2, -d / 2, -Math.PI / 2, 0);
+    addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, -h / 2, -d / 2, Math.PI / 2, 0);
+    addPlane(new THREE.PlaneGeometry(d, h), coverMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2);
+    addPlane(new THREE.PlaneGeometry(d, h), coverMat, w / 2, 0, -d / 2, 0, Math.PI / 2);
+    addPlane(new THREE.PlaneGeometry(w, h), coverMat, 0, 0, -d, 0, Math.PI);
 
-    const lining = new THREE.Mesh(
-      new THREE.BoxGeometry(w - 2 * t - 0.012, h - 2 * t - 0.012, d - t - 0.012),
-      innerMat,
-    );
-    lining.position.set(0, 0, -(d - t) / 2);
-    root.add(lining);
+    addPlane(new THREE.PlaneGeometry(w - 2 * e, h - 2 * e), innerMat, 0, 0, -d + e);
+    addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, h / 2 - e, -d / 2, Math.PI / 2, 0);
+    addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, -h / 2 + e, -d / 2, -Math.PI / 2, 0);
+    addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, -w / 2 + e, 0, -d / 2, 0, Math.PI / 2);
+    addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2);
 
-    const panel = new THREE.Mesh(
-      new THREE.BoxGeometry(w + 0.024, h + 0.024, PANEL_T),
-      panelMat,
-    );
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frontMat);
     panel.position.set(0, 0, 0);
     root.add(panel);
 
     const item = this.buildItem(gift.item, palette);
-    this.itemStartLocal.set(0, -h / 2 + t + 0.34, -d / 2);
+    this.itemStartLocal.set(0, -h / 2 + e + 0.34, -d / 2);
     this.itemEndLocal.set(0, 0.14, 0.62);
     item.position.copy(this.itemStartLocal);
     item.scale.setScalar(0.72);
@@ -472,7 +472,7 @@ export class GameView {
     this.boxRoot = root;
     this.itemGroup = item;
     this.frontPanel = panel;
-    this.frontPanelMaterial = panelMat;
+    this.frontPanelMaterial = frontMat;
     this.wallMode = 'idle';
     this.wallT = 0;
     this.wallOffset.set(0, 0);
@@ -621,7 +621,7 @@ export class GameView {
     });
   }
 
-  private mapSheetPoint(x: number, y: number, strain: number): { x: number; y: number; z: number } {
+  private mapSheetPoint(x: number, y: number, strain: number, dangling = false): { x: number; y: number; z: number } {
     const mapping = this.wrapperMapping;
     const solver = this.wrapperSolver;
     if (!mapping || !solver) return { x, y: y + BOX_Y, z: FILM_Z };
@@ -657,7 +657,7 @@ export class GameView {
       lift = Math.min(1, lag / 0.5) * mapping.lift * falloff;
     }
 
-    const z = Math.max(FILM_Z + bulge + wrinkle + lift, 0.036);
+    const z = Math.max(FILM_Z + bulge + wrinkle + lift, 0.036) + (dangling ? 0.018 : 0);
     return { x, y: y + BOX_Y, z };
   }
 
@@ -679,7 +679,7 @@ export class GameView {
 
     for (let i = 0; i < solver.nodeCount; i++) {
       const node = solver.nodes[i];
-      const mapped = this.mapSheetPoint(node.x, node.y, node.strain);
+      const mapped = this.mapSheetPoint(node.x, node.y, node.strain, node.dangling);
       position.setXYZ(i, mapped.x, mapped.y, mapped.z);
       const tension = clamp01(node.strain / mapping.tensionRef);
       const factor = 1 + tension * mapping.highlight;

@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { Solver2D, makeCoverageProbes } from '../src/solver2d.ts';
-import { PRESETS } from '../src/presets.ts';
+import { PRESETS, applyFilmStrength } from '../src/presets.ts';
 import {
-  BOXES,
+  BOX_LIMITS,
   BUTTON_REVEAL_COVERAGE,
   generateGift,
+  randomBox,
   revealRectFor,
   solverConfigFor,
 } from '../src/generator.ts';
 
+const TEST_BOX = { width: 2.05, height: 1.55, depth: 0.95 };
+
 function makeSolver(presetId: keyof typeof PRESETS) {
-  const box = BOXES.classic;
+  const box = TEST_BOX;
   const solver = new Solver2D(solverConfigFor(presetId, false, box.width, box.height));
   solver.applyPinPattern('perimeter');
   return solver;
@@ -46,7 +49,7 @@ function gesture(solver: Solver2D, x: number, y: number, dirX: number, dirY: num
 }
 
 function threeGestures(solver: Solver2D): void {
-  const box = BOXES.classic;
+  const box = TEST_BOX;
   gesture(solver, 0, 0, 1, 0);
   gesture(solver, -0.25 * box.width, 0.2 * box.height, 0, -1);
   gesture(solver, 0.25 * box.width, -0.2 * box.height, -1, 0);
@@ -57,7 +60,7 @@ describe('solver2d', () => {
     const solver = makeSolver('satin');
     for (let i = 0; i < 120; i++) solver.step();
     expect(solver.totalBroken).toBe(0);
-    expect(solver.coverage(revealRectFor(BOXES.classic.width, BOXES.classic.height))).toBe(0);
+    expect(solver.coverage(revealRectFor(TEST_BOX.width, TEST_BOX.height))).toBe(0);
     expect(solver.nodes.every((node) => Number.isFinite(node.x) && Number.isFinite(node.y))).toBe(true);
   });
 
@@ -78,31 +81,95 @@ describe('solver2d', () => {
 
   it('tears matte paper and grows visible progress over pulls', () => {
     const solver = makeSolver('mattePaper');
-    const rect = revealRectFor(BOXES.classic.width, BOXES.classic.height);
+    const rect = revealRectFor(TEST_BOX.width, TEST_BOX.height);
     const probes = makeCoverageProbes(rect);
-    let previous = 0;
+    let lastCoverage = 0;
     for (let i = 0; i < 3; i++) {
       const points = [
         [0, 0, 1, 0],
-        [-0.25 * BOXES.classic.width, 0.2 * BOXES.classic.height, 0, -1],
-        [0.25 * BOXES.classic.width, -0.2 * BOXES.classic.height, -1, 0],
+        [-0.25 * TEST_BOX.width, 0.2 * TEST_BOX.height, 0, -1],
+        [0.25 * TEST_BOX.width, -0.2 * TEST_BOX.height, -1, 0],
       ][i];
       gesture(solver, points[0], points[1], points[2], points[3]);
-      const coverage = Math.max(solver.coverage(rect), solver.openness(probes));
-      expect(coverage).toBeGreaterThanOrEqual(previous);
-      previous = coverage;
+      const coverage = solver.coverage(rect);
+      expect(coverage).toBeGreaterThanOrEqual(lastCoverage);
+      lastCoverage = coverage;
     }
+    const progress = Math.max(lastCoverage, solver.openness(probes));
     expect(solver.totalBroken).toBeGreaterThan(0);
-    expect(previous).toBeGreaterThanOrEqual(BUTTON_REVEAL_COVERAGE);
+    expect(progress).toBeGreaterThanOrEqual(BUTTON_REVEAL_COVERAGE);
   });
 
   it('tears satin fabric after a pull and exposes part of the front', () => {
     const solver = makeSolver('satin');
     threeGestures(solver);
-    const rect = revealRectFor(BOXES.classic.width, BOXES.classic.height);
+    const rect = revealRectFor(TEST_BOX.width, TEST_BOX.height);
     const coverage = Math.max(solver.coverage(rect), solver.openness(makeCoverageProbes(rect)));
     expect(solver.totalBroken).toBeGreaterThan(0);
     expect(coverage).toBeGreaterThanOrEqual(BUTTON_REVEAL_COVERAGE);
+  });
+
+  it('keeps perimeter nodes fixed while the film is torn', () => {
+    const solver = makeSolver('mattePaper');
+    const pinnedBefore = solver.nodes
+      .filter((node) => node.pinned)
+      .map((node) => [node.x, node.y] as const);
+    expect(pinnedBefore.length).toBeGreaterThan(0);
+    threeGestures(solver);
+    for (const node of solver.nodes.filter((item) => item.pinned)) {
+      expect(pinnedBefore.some(([x, y]) => Math.abs(x - node.x) < 1e-9 && Math.abs(y - node.y) < 1e-9)).toBe(true);
+    }
+  });
+
+  it('makes the film tougher with a higher strength setting', () => {
+    const box = TEST_BOX;
+    const weak = new Solver2D(solverConfigFor('mattePaper', false, box.width, box.height));
+    const strong = new Solver2D(solverConfigFor('mattePaper', false, box.width, box.height));
+    applyFilmStrength(weak.config, 0.5);
+    applyFilmStrength(strong.config, 3);
+    weak.applyPinPattern('perimeter');
+    strong.applyPinPattern('perimeter');
+
+    for (const solver of [weak, strong]) {
+      expect(grabNearest(solver, 0, 0)).toBe(true);
+      const node = solver.nodes[solver.grabIndex as number];
+      const sx = node.x;
+      const sy = node.y;
+      for (let step = 1; step <= 24; step++) {
+        solver.setGrabTarget(sx, sy - 0.05 * step);
+        solver.step();
+      }
+      solver.release();
+    }
+
+    expect(weak.totalBroken).toBeGreaterThan(0);
+    expect(strong.totalBroken).toBeLessThan(weak.totalBroken);
+  });
+
+  it('anchors dangling pieces at the top and lets them sag under gravity', () => {
+    const solver = makeSolver('satin');
+    threeGestures(solver);
+    const dangling = solver.nodes.filter((node) => node.dangling);
+    const anchored = solver.nodes.filter((node) => node.anchored);
+    expect(dangling.length).toBeGreaterThan(0);
+    expect(anchored.length).toBeGreaterThan(0);
+
+    const anchoredSnapshot = anchored.map((node) => [node.x, node.y] as const);
+    const freeDangling = dangling.filter((node) => !node.anchored);
+    expect(freeDangling.length).toBeGreaterThan(0);
+    const rect = revealRectFor(TEST_BOX.width, TEST_BOX.height);
+    const beforeY = Math.min(...freeDangling.map((node) => node.y));
+    const coverageBefore = solver.coverage(rect);
+    for (let i = 0; i < 30; i++) solver.step();
+    const afterY = Math.min(...freeDangling.map((node) => node.y));
+    const coverageAfter = solver.coverage(rect);
+
+    expect(afterY).toBeLessThan(beforeY);
+    for (let i = 0; i < anchored.length; i++) {
+      expect(Math.abs(anchored[i].x - anchoredSnapshot[i][0])).toBeLessThan(1e-9);
+      expect(Math.abs(anchored[i].y - anchoredSnapshot[i][1])).toBeLessThan(1e-9);
+    }
+    expect(coverageAfter).toBeGreaterThanOrEqual(coverageBefore);
   });
 
   it('never grabs pinned perimeter nodes', () => {
@@ -122,9 +189,16 @@ describe('gift generator', () => {
     expect(gift.rare).toBe(false);
   });
 
-  it('uses distinct parallelepiped sizes', () => {
-    const dimensions = Object.values(BOXES).map((box) => `${box.width}x${box.height}x${box.depth}`);
-    expect(new Set(dimensions).size).toBe(3);
+  it('randomizes parallelepiped sizes within limits', () => {
+    const low = randomBox(() => 0);
+    const high = randomBox(() => 1);
+    expect(low).not.toEqual(high);
+    expect(low.width).toBe(BOX_LIMITS.width[0]);
+    expect(high.width).toBe(BOX_LIMITS.width[1]);
+    expect(low.height).toBe(BOX_LIMITS.height[0]);
+    expect(high.height).toBe(BOX_LIMITS.height[1]);
+    expect(low.depth).toBe(BOX_LIMITS.depth[0]);
+    expect(high.depth).toBe(BOX_LIMITS.depth[1]);
   });
 
   it('adds a rare second layer on the eighth gift', () => {
@@ -136,11 +210,11 @@ describe('gift generator', () => {
   });
 
   it('reduces solver grids on the low tier and keeps box dimensions', () => {
-    const high = solverConfigFor('mattePaper', false, BOXES.wide.width, BOXES.wide.height);
-    const low = solverConfigFor('mattePaper', true, BOXES.wide.width, BOXES.wide.height);
+    const high = solverConfigFor('mattePaper', false, TEST_BOX.width, TEST_BOX.height);
+    const low = solverConfigFor('mattePaper', true, TEST_BOX.width, TEST_BOX.height);
     expect(low.cols).toBeLessThan(high.cols);
     expect(low.rows).toBeLessThan(high.rows);
-    expect(low.width).toBe(BOXES.wide.width);
-    expect(low.height).toBe(BOXES.wide.height);
+    expect(low.width).toBe(TEST_BOX.width);
+    expect(low.height).toBe(TEST_BOX.height);
   });
 });

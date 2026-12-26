@@ -22,6 +22,8 @@ export interface SolverNode {
   py: number;
   pinned: boolean;
   active: boolean;
+  dangling: boolean;
+  anchored: boolean;
   strain: number;
 }
 
@@ -32,6 +34,7 @@ export interface SolverLink {
   alive: boolean;
   strain: number;
   damage: number;
+  shielded: boolean;
 }
 
 export interface SolverTriangle {
@@ -125,7 +128,7 @@ export class Solver2D {
       for (let col = 0; col < this.cols; col++) {
         const x = -config.width / 2 + col * stepX;
         const y = config.height / 2 - row * stepY;
-        this.nodes.push({ x, y, px: x, py: y, pinned: false, active: true, strain: 0 });
+        this.nodes.push({ x, y, px: x, py: y, pinned: false, active: true, dangling: false, anchored: false, strain: 0 });
         this.adjacency.push([]);
       }
     }
@@ -147,6 +150,7 @@ export class Solver2D {
         alive: true,
         strain: 0,
         damage: 0,
+        shielded: false,
       });
       linkMap.set(key, index);
       this.adjacency[a].push(index);
@@ -199,7 +203,6 @@ export class Solver2D {
       }
     }
 
-    this.recomputeActive();
   }
 
   get nodeCount(): number {
@@ -284,9 +287,19 @@ export class Solver2D {
   grab(index: number): boolean {
     const node = this.nodes[index];
     if (!node || !node.active || node.pinned) return false;
+    this.clearShield();
     this.grabIndexInternal = index;
     this.grabTargetXInternal = node.x;
     this.grabTargetYInternal = node.y;
+    const radius = 0.24;
+    for (const link of this.links) {
+      if (!link.alive) continue;
+      const a = this.nodes[link.a];
+      const b = this.nodes[link.b];
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      if (Math.hypot(midX - node.x, midY - node.y) <= radius) link.shielded = true;
+    }
     return true;
   }
 
@@ -299,8 +312,13 @@ export class Solver2D {
   release(): void {
     if (this.grabIndexInternal === null) return;
     this.grabIndexInternal = null;
+    this.clearShield();
     this.recomputeActive();
     this.geometryVersion += 1;
+  }
+
+  private clearShield(): void {
+    for (const link of this.links) link.shielded = false;
   }
 
   grabLag(): number {
@@ -313,10 +331,13 @@ export class Solver2D {
     const cfg = this.config;
     const damping = 1 - cfg.damping;
 
+    const gravityStep = 6 / 3600;
     for (const node of this.nodes) {
-      if (node.pinned || !node.active) continue;
+      if (node.pinned || node.anchored) continue;
+      if (!node.active && !node.dangling) continue;
       const vx = (node.x - node.px) * damping;
-      const vy = (node.y - node.py) * damping;
+      let vy = (node.y - node.py) * damping;
+      if (node.dangling) vy -= gravityStep;
       node.px = node.x;
       node.py = node.y;
       node.x += vx;
@@ -356,10 +377,13 @@ export class Solver2D {
       const length = Math.hypot(dx, dy);
       const strain = (length - link.rest) / link.rest;
       link.strain = strain;
-      if (a.active && b.active) {
-        const positive = Math.max(0, strain);
-        if (positive > a.strain) a.strain = positive;
-        if (positive > b.strain) b.strain = positive;
+      if (!a.active || !b.active) continue;
+      const positive = Math.max(0, strain);
+      if (positive > a.strain) a.strain = positive;
+      if (positive > b.strain) b.strain = positive;
+      if (link.shielded) {
+        if (strain >= cfg.snapStrain * 2.4) breaking.push(linkId);
+        continue;
       }
       if (strain > cfg.damageStrain) {
         link.damage += (strain - cfg.damageStrain) * cfg.damageRate;
@@ -390,6 +414,7 @@ export class Solver2D {
           const adjacent = this.links[adjacentId];
           if (!adjacent.alive) continue;
           if (adjacent.strain <= cfg.damageStrain * 0.5) continue;
+          if (adjacent.shielded) continue;
           adjacent.damage += cfg.propagation * (0.4 + Math.max(0, adjacent.strain));
         }
       }
@@ -420,9 +445,9 @@ export class Solver2D {
       const visible = this.links[triangle.ab].alive
         && this.links[triangle.bc].alive
         && this.links[triangle.ca].alive
-        && a.active
-        && b.active
-        && c.active;
+        && (a.active || a.dangling)
+        && (b.active || b.dangling)
+        && (c.active || c.dangling);
       if (!visible) continue;
       for (let i = 0; i < probes.length; i++) {
         if (covered[i]) continue;
@@ -474,9 +499,9 @@ export class Solver2D {
       const visible = this.links[triangle.ab].alive
         && this.links[triangle.bc].alive
         && this.links[triangle.ca].alive
-        && a.active
-        && b.active
-        && c.active;
+        && (a.active || a.dangling)
+        && (b.active || b.dangling)
+        && (c.active || c.dangling);
       if (visible) indices.push(triangle.a, triangle.b, triangle.c);
     }
     return indices;
@@ -494,9 +519,10 @@ export class Solver2D {
       if (!link.alive) continue;
       const a = this.nodes[link.a];
       const b = this.nodes[link.b];
-      if (!a.active || !b.active) continue;
-      const weightA = a.pinned || link.a === this.grabIndexInternal ? 0 : 1;
-      const weightB = b.pinned || link.b === this.grabIndexInternal ? 0 : 1;
+      if (a.active === false && a.dangling === false) continue;
+      if (b.active === false && b.dangling === false) continue;
+      const weightA = a.pinned || a.anchored || link.a === this.grabIndexInternal ? 0 : 1;
+      const weightB = b.pinned || b.anchored || link.b === this.grabIndexInternal ? 0 : 1;
       const weightSum = weightA + weightB;
       if (weightSum === 0) continue;
       const dx = b.x - a.x;
@@ -518,16 +544,16 @@ export class Solver2D {
   }
 
   private recomputeActive(): void {
-    for (const node of this.nodes) node.active = false;
+    const reachable = new Uint8Array(this.nodes.length);
     const queue: number[] = [];
     for (let i = 0; i < this.nodes.length; i++) {
       if (this.nodes[i].pinned) {
-        this.nodes[i].active = true;
+        reachable[i] = 1;
         queue.push(i);
       }
     }
-    if (this.grabIndexInternal !== null && !this.nodes[this.grabIndexInternal].active) {
-      this.nodes[this.grabIndexInternal].active = true;
+    if (this.grabIndexInternal !== null && reachable[this.grabIndexInternal] === 0) {
+      reachable[this.grabIndexInternal] = 1;
       queue.push(this.grabIndexInternal);
     }
     let cursor = 0;
@@ -538,10 +564,68 @@ export class Solver2D {
         const link = this.links[linkId];
         if (!link.alive) continue;
         const other = link.a === nodeIndex ? link.b : link.a;
-        if (!this.nodes[other].active) {
-          this.nodes[other].active = true;
+        if (reachable[other] === 0) {
+          reachable[other] = 1;
           queue.push(other);
         }
+      }
+    }
+
+    const newlyDangling: number[] = [];
+    for (let i = 0; i < this.nodes.length; i++) {
+      const node = this.nodes[i];
+      if (reachable[i] === 1) {
+        node.active = true;
+        node.dangling = false;
+        node.anchored = false;
+      } else {
+        node.active = false;
+        if (!node.dangling) {
+          node.dangling = true;
+          node.anchored = false;
+          newlyDangling.push(i);
+        }
+      }
+    }
+
+    if (newlyDangling.length === 0) return;
+
+    const visited = new Set<number>();
+    for (const start of newlyDangling) {
+      if (visited.has(start)) continue;
+      const component: number[] = [];
+      const stack = [start];
+      visited.add(start);
+      while (stack.length > 0) {
+        const current = stack.pop() as number;
+        component.push(current);
+        for (const linkId of this.adjacency[current]) {
+          const link = this.links[linkId];
+          if (!link.alive) continue;
+          const other = link.a === current ? link.b : link.a;
+          if (visited.has(other) || !this.nodes[other].dangling) continue;
+          visited.add(other);
+          stack.push(other);
+        }
+      }
+      let maxY = -Infinity;
+      for (const index of component) maxY = Math.max(maxY, this.nodes[index].y);
+      const tolerance = 0.08;
+      let anchored = 0;
+      for (const index of component) {
+        const node = this.nodes[index];
+        if (node.y >= maxY - tolerance) {
+          node.anchored = true;
+          node.px = node.x;
+          node.py = node.y;
+          anchored += 1;
+        }
+      }
+      if (anchored === 0) {
+        const top = this.nodes[component[0]];
+        top.anchored = true;
+        top.px = top.x;
+        top.py = top.y;
       }
     }
   }
