@@ -8,11 +8,9 @@ const BOX_Y = -0.05;
 const FILM_Z = 0.0005;
 const FILM_MIN_Z = 0.0002;
 const UNDERLAYER_Z = -0.01;
-const LID_Z = -0.022;
+const LID_Z = -0.004;
 const LID_LIFT = 0.06;
 const INNER_INSET = 0.018;
-const MAX_BOX_WIDTH = 2.3;
-const MAX_BOX_HEIGHT = 1.85;
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -43,7 +41,7 @@ function disposeObject(root: THREE.Object3D): void {
 
 function createStudioEnvironment(): THREE.Scene {
   const env = new THREE.Scene();
-  env.background = new THREE.Color(0xcfcbc5);
+  env.background = new THREE.Color(0x8d8780);
 
   const addPanel = (
     color: number,
@@ -62,21 +60,70 @@ function createStudioEnvironment(): THREE.Scene {
     env.add(mesh);
   };
 
-  addPanel(0xf7f4ef, 1.25, [0, 3.4, -4.8], [7.0, 2.4]);
-  addPanel(0xffffff, 2.2, [0, 4.4, -4.2], [4.6, 0.45]);
-  addPanel(0xbfd6ff, 1.25, [0, 3.1, -4.7], [4.2, 0.32]);
-  addPanel(0xffcfe0, 1.2, [0, 2.45, -4.9], [4.0, 0.35]);
-  addPanel(0xb5aea6, 0.85, [0, 3.78, -4.5], [4.4, 0.22]);
-  addPanel(0xb5aea6, 0.85, [0, 2.8, -4.75], [4.4, 0.2]);
-  addPanel(0xf3efe8, 1.15, [0, 0.8, 6.5], [7, 4.5]);
-  addPanel(0xffffff, 1.7, [0, 2.2, 5.8], [3.4, 0.5]);
-  addPanel(0xc9d8ef, 1.05, [-1.8, 1.0, 6.2], [1.2, 0.4]);
-  addPanel(0xf3d7dd, 1.05, [1.8, 0.9, 6.2], [1.2, 0.4]);
-  addPanel(0xede9e2, 1.15, [-6, 1.5, 1.5], [2.6, 4.5]);
-  addPanel(0xede9e2, 1.15, [6, 1.5, 1.0], [2.6, 4.5]);
-  addPanel(0xe2ddd6, 1.05, [0, -3.2, 5.0], [7, 3.2]);
+  addPanel(0xfff5e6, 1.5, [0, 3.6, -5.0], [8.0, 3.0]);
+  addPanel(0xffffff, 3.2, [0, 4.6, -4.4], [6.4, 0.55]);
+  addPanel(0xbfd7ff, 1.6, [-2.9, 2.7, -4.7], [2.2, 0.5]);
+  addPanel(0xffcfe0, 1.7, [2.9, 2.5, -4.7], [2.2, 0.5]);
+  addPanel(0x2f3033, 1.0, [0, 5.05, -4.6], [7.4, 0.5]);
+  addPanel(0x3a3835, 1.0, [-4.6, 1.6, -4.6], [1.0, 4.4]);
+  addPanel(0x3a3835, 1.0, [4.6, 1.6, -4.6], [1.0, 4.4]);
+  addPanel(0xf3efe8, 1.0, [0, 0.6, 6.5], [8.5, 5.0]);
+  addPanel(0xffffff, 2.4, [0, 2.7, 5.8], [4.2, 0.55]);
+  addPanel(0xc9d8ef, 1.3, [-2.2, 1.0, 6.2], [1.4, 0.45]);
+  addPanel(0xf3d7dd, 1.3, [2.2, 0.9, 6.2], [1.4, 0.45]);
+  addPanel(0xede9e2, 1.2, [-6, 1.6, 1.5], [2.8, 4.5]);
+  addPanel(0xede9e2, 1.2, [6, 1.6, 1.0], [2.8, 4.5]);
+  addPanel(0x3d3b38, 1.0, [-4.8, 4.2, 2.6], [2.4, 0.8]);
+  addPanel(0x3d3b38, 1.0, [4.8, 4.2, 2.6], [2.4, 0.8]);
+  addPanel(0xd9d2c8, 0.9, [0, -3.4, 3.6], [8.0, 4.0]);
+  addPanel(0xffffff, 2.8, [0, 6.0, -2.6], [7.5, 1.1]);
+  addPanel(0x232428, 0.8, [0, 5.8, -0.4], [7.5, 1.0]);
+  addPanel(0xfff2e0, 2.2, [0, 5.9, 1.8], [7.5, 0.9]);
+  addPanel(0x2b2c30, 0.8, [0, 5.7, 3.8], [7.5, 1.1]);
   return env;
 }
+
+function roundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): void {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + width, y, x + width, y + height, radius);
+  ctx.arcTo(x + width, y + height, x, y + height, radius);
+  ctx.arcTo(x, y + height, x, y, radius);
+  ctx.arcTo(x, y, x + width, y, radius);
+  ctx.closePath();
+}
+
+function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  const pad = 40;
+  ctx.save();
+  ctx.shadowColor = 'rgba(58, 47, 37, 0.26)';
+  ctx.shadowBlur = 44;
+  ctx.fillStyle = 'rgba(58, 47, 37, 0.26)';
+  roundedRectPath(ctx, pad, pad, size - pad * 2, size - pad * 2, 26);
+  ctx.fill();
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = 'rgba(52, 41, 32, 0.16)';
+  ctx.fill();
+  ctx.restore();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const CONTACT_SHADOW_PAD = 0.6875;
 
 interface SurfaceTextures {
   paperMap: THREE.CanvasTexture;
@@ -157,37 +204,95 @@ function makeGrayTexture(
 function createSurfaceTextures(): SurfaceTextures {
   const size = 256;
   const srgb = THREE.SRGBColorSpace;
-  const satinWave = (u: number, v: number): number => (
-    0.5 + 0.5 * Math.sin((v + Math.sin(u * 2.6) * 0.28 + u * 0.2) * Math.PI * 16)
+  const ridged = (u: number, v: number, fu: number, fv: number, octaves = 4): number => {
+    const value = fbm(u * fu + 2.3, v * fv - 1.7, octaves);
+    return 1 - Math.abs(value * 2 - 1);
+  };
+  const satinRib = (u: number, v: number): number => (
+    0.5 + 0.5 * Math.sin((v * 46 + Math.sin(u * 8) * 1.3 + u * 5) * Math.PI * 2)
   );
 
   return {
     paperMap: makeGrayTexture(size, (u, v) => (
-      0.86 + 0.14 * (fbm(u * 7, v * 7, 4) * 0.55 + fbm(u * 21, v * 5, 2) * 0.45)
+      0.88 + 0.1 * (fbm(u * 22, v * 26, 3) * 0.6 + fbm(u * 58, v * 16, 2) * 0.4)
     ), srgb),
     paperBump: makeGrayTexture(size, (u, v) => (
-      0.5 + (fbm(u * 9, v * 9, 4) - 0.5) * 0.8 + (fbm(u * 30, v * 6, 2) - 0.5) * 0.4
+      0.5 + 0.42 * (fbm(u * 26, v * 30, 4) - 0.5) + 0.22 * (fbm(u * 70, v * 18, 2) - 0.5)
     )),
-    paperRough: makeGrayTexture(size, (u, v) => 0.86 + 0.1 * fbm(u * 11, v * 11, 3)),
+    paperRough: makeGrayTexture(size, (u, v) => 0.87 + 0.09 * fbm(u * 28, v * 28, 3)),
     satinMap: makeGrayTexture(size, (u, v) => (
-      0.84 + 0.16 * satinWave(u, v) + 0.03 * (fbm(u * 16, v * 16, 2) - 0.5)
+      0.86 + 0.1 * satinRib(u, v) + 0.06 * (fbm(u * 16, v * 16, 3) - 0.5)
     ), srgb),
     satinBump: makeGrayTexture(size, (u, v) => (
-      0.5 + 0.32 * (satinWave(u, v) - 0.5) + 0.08 * (fbm(u * 16, v * 16, 2) - 0.5)
+      0.5 + 0.3 * (satinRib(u, v) - 0.5) + 0.16 * (fbm(u * 20, v * 20, 3) - 0.5)
     )),
     satinRough: makeGrayTexture(size, (u, v) => (
-      0.24 + 0.16 * satinWave(u, v) + 0.05 * fbm(u * 12, v * 12, 3)
+      0.2 + 0.18 * satinRib(u, v) + 0.06 * fbm(u * 18, v * 18, 3)
     )),
     foilMap: makeGrayTexture(size, (u, v) => (
-      0.84 + 0.16 * (0.5 + (fbm(u * 5, v * 5, 4) - 0.5) * 0.9 + (fbm(u * 17, v * 17, 2) - 0.5) * 0.25)
+      0.86 + 0.14 * (0.5 * ridged(u, v, 18, 14, 4) + 0.5 * fbm(u * 42, v * 42, 2))
     ), srgb),
     foilBump: makeGrayTexture(size, (u, v) => (
-      0.5 + 0.5 * (fbm(u * 5, v * 5, 4) - 0.5) + 0.22 * (fbm(u * 15, v * 15, 2) - 0.5)
+      0.3 + 0.44 * ridged(u, v, 18, 15, 4) + 0.18 * (fbm(u * 44, v * 44, 2) - 0.5)
     )),
     foilRough: makeGrayTexture(size, (u, v) => (
-      0.04 + 0.14 * Math.pow(Math.max(0, fbm(u * 8, v * 8, 3) - 0.35) * 1.5, 1.3)
+      0.05 + 0.2 * ridged(u, v, 20, 17, 4) + 0.04 * fbm(u * 46, v * 46, 2)
     )),
   };
+}
+
+function roundedBoxGeometry(width: number, height: number, depth: number, radius = 0.04): THREE.BufferGeometry {
+  const r = Math.min(radius, width / 2, height / 2);
+  const x = -width / 2;
+  const y = -height / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(x + r, y);
+  shape.lineTo(x + width - r, y);
+  shape.quadraticCurveTo(x + width, y, x + width, y + r);
+  shape.lineTo(x + width, y + height - r);
+  shape.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  shape.lineTo(x + r, y + height);
+  shape.quadraticCurveTo(x, y + height, x, y + height - r);
+  shape.lineTo(x, y + r);
+  shape.quadraticCurveTo(x, y, x + r, y);
+  shape.closePath();
+  const bevel = Math.min(depth * 0.18, 0.015);
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.004, depth - bevel * 2),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+  geometry.translate(0, 0, -depth / 2 + bevel);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function createScreenTexture(base: number, accent: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  const baseColor = new THREE.Color(base);
+  const accentColor = new THREE.Color(accent);
+  const gradient = ctx.createLinearGradient(0, 0, 128, 256);
+  gradient.addColorStop(0, `#${baseColor.clone().lerp(new THREE.Color(0xffffff), 0.32).getHexString()}`);
+  gradient.addColorStop(0.55, `#${baseColor.getHexString()}`);
+  gradient.addColorStop(1, `#${accentColor.clone().lerp(new THREE.Color(0x1c2130), 0.25).getHexString()}`);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 128, 256);
+  const glow = ctx.createRadialGradient(86, 54, 2, 86, 54, 96);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 0.5)');
+  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 128, 256);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
 }
 
 export interface PbrDebugInfo {
@@ -223,9 +328,11 @@ export class GameView {
   private readonly sheetPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -FILM_Z);
   private readonly pointerNdc = new THREE.Vector2();
   private readonly planePoint = new THREE.Vector3();
-  private readonly baseCameraPos = new THREE.Vector3();
-  private readonly lookTarget = new THREE.Vector3(0, -0.3, 0.05);
   private readonly cameraDir = new THREE.Vector3(0, 0.64, 0.77).normalize();
+  private readonly cameraFocus = new THREE.Vector3(0, -0.28, 0.05);
+  private readonly desiredFocus = new THREE.Vector3(0, -0.28, 0.05);
+  private cameraDistance = 6;
+  private desiredDistance = 6;
   private readonly stage = new THREE.Group();
   private readonly stageInverse = new THREE.Matrix4();
   private readonly worldPoint = new THREE.Vector3();
@@ -257,6 +364,10 @@ export class GameView {
   private readonly itemEndLocal = new THREE.Vector3();
   private itemStartScale = 0.72;
   private itemEndScale = 1.05;
+  private readonly revealFitPoints: Array<[number, number, number]> = [];
+  private readonly itemTextures: THREE.Texture[] = [];
+  private readonly contactShadow: THREE.Mesh;
+  private readonly contactShadowMap: THREE.CanvasTexture;
   private wallMode: WallMode = 'idle';
   private wallT = 0;
   private readonly wallOffset = new THREE.Vector2();
@@ -292,8 +403,6 @@ export class GameView {
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -303,44 +412,39 @@ export class GameView {
     this.stageInverse.copy(this.stage.matrixWorld).invert();
     this.scene.add(this.stage);
 
-    const hemi = new THREE.HemisphereLight(0xfff6ee, 0x8c837b, 0.8);
+    const hemi = new THREE.HemisphereLight(0xfff4e6, 0x9c9184, 0.75);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff6e8, 1.65);
-    key.position.set(-3.2, 5.4, 6.5);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.left = -3.4;
-    key.shadow.camera.right = 3.4;
-    key.shadow.camera.top = 3.4;
-    key.shadow.camera.bottom = -3.4;
-    key.shadow.camera.near = 1;
-    key.shadow.camera.far = 20;
-    key.shadow.bias = -0.0005;
-    key.shadow.normalBias = 0.02;
-    key.target.position.set(0, BOX_Y - 0.1, 0);
-    this.scene.add(key, key.target);
+    const key = new THREE.DirectionalLight(0xfff3e2, 1.9);
+    key.position.set(-2.6, 5.6, 5.8);
+    this.scene.add(key);
 
-    const shadowFloor = new THREE.Mesh(
-      new THREE.CircleGeometry(5.5, 48),
-      new THREE.ShadowMaterial({ color: 0x4a4038, opacity: 0.22 }),
-    );
-    shadowFloor.rotation.x = -Math.PI / 2;
-    shadowFloor.position.set(0, -1.08, -0.1);
-    shadowFloor.receiveShadow = true;
-    this.scene.add(shadowFloor);
-
-    const fill = new THREE.DirectionalLight(0xcfe0ff, 0.6);
+    const fill = new THREE.DirectionalLight(0xd6e4ff, 0.5);
     fill.position.set(5, 2.5, 5);
     this.scene.add(fill);
 
-    const glint = new THREE.DirectionalLight(0xffffff, 0.8);
+    const glint = new THREE.DirectionalLight(0xffffff, 0.9);
     glint.position.set(2.4, 5.2, 3.2);
     this.scene.add(glint);
 
-    const rim = new THREE.DirectionalLight(0xffd3e6, 0.55);
+    const rim = new THREE.DirectionalLight(0xffd3e6, 0.6);
     rim.position.set(2, 3.5, -5);
     this.scene.add(rim);
+
+    this.contactShadowMap = createContactShadowTexture();
+    this.contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        map: this.contactShadowMap,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.contactShadow.rotation.x = -Math.PI / 2;
+    this.contactShadow.visible = false;
+    this.scene.add(this.contactShadow);
 
     this.surface = createSurfaceTextures();
 
@@ -357,7 +461,7 @@ export class GameView {
     pmrem.dispose();
 
     this.scene.add(this.particles.mesh);
-    this.resize();
+    this.resize(true);
   }
 
   get canvas(): HTMLCanvasElement {
@@ -375,20 +479,14 @@ export class GameView {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
   }
 
-  resize(): void {
+  resize(instant = false): void {
     const width = window.innerWidth;
     const height = window.innerHeight;
     this.renderer.setSize(width, height, false);
     const aspect = width / Math.max(1, height);
     this.camera.aspect = aspect;
-    const vHalf = (30 * Math.PI) / 360;
-    const hHalf = Math.atan(Math.tan(vHalf) * aspect);
-    const radius = Math.max(MAX_BOX_WIDTH / 2 + 0.45, MAX_BOX_HEIGHT / 2 + 0.55);
-    const distance = radius / Math.sin(Math.min(vHalf, hHalf));
-    this.lookTarget.set(0, -0.28, 0.05);
-    this.baseCameraPos.copy(this.lookTarget).addScaledVector(this.cameraDir, distance);
     this.camera.updateProjectionMatrix();
-    this.applyCamera();
+    this.updateCameraFit(instant);
   }
 
   setGift(gift: GiftSpec): void {
@@ -401,6 +499,7 @@ export class GameView {
     this.snapFlash = 0;
     this.gift = gift;
     this.buildBox(gift);
+    this.updateCameraFit(true);
   }
 
   setWrapper(spec: WrapperSpec, solver: Solver2D): void {
@@ -566,6 +665,9 @@ export class GameView {
     this.syncWrapper();
     this.updateWall(dt);
     this.updateItemReveal(dt);
+    const blend = 1 - Math.exp(-dt * 10);
+    this.cameraFocus.lerp(this.desiredFocus, blend);
+    this.cameraDistance += (this.desiredDistance - this.cameraDistance) * blend;
     this.applyCamera();
   }
 
@@ -586,15 +688,62 @@ export class GameView {
     return { x: this.planePoint.x, y: this.planePoint.y - BOX_Y };
   }
 
+  private updateCameraFit(instant: boolean): void {
+    const box = this.gift?.box ?? { width: 2.05, height: 1.55, depth: 0.55 };
+    const halfWidth = box.width / 2;
+    const halfHeight = box.height / 2;
+    const focusX = 0;
+    const focusY = BOX_Y - box.depth / 2 + 0.16;
+    const focusZ = -0.02;
+    const aspect = Math.max(0.2, this.camera.aspect);
+    const tanV = Math.tan((this.camera.fov * Math.PI) / 360);
+    const tanH = tanV * aspect;
+    const marginX = 0.8;
+    const marginY = 0.68;
+    const dir = this.cameraDir;
+    const upY = dir.z;
+    const upZ = -dir.y;
+    let distance = 1.2;
+
+    const consider = (x: number, y: number, z: number): void => {
+      const qx = x - focusX;
+      const qy = y - focusY;
+      const qz = z - focusZ;
+      const along = qx * dir.x + qy * dir.y + qz * dir.z;
+      const right = Math.abs(qx);
+      const up = Math.abs(qy * upY + qz * upZ);
+      distance = Math.max(
+        distance,
+        along + right / (tanH * marginX),
+        along + up / (tanV * marginY),
+      );
+    };
+
+    for (const x of [-halfWidth, halfWidth]) {
+      for (const y of [BOX_Y - box.depth, BOX_Y]) {
+        for (const z of [-halfHeight, halfHeight]) consider(x, y, z);
+      }
+    }
+    for (const [x, y, z] of this.revealFitPoints) consider(x, y, z);
+
+    this.desiredFocus.set(focusX, focusY, focusZ);
+    this.desiredDistance = distance * 1.02;
+    if (instant) {
+      this.cameraFocus.copy(this.desiredFocus);
+      this.cameraDistance = this.desiredDistance;
+      this.applyCamera();
+    }
+  }
+
   private applyCamera(): void {
-    this.camera.position.copy(this.baseCameraPos);
+    this.camera.position.copy(this.cameraFocus).addScaledVector(this.cameraDir, this.cameraDistance);
     if (this.kickTime < 0.35) {
       const envelope = Math.exp(-this.kickTime * 17);
       const amplitude = this.kickAmp * envelope;
-      this.camera.position.x += Math.cos(this.kickAngle) * amplitude * Math.sin(this.kickTime * 70);
-      this.camera.position.y += Math.sin(this.kickAngle) * amplitude * Math.sin(this.kickTime * 58);
+      this.camera.position.x += Math.cos(this.kickAngle) * amplitude * Math.sin(this.kickTime * 70) * 0.6;
+      this.camera.position.y += Math.sin(this.kickAngle) * amplitude * Math.sin(this.kickTime * 58) * 0.6;
     }
-    this.camera.lookAt(this.lookTarget);
+    this.camera.lookAt(this.cameraFocus);
   }
 
   private kick(strength: number): void {
@@ -655,12 +804,15 @@ export class GameView {
     if (!this.revealActive || !this.itemGroup) return;
     this.revealTime += dt;
     const t = this.revealTime;
-    const move = easeOutCubic(t / 0.68);
+    const move = easeOutCubic(t / 0.72);
     this.itemGroup.position.lerpVectors(this.itemStartLocal, this.itemEndLocal, move);
     const scale = lerp(this.itemStartScale, this.itemEndScale, move);
     this.itemGroup.scale.setScalar(scale);
-    if (t > 0.6) {
-      this.itemGroup.rotation.z = Math.sin((t - 0.6) * 1.6) * 0.6;
+    const settle = t - 0.42;
+    if (settle > 0) {
+      const damping = Math.exp(-settle * 5.5);
+      this.itemGroup.rotation.z = Math.sin(settle * 9.5) * 0.2 * damping;
+      this.itemGroup.rotation.x = Math.sin(settle * 7.2 + 0.6) * 0.035 * damping;
     }
   }
 
@@ -854,9 +1006,22 @@ export class GameView {
     const fitDepth = (h - 2 * e - 0.04) / Math.max(0.001, itemSize.z);
     const fitY = (d - 2 * e - 0.03) / Math.max(0.001, itemSize.y);
     this.itemStartScale = Math.max(0.2, Math.min(1, fitX, fitDepth, fitY) * 0.95);
-    this.itemEndScale = 1.05;
+    this.itemEndScale = Math.min(1.55, Math.max(0.95, this.itemStartScale * 1.35));
     this.itemStartLocal.set(0, -h / 2 + e + 0.32, -d / 2);
     this.itemEndLocal.set(0, 0.14, 0.62);
+    this.revealFitPoints.length = 0;
+    const end = this.itemEndScale;
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          this.revealFitPoints.push([
+            (sx * itemSize.x * end) / 2,
+            BOX_Y + this.itemEndLocal.z + (sy * itemSize.y * end) / 2,
+            -this.itemEndLocal.y + (sz * itemSize.z * end) / 2,
+          ]);
+        }
+      }
+    }
     const itemTilt = new THREE.Group();
     itemTilt.rotation.x = Math.PI / 2;
     itemTilt.add(item);
@@ -879,6 +1044,14 @@ export class GameView {
     this.wallT = 0;
     this.wallOffset.set(0, 0);
     this.stage.add(root);
+
+    this.contactShadow.visible = true;
+    this.contactShadow.position.set(0.02, BOX_Y - d - 0.03, 0.03);
+    this.contactShadow.scale.set(
+      (w + 0.32) / CONTACT_SHADOW_PAD,
+      (h + 0.32) / CONTACT_SHADOW_PAD,
+      1,
+    );
   }
 
   private buildItem(spec: ItemSpec, palette: Palette): THREE.Group {
@@ -900,142 +1073,175 @@ export class GameView {
     };
 
     const dark = new THREE.MeshStandardMaterial({
-      color: 0x272c34,
+      color: 0x232931,
       roughness: 0.42,
       metalness: 0.55,
       envMap: this.envMap,
-      envMapIntensity: 1.1,
+      envMapIntensity: 1.0,
     });
     const darker = new THREE.MeshStandardMaterial({
-      color: 0x15181d,
-      roughness: 0.4,
-      metalness: 0.45,
+      color: 0x14171c,
+      roughness: 0.36,
+      metalness: 0.5,
       envMap: this.envMap,
-      envMapIntensity: 1,
+      envMapIntensity: 0.9,
     });
     const metal = new THREE.MeshStandardMaterial({
-      color: 0xc7ccd4,
-      roughness: 0.25,
-      metalness: 0.9,
+      color: 0xc9ced6,
+      roughness: 0.22,
+      metalness: 0.92,
       envMap: this.envMap,
-      envMapIntensity: 1.3,
+      envMapIntensity: 1.35,
     });
     const body = new THREE.MeshStandardMaterial({
       color: palette.item,
-      roughness: 0.42,
-      metalness: 0.15,
+      roughness: 0.38,
+      metalness: 0.18,
       envMap: this.envMap,
-      envMapIntensity: 0.8,
+      envMapIntensity: 0.85,
     });
     const accent = new THREE.MeshStandardMaterial({
       color: palette.accent,
-      roughness: 0.3,
+      roughness: 0.28,
       metalness: 0.7,
       envMap: this.envMap,
-      envMapIntensity: 1.2,
+      envMapIntensity: 1.25,
     });
-    const screen = new THREE.MeshStandardMaterial({
-      color: palette.item,
-      roughness: 0.15,
-      metalness: 0.2,
-      emissive: new THREE.Color(palette.item),
-      emissiveIntensity: 0.25,
+    const glass = new THREE.MeshStandardMaterial({
+      color: 0x1c2c40,
+      roughness: 0.06,
+      metalness: 0.85,
       envMap: this.envMap,
-      envMapIntensity: 1,
+      envMapIntensity: 1.8,
     });
-    const silicone = new THREE.MeshStandardMaterial({
+    const silicone = new THREE.MeshPhysicalMaterial({
       color: palette.item,
-      roughness: 0.45,
+      roughness: 0.42,
       metalness: 0,
       envMap: this.envMap,
-      envMapIntensity: 0.5,
+      envMapIntensity: 0.55,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.45,
+      sheen: 0.4,
+      sheenRoughness: 0.5,
     });
 
     switch (spec.kind) {
       case 'gpu': {
-        add(new THREE.BoxGeometry(1.5, 0.32, 0.09), dark);
-        add(new THREE.BoxGeometry(1.5, 0.035, 0.095), accent, 0, -0.15, 0);
-        add(new THREE.BoxGeometry(0.05, 0.34, 0.11), metal, -0.76, 0, 0);
+        add(new THREE.BoxGeometry(1.5, 0.34, 0.085), dark);
+        add(new THREE.BoxGeometry(1.44, 0.3, 0.02), darker, 0, 0, -0.05);
+        add(new THREE.BoxGeometry(0.05, 0.37, 0.105), metal, -0.755, 0, 0);
+        add(new THREE.BoxGeometry(0.03, 0.28, 0.03), metal, -0.735, 0, 0.04);
+        add(new THREE.BoxGeometry(0.18, 0.03, 0.035), darker, 0.48, 0.19, 0);
+        add(new THREE.BoxGeometry(0.12, 0.012, 0.012), accent, 0.48, 0.207, 0);
         for (const sx of [-0.36, 0.36]) {
-          add(new THREE.CylinderGeometry(0.12, 0.12, 0.025, 24), darker, sx, 0.005, 0.05, Math.PI / 2);
-          add(new THREE.TorusGeometry(0.1, 0.018, 8, 24), accent, sx, 0.005, 0.066);
-          add(new THREE.CylinderGeometry(0.032, 0.032, 0.03, 16), accent, sx, 0.005, 0.08, Math.PI / 2);
+          add(new THREE.CylinderGeometry(0.135, 0.135, 0.024, 28), darker, sx, 0.005, 0.045, Math.PI / 2);
+          for (const angle of [0, Math.PI / 3, -Math.PI / 3]) {
+            add(new THREE.BoxGeometry(0.215, 0.02, 0.008), accent, sx, 0.005, 0.052, 0, 0, angle);
+          }
+          add(new THREE.TorusGeometry(0.118, 0.013, 8, 28), accent, sx, 0.005, 0.06);
+          add(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 16), accent, sx, 0.005, 0.065, Math.PI / 2);
         }
         break;
       }
       case 'cpu': {
-        add(new THREE.BoxGeometry(0.46, 0.46, 0.035), new THREE.MeshStandardMaterial({
-          color: 0x1e3a32,
-          roughness: 0.5,
-          metalness: 0.3,
+        add(roundedBoxGeometry(0.5, 0.5, 0.032, 0.03), new THREE.MeshStandardMaterial({
+          color: 0x1c3d33,
+          roughness: 0.55,
+          metalness: 0.25,
           envMap: this.envMap,
-          envMapIntensity: 0.8,
+          envMapIntensity: 0.6,
         }));
-        add(new THREE.BoxGeometry(0.32, 0.32, 0.02), accent, 0, 0.02, 0.026);
-        add(new THREE.BoxGeometry(0.26, 0.26, 0.03), metal, 0, 0.02, 0.042);
-        add(new THREE.BoxGeometry(0.36, 0.025, 0.008), accent, 0, -0.195, 0.04);
+        add(roundedBoxGeometry(0.28, 0.28, 0.03, 0.02), metal, 0, 0, 0.028);
+        add(new THREE.BoxGeometry(0.05, 0.05, 0.008), accent, -0.1, -0.1, 0.05, 0, 0, Math.PI / 4);
+        add(new THREE.BoxGeometry(0.36, 0.02, 0.008), accent, 0, 0.22, 0.02);
+        add(new THREE.BoxGeometry(0.07, 0.012, 0.008), darker, -0.17, -0.215, 0.03);
+        add(new THREE.BoxGeometry(0.012, 0.07, 0.008), darker, -0.215, -0.17, 0.03);
         break;
       }
       case 'smartphone': {
-        add(new THREE.BoxGeometry(0.41, 0.81, 0.045), dark);
-        add(new THREE.BoxGeometry(0.37, 0.73, 0.012), screen, 0, 0, 0.03);
-        add(new THREE.BoxGeometry(0.08, 0.02, 0.012), darker, 0, 0.365, 0.032);
-        add(new THREE.BoxGeometry(0.015, 0.12, 0.02), accent, 0.212, 0.18, 0);
+        const screenTexture = createScreenTexture(palette.item, palette.accent);
+        this.itemTextures.push(screenTexture);
+        const screen = new THREE.MeshStandardMaterial({
+          map: screenTexture,
+          emissiveMap: screenTexture,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.32,
+          roughness: 0.16,
+          metalness: 0.05,
+          envMap: this.envMap,
+          envMapIntensity: 0.6,
+        });
+        add(roundedBoxGeometry(0.43, 0.83, 0.05, 0.07), dark);
+        add(new THREE.PlaneGeometry(0.385, 0.765), screen, 0, 0, 0.0262);
+        add(new THREE.CircleGeometry(0.016, 14), darker, 0, 0.345, 0.027);
+        add(new THREE.BoxGeometry(0.012, 0.13, 0.024), accent, 0.224, 0.12, 0);
         break;
       }
       case 'headphones': {
-        add(new THREE.TorusGeometry(0.29, 0.045, 10, 28, Math.PI), dark, 0, 0.02, 0);
-        for (const sx of [-0.29, 0.29]) {
-          add(new THREE.CylinderGeometry(0.16, 0.16, 0.11, 24), dark, sx, -0.16, 0.01, Math.PI / 2);
-          add(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 24), body, sx, -0.16, 0.075, Math.PI / 2);
+        add(new THREE.TorusGeometry(0.3, 0.048, 12, 32, Math.PI), dark, 0, -0.02, 0);
+        add(new THREE.TorusGeometry(0.27, 0.026, 8, 24, Math.PI), body, 0, -0.02, 0.03);
+        for (const sx of [-0.3, 0.3]) {
+          add(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 28), dark, sx, -0.17, 0.01, Math.PI / 2);
+          add(new THREE.CylinderGeometry(0.142, 0.142, 0.03, 28), body, sx, -0.17, 0.075, Math.PI / 2);
+          add(new THREE.TorusGeometry(0.122, 0.022, 10, 24), accent, sx, -0.17, 0.092);
+          add(new THREE.CylinderGeometry(0.1, 0.1, 0.012, 24), darker, sx, -0.17, 0.094, Math.PI / 2);
         }
         break;
       }
       case 'gamepad': {
-        add(new THREE.BoxGeometry(0.58, 0.3, 0.13), dark, 0, 0.02, 0);
-        add(new THREE.BoxGeometry(0.2, 0.4, 0.12), dark, -0.35, -0.08, 0, 0, 0, 0.35);
-        add(new THREE.BoxGeometry(0.2, 0.4, 0.12), dark, 0.35, -0.08, 0, 0, 0, -0.35);
-        add(new THREE.BoxGeometry(0.13, 0.04, 0.03), accent, -0.22, 0.06, 0.075);
-        add(new THREE.BoxGeometry(0.04, 0.13, 0.03), accent, -0.22, 0.06, 0.075);
-        const buttons = [[0.18, 0.1], [0.26, 0.06], [0.18, 0.02], [0.1, 0.06]];
+        add(roundedBoxGeometry(0.62, 0.28, 0.14, 0.08), dark, 0, 0.04, 0);
+        add(roundedBoxGeometry(0.2, 0.42, 0.13, 0.09), dark, -0.33, -0.05, 0, 0, 0, 0.3);
+        add(roundedBoxGeometry(0.2, 0.42, 0.13, 0.09), dark, 0.33, -0.05, 0, 0, 0, -0.3);
+        add(roundedBoxGeometry(0.2, 0.07, 0.1, 0.03), darker, -0.2, 0.195, 0);
+        add(roundedBoxGeometry(0.2, 0.07, 0.1, 0.03), darker, 0.2, 0.195, 0);
+        add(new THREE.BoxGeometry(0.13, 0.04, 0.03), accent, -0.22, 0.07, 0.078);
+        add(new THREE.BoxGeometry(0.04, 0.13, 0.03), accent, -0.22, 0.07, 0.078);
+        const buttons = [[0.18, 0.11], [0.26, 0.07], [0.18, 0.03], [0.1, 0.07]];
         for (const [px, py] of buttons) {
-          add(new THREE.SphereGeometry(0.034, 12, 8), accent, px, py, 0.08);
+          add(new THREE.SphereGeometry(0.034, 14, 10), accent, px, py, 0.08);
         }
-        add(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 16), darker, -0.09, -0.02, 0.08, Math.PI / 2);
-        add(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 16), darker, 0.09, -0.02, 0.08, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.052, 0.052, 0.035, 18), darker, -0.09, -0.01, 0.075, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.052, 0.052, 0.035, 18), darker, 0.09, -0.01, 0.075, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.036, 0.036, 0.02, 18), accent, 0.09, -0.01, 0.098, Math.PI / 2);
+        add(new THREE.BoxGeometry(0.07, 0.018, 0.03), darker, 0, 0.06, 0.078);
+        add(new THREE.BoxGeometry(0.018, 0.07, 0.03), darker, -0.07, 0.06, 0.078);
+        add(new THREE.BoxGeometry(0.018, 0.07, 0.03), darker, 0.07, 0.06, 0.078);
         break;
       }
       case 'camera': {
-        add(new THREE.BoxGeometry(0.72, 0.44, 0.16), dark);
-        add(new THREE.BoxGeometry(0.22, 0.1, 0.12), darker, -0.17, 0.24, -0.01);
-        add(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 12), accent, 0.26, 0.245, 0.02);
-        add(new THREE.CylinderGeometry(0.17, 0.19, 0.18, 28), darker, 0.05, 0, 0.16, Math.PI / 2);
-        add(new THREE.CylinderGeometry(0.155, 0.155, 0.035, 28), accent, 0.05, 0, 0.26, Math.PI / 2);
-        add(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 28), new THREE.MeshStandardMaterial({
-          color: 0x274766,
-          roughness: 0.08,
-          metalness: 0.9,
-          envMap: this.envMap,
-          envMapIntensity: 1.6,
-        }), 0.05, 0, 0.285, Math.PI / 2);
+        add(roundedBoxGeometry(0.72, 0.46, 0.18, 0.05), dark);
+        add(new THREE.BoxGeometry(0.3, 0.02, 0.185), metal, 0, 0.24, 0);
+        add(roundedBoxGeometry(0.22, 0.1, 0.15, 0.03), dark, -0.16, 0.275, 0);
+        add(new THREE.CylinderGeometry(0.04, 0.04, 0.045, 16), accent, 0.27, 0.265, 0.02);
+        add(new THREE.CylinderGeometry(0.195, 0.2, 0.17, 32), darker, 0.04, 0, 0.15, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.18, 0.18, 0.035, 32), metal, 0.04, 0, 0.238, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 32), darker, 0.04, 0, 0.265, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.125, 0.125, 0.02, 32), glass, 0.04, 0, 0.278, Math.PI / 2);
+        add(new THREE.BoxGeometry(0.11, 0.07, 0.05), accent, -0.24, 0.19, 0.08);
+        add(roundedBoxGeometry(0.14, 0.3, 0.09, 0.04), dark, 0.35, -0.06, 0.045);
+        add(new THREE.BoxGeometry(0.06, 0.02, 0.02), metal, -0.4, 0.14, 0);
+        add(new THREE.BoxGeometry(0.06, 0.02, 0.02), metal, 0.4, 0.14, 0);
         break;
       }
       case 'rifle': {
-        add(new THREE.BoxGeometry(0.6, 0.13, 0.075), dark, -0.05, 0.05, 0);
-        add(new THREE.CylinderGeometry(0.022, 0.022, 0.6, 10), darker, 0.55, 0.06, 0, 0, 0, Math.PI / 2);
-        add(new THREE.CylinderGeometry(0.034, 0.034, 0.07, 10), accent, 0.87, 0.06, 0, 0, 0, Math.PI / 2);
-        add(new THREE.BoxGeometry(0.34, 0.085, 0.07), accent, 0.33, 0.05, 0);
-        add(new THREE.BoxGeometry(0.34, 0.15, 0.07), accent, -0.5, 0.02, 0, 0, 0, -0.08);
-        add(new THREE.BoxGeometry(0.04, 0.18, 0.085), dark, -0.69, 0.005, 0);
-        add(new THREE.BoxGeometry(0.08, 0.19, 0.06), dark, -0.08, -0.09, 0, 0, 0, -0.35);
-        add(new THREE.BoxGeometry(0.1, 0.28, 0.055), dark, 0.06, -0.12, 0, 0, 0, 0.25);
+        add(new THREE.BoxGeometry(0.62, 0.14, 0.08), dark, -0.06, 0.05, 0);
+        add(new THREE.CylinderGeometry(0.024, 0.024, 0.62, 12), darker, 0.55, 0.06, 0, 0, 0, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.036, 0.036, 0.08, 12), accent, 0.9, 0.06, 0, 0, 0, Math.PI / 2);
+        add(new THREE.BoxGeometry(0.34, 0.1, 0.08), accent, 0.32, 0.06, 0);
+        add(new THREE.BoxGeometry(0.36, 0.16, 0.08), accent, -0.52, 0.02, 0, 0, 0, -0.1);
+        add(new THREE.BoxGeometry(0.04, 0.2, 0.09), dark, -0.71, 0, 0);
+        add(new THREE.BoxGeometry(0.09, 0.2, 0.07), dark, -0.1, -0.09, 0, 0, 0, -0.35);
+        add(new THREE.BoxGeometry(0.11, 0.3, 0.065), dark, 0.03, -0.13, 0, 0, 0, 0.22);
+        add(new THREE.BoxGeometry(0.16, 0.05, 0.05), metal, 0.06, 0.15, 0);
+        add(new THREE.BoxGeometry(0.03, 0.07, 0.05), metal, 0.12, 0.19, 0);
         break;
       }
       case 'dildo': {
-        add(new THREE.CylinderGeometry(0.105, 0.13, 0.55, 20), silicone, 0, 0.02, 0);
-        add(new THREE.SphereGeometry(0.108, 20, 14), silicone, 0, 0.3, 0);
-        add(new THREE.CylinderGeometry(0.17, 0.15, 0.16, 20), silicone, 0, -0.3, 0);
-        add(new THREE.TorusGeometry(0.15, 0.022, 8, 24), accent, 0, -0.29, 0, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.11, 0.135, 0.56, 24), silicone, 0, 0.03, 0);
+        add(new THREE.SphereGeometry(0.112, 24, 16), silicone, 0, 0.32, 0);
+        add(new THREE.CylinderGeometry(0.175, 0.155, 0.17, 24), silicone, 0, -0.3, 0);
+        add(new THREE.TorusGeometry(0.158, 0.02, 10, 28), accent, 0, -0.29, 0, Math.PI / 2);
         break;
       }
     }
@@ -1055,6 +1261,9 @@ export class GameView {
       this.stage.remove(this.boxRoot);
       disposeObject(this.boxRoot);
     }
+    for (const texture of this.itemTextures) texture.dispose();
+    this.itemTextures.length = 0;
+    this.revealFitPoints.length = 0;
     this.boxRoot = null;
     this.itemGroup = null;
     this.frontPanel = null;
@@ -1136,7 +1345,7 @@ export class GameView {
         color: color.clone().lerp(new THREE.Color(0xffffff), 0.04),
         map: this.surface.foilMap,
         bumpMap: this.surface.foilBump,
-        bumpScale: 0.02,
+        bumpScale: 0.05,
         roughnessMap: this.surface.foilRough,
         roughness: 1,
         metalness: 1,
