@@ -5,6 +5,7 @@ export interface SolverConfig {
   rows: number;
   width: number;
   height: number;
+  gravity: number;
   iterations: number;
   damping: number;
   grabFollow: number;
@@ -331,13 +332,15 @@ export class Solver2D {
     const cfg = this.config;
     const damping = 1 - cfg.damping;
 
-    const gravityStep = 6 / 3600;
+    const activeGravityStep = this.config.gravity / 3600;
+    const danglingGravityStep = Math.max(6, this.config.gravity * 2.7) / 3600;
     for (const node of this.nodes) {
       if (node.pinned || node.anchored) continue;
       if (!node.active && !node.dangling) continue;
       const vx = (node.x - node.px) * damping;
       let vy = (node.y - node.py) * damping;
-      if (node.dangling) vy -= gravityStep;
+      if (node.dangling) vy -= danglingGravityStep;
+      else if (node.active) vy -= activeGravityStep;
       node.px = node.x;
       node.py = node.y;
       node.x += vx;

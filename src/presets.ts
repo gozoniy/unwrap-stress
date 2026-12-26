@@ -35,6 +35,7 @@ const baseSolver = {
   rows: 17,
   width: 2.05,
   height: 1.55,
+  gravity: 2.2,
   iterations: 4,
   damping: 0.08,
   grabFollow: 0.45,

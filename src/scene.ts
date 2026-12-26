@@ -97,6 +97,8 @@ export class GameView {
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -106,8 +108,28 @@ export class GameView {
     this.scene.add(hemi);
 
     const key = new THREE.DirectionalLight(0xfff6e8, 2.6);
-    key.position.set(-3.5, 5.5, 7.5);
-    this.scene.add(key);
+    key.position.set(-3.2, 5.4, 6.5);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.left = -3.4;
+    key.shadow.camera.right = 3.4;
+    key.shadow.camera.top = 3.4;
+    key.shadow.camera.bottom = -3.4;
+    key.shadow.camera.near = 1;
+    key.shadow.camera.far = 20;
+    key.shadow.bias = -0.0005;
+    key.shadow.normalBias = 0.02;
+    key.target.position.set(0, BOX_Y - 0.1, 0);
+    this.scene.add(key, key.target);
+
+    const shadowFloor = new THREE.Mesh(
+      new THREE.CircleGeometry(5.5, 48),
+      new THREE.ShadowMaterial({ opacity: 0.32 }),
+    );
+    shadowFloor.rotation.x = -Math.PI / 2;
+    shadowFloor.position.set(0, -1.08, -0.1);
+    shadowFloor.receiveShadow = true;
+    this.scene.add(shadowFloor);
 
     const fill = new THREE.DirectionalLight(0x9cc4ff, 1.0);
     fill.position.set(5, 2.5, 5);
@@ -197,6 +219,8 @@ export class GameView {
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     mesh.renderOrder = 3;
     this.scene.add(mesh);
 
@@ -433,10 +457,13 @@ export class GameView {
       z: number,
       rx = 0,
       ry = 0,
+      cast = true,
     ): THREE.Mesh => {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(x, y, z);
       mesh.rotation.set(rx, ry, 0);
+      mesh.castShadow = cast;
+      mesh.receiveShadow = true;
       root.add(mesh);
       return mesh;
     };
@@ -452,14 +479,16 @@ export class GameView {
     addPlane(new THREE.PlaneGeometry(d, h), coverMat, w / 2, 0, -d / 2, 0, Math.PI / 2);
     addPlane(new THREE.PlaneGeometry(w, h), coverMat, 0, 0, -d, 0, Math.PI);
 
-    addPlane(new THREE.PlaneGeometry(w - 2 * e, h - 2 * e), innerMat, 0, 0, -d + e);
-    addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, h / 2 - e, -d / 2, Math.PI / 2, 0);
-    addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, -h / 2 + e, -d / 2, -Math.PI / 2, 0);
-    addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, -w / 2 + e, 0, -d / 2, 0, Math.PI / 2);
-    addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2);
+    addPlane(new THREE.PlaneGeometry(w - 2 * e, h - 2 * e), innerMat, 0, 0, -d + e, 0, 0, false);
+    addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, h / 2 - e, -d / 2, Math.PI / 2, 0, false);
+    addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, -h / 2 + e, -d / 2, -Math.PI / 2, 0, false);
+    addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, -w / 2 + e, 0, -d / 2, 0, Math.PI / 2, false);
+    addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2, false);
 
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frontMat);
     panel.position.set(0, 0, 0);
+    panel.castShadow = true;
+    panel.receiveShadow = true;
     root.add(panel);
 
     const item = this.buildItem(gift.item, palette);
@@ -537,6 +566,13 @@ export class GameView {
     }
 
     group.add(mesh);
+    group.traverse((child) => {
+      const childMesh = child as THREE.Mesh;
+      if (childMesh.isMesh) {
+        childMesh.castShadow = true;
+        childMesh.receiveShadow = true;
+      }
+    });
     return group;
   }
 
