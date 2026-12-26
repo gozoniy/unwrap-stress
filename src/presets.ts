@@ -4,8 +4,6 @@ export type PresetId = 'satin' | 'mattePaper' | 'mirrorFoil';
 
 export interface WrapperMapping {
   bulge: number;
-  foldDepth: number;
-  foldWidth: number;
   wrinkleAmp: number;
   wrinkleFreqU: number;
   wrinkleFreqV: number;
@@ -32,24 +30,18 @@ export interface WrapperPreset {
   look: WrapperLook;
 }
 
-export const SHEET = {
-  width: 2.8,
-  height: 3.2,
-  z: 0.48,
-};
-
 const baseSolver = {
-  cols: 10,
-  rows: 14,
-  width: SHEET.width,
-  height: SHEET.height,
+  cols: 14,
+  rows: 10,
+  width: 2.05,
+  height: 1.55,
   iterations: 4,
   damping: 0.08,
   grabFollow: 0.6,
   grabMaxStep: 0.12,
-  damageStrain: 0.22,
-  damageRate: 0.06,
-  propagation: 0.45,
+  damageStrain: 0.26,
+  damageRate: 0.035,
+  propagation: 0.42,
   snapStrain: 1.2,
 };
 
@@ -59,20 +51,18 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
     base: 'fabric',
     solver: { ...baseSolver },
     mapping: {
-      bulge: 0.16,
-      foldDepth: 0.34,
-      foldWidth: 0.07,
-      wrinkleAmp: 0.055,
-      wrinkleFreqU: 2.3,
-      wrinkleFreqV: 2.1,
+      bulge: 0.022,
+      wrinkleAmp: 0.026,
+      wrinkleFreqU: 3.2,
+      wrinkleFreqV: 2.4,
       wrinklePhase: 0.7,
       tensionRef: 0.5,
-      highlight: 0.45,
-      lift: 0.22,
+      highlight: 0.4,
+      lift: 0.09,
     },
     look: {
       kind: 'satin',
-      roughness: 0.4,
+      roughness: 0.38,
       metalness: 0,
       sheen: 1,
       sheenRoughness: 0.35,
@@ -84,27 +74,25 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
     base: 'paper',
     solver: {
       ...baseSolver,
-      cols: 14,
-      rows: 18,
+      cols: 18,
+      rows: 13,
       iterations: 6,
       damping: 0.07,
       grabFollow: 0.55,
-      damageStrain: 0.1,
-      damageRate: 0.12,
-      propagation: 0.6,
-      snapStrain: 0.65,
+      damageStrain: 0.16,
+      damageRate: 0.065,
+      propagation: 0.55,
+      snapStrain: 0.8,
     },
     mapping: {
-      bulge: 0.12,
-      foldDepth: 0.42,
-      foldWidth: 0.055,
-      wrinkleAmp: 0.022,
-      wrinkleFreqU: 3.1,
-      wrinkleFreqV: 2.7,
+      bulge: 0.012,
+      wrinkleAmp: 0.01,
+      wrinkleFreqU: 4.1,
+      wrinkleFreqV: 3.1,
       wrinklePhase: 1.9,
       tensionRef: 0.35,
-      highlight: 0.35,
-      lift: 0.16,
+      highlight: 0.3,
+      lift: 0.06,
     },
     look: {
       kind: 'paper',
@@ -120,27 +108,25 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
     base: 'paper',
     solver: {
       ...baseSolver,
-      cols: 14,
-      rows: 18,
+      cols: 18,
+      rows: 13,
       iterations: 5,
       damping: 0.07,
       grabFollow: 0.55,
-      damageStrain: 0.08,
-      damageRate: 0.15,
-      propagation: 0.65,
-      snapStrain: 0.55,
+      damageStrain: 0.13,
+      damageRate: 0.08,
+      propagation: 0.6,
+      snapStrain: 0.7,
     },
     mapping: {
-      bulge: 0.13,
-      foldDepth: 0.42,
-      foldWidth: 0.055,
-      wrinkleAmp: 0.032,
-      wrinkleFreqU: 3.4,
-      wrinkleFreqV: 2.9,
+      bulge: 0.016,
+      wrinkleAmp: 0.016,
+      wrinkleFreqU: 4.3,
+      wrinkleFreqV: 3.3,
       wrinklePhase: 2.6,
       tensionRef: 0.3,
-      highlight: 0.3,
-      lift: 0.18,
+      highlight: 0.25,
+      lift: 0.075,
     },
     look: {
       kind: 'foil',

@@ -26,50 +26,62 @@ async function openMobile(initScript, arg) {
   return { context, page, errors };
 }
 
-async function drag(page, startX, startY, dx, dy, moves = 42) {
+async function drag(page, startX, startY, dx, dy, moves = 32) {
   await page.mouse.move(startX, startY);
   await page.mouse.down();
   for (let i = 1; i <= moves; i++) {
     await page.mouse.move(startX + (dx * i) / moves, startY + (dy * i) / moves);
-    await page.waitForTimeout(20);
+    await page.waitForTimeout(18);
   }
-  await page.waitForTimeout(220);
+  await page.waitForTimeout(140);
   await page.mouse.up();
 }
 
-async function settle(page, timeoutMs = 2400) {
+async function hintText(page) {
+  return page.locator('#hint').evaluate((element) => {
+    if (element.classList.contains('is-hidden')) return '';
+    return (element.textContent || '').trim();
+  });
+}
+
+async function settle(page, timeoutMs = 1900) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await page.locator('#next').isVisible()) return 'revealed';
     if (await page.locator('#finish').isVisible()) {
       await page.locator('#finish').click();
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(350);
       continue;
     }
-    const innerHint = await page.locator('#hint').evaluate((element) => {
-      const hidden = element.classList.contains('is-hidden');
-      return !hidden && (element.textContent || '').includes('ещё один слой');
-    });
-    if (innerHint) return 'inner';
-    await page.waitForTimeout(120);
+    const hint = await hintText(page);
+    if (hint.includes('ещё один слой')) return 'inner';
+    if (hint.includes('стенку')) return 'wall';
+    await page.waitForTimeout(100);
   }
   return 'unknown';
 }
 
-async function clearLayer(page) {
+async function clearFilm(page) {
   const gestures = [
-    [95, 200],
-    [-95, 200],
-    [90, -190],
-    [-90, -190],
+    [195, 410, 80, 25],
+    [150, 385, -75, 30],
+    [240, 435, 20, -70],
+    [195, 360, -25, 75],
+    [195, 460, 75, -35],
+    [150, 440, -70, -35],
+    [240, 380, 70, 55],
   ];
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const [dx, dy] = gestures[attempt % gestures.length];
-    await drag(page, 195, 430, dx, dy);
+  for (const [x, y, dx, dy] of gestures) {
+    await drag(page, x, y, dx, dy);
     const state = await settle(page);
     if (state !== 'unknown') return state;
   }
-  throw new Error('Не удалось порвать обёртку за несколько попыток');
+  throw new Error('Не удалось очистить плёнку');
+}
+
+async function openWall(page) {
+  await drag(page, 195, 410, 105, 20, 18);
+  await page.waitForSelector('#next', { state: 'visible', timeout: 2600 });
 }
 
 let failed = false;
@@ -78,19 +90,25 @@ try {
   {
     const { context, page, errors } = await openMobile();
     assert.equal(await page.locator('#count').textContent(), '0');
-    assert.equal((await page.locator('#hint').textContent())?.includes('Потяни'), true);
+    assert.equal((await hintText(page)).includes('Потяни'), true);
     await page.screenshot({ path: 'test-results/smoke-01-start.png' });
 
-    const state = await clearLayer(page);
-    assert.equal(state, 'revealed');
-    assert.equal(await page.locator('#count').textContent(), '1');
-    await page.screenshot({ path: 'test-results/smoke-02-reveal.png' });
+    const filmState = await clearFilm(page);
+    assert.equal(filmState, 'wall');
+    assert.equal(await page.locator('#count').textContent(), '0');
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: 'test-results/smoke-02-wall.png' });
 
+    await openWall(page);
+    assert.equal(await page.locator('#count').textContent(), '1');
+    await page.screenshot({ path: 'test-results/smoke-03-reveal.png' });
+
+    await page.waitForTimeout(300);
     await page.locator('#next').click();
     await page.waitForTimeout(1100);
     assert.equal(await page.locator('#count').textContent(), '1');
     assert.equal(await page.locator('#next').isVisible(), false);
-    assert.equal((await page.locator('#hint').textContent())?.includes('Потяни'), true);
+    assert.equal((await hintText(page)).includes('Потяни'), true);
 
     await page.reload();
     await page.waitForTimeout(1200);
@@ -108,17 +126,22 @@ try {
     });
     assert.equal(await page.locator('#count').textContent(), '7');
 
-    const outer = await clearLayer(page);
+    const outer = await clearFilm(page);
     assert.equal(outer, 'inner');
     assert.equal(await page.locator('#count').textContent(), '7');
     assert.equal(await page.locator('#next').isVisible(), false);
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: 'test-results/smoke-03-inner-layer.png' });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: 'test-results/smoke-04-inner-layer.png' });
 
-    const inner = await clearLayer(page);
-    assert.equal(inner, 'revealed');
+    const inner = await clearFilm(page);
+    assert.equal(inner, 'wall');
+    assert.equal(await page.locator('#count').textContent(), '7');
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: 'test-results/smoke-05-wall-rare.png' });
+
+    await openWall(page);
     assert.equal(await page.locator('#count').textContent(), '8');
-    await page.screenshot({ path: 'test-results/smoke-04-rare-reveal.png' });
+    await page.screenshot({ path: 'test-results/smoke-06-rare-reveal.png' });
 
     assert.deepEqual(errors, []);
     console.log('smoke: rare double layer ok');

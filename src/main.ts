@@ -1,9 +1,9 @@
-import { Solver2D, makeCoverageProbes } from './solver2d.ts';
+import { Solver2D, makeCoverageProbes, type CoverageProbe, type CoverageRect } from './solver2d.ts';
 import {
   AUTO_REVEAL_COVERAGE,
   BUTTON_REVEAL_COVERAGE,
-  REVEAL_RECT,
   generateGift,
+  revealRectFor,
   solverConfigFor,
   type GiftSpec,
   type WrapperSpec,
@@ -20,10 +20,12 @@ const finishButton = document.querySelector<HTMLButtonElement>('#finish');
 const nextButton = document.querySelector<HTMLButtonElement>('#next');
 
 const STORAGE_KEY = 'unwrap-stress-count';
-const revealProbes = makeCoverageProbes(REVEAL_RECT, 9, 7);
 const STEP = 1 / 60;
-const REVEAL_READY_MS = 900;
-const BETWEEN_MS = 240;
+const REVEAL_READY_MS = 1000;
+const BETWEEN_MS = 230;
+const WALL_OPEN_DISTANCE = 0.24;
+
+type Phase = 'wrapping' | 'between' | 'wall' | 'reveal' | 'next';
 
 function loadOpened(): number {
   try {
@@ -58,13 +60,21 @@ let opened = loadOpened();
 let gift: GiftSpec | null = null;
 let layerIndex = 0;
 let solver: Solver2D | null = null;
-let phase: 'wrapping' | 'between' | 'reveal' | 'next' = 'wrapping';
+let filmRect: CoverageRect = { minX: -1, maxX: 1, minY: -1, maxY: 1 };
+let filmProbes: CoverageProbe[] = [];
+let phase: Phase = 'wrapping';
+let betweenTarget: 'layer' | 'wall' = 'layer';
 let revealStart = 0;
 let betweenUntil = 0;
 let manualAvailable = false;
 let maxCoverage = 0;
 let finishRequested = false;
 let grabPointerId: number | null = null;
+let wallPointerId: number | null = null;
+let wallStartX = 0;
+let wallStartY = 0;
+let wallDx = 0;
+let wallDy = 0;
 let accumulator = 0;
 let lastFrame = performance.now();
 let perfSamples = 0;
@@ -83,8 +93,14 @@ function hideButtons(): void {
   if (nextButton) nextButton.hidden = true;
 }
 
-function createSolverFor(spec: WrapperSpec): Solver2D {
-  const next = new Solver2D(solverConfigFor(spec.presetId, spec.lowTier || quality.low));
+function createSolverFor(spec: WrapperSpec, currentGift: GiftSpec): Solver2D {
+  const config = solverConfigFor(
+    spec.presetId,
+    spec.lowTier || quality.low,
+    currentGift.box.width,
+    currentGift.box.height,
+  );
+  const next = new Solver2D(config);
   next.applyPinPattern(spec.pins);
   return next;
 }
@@ -92,15 +108,18 @@ function createSolverFor(spec: WrapperSpec): Solver2D {
 function beginLayer(): void {
   if (!gift) return;
   const wrapperSpec = gift.layers[layerIndex];
-  solver = createSolverFor(wrapperSpec);
+  solver = createSolverFor(wrapperSpec, gift);
+  filmRect = revealRectFor(gift.box.width, gift.box.height);
+  filmProbes = makeCoverageProbes(filmRect, 9, 7);
   view.setWrapper(wrapperSpec, solver);
   phase = 'wrapping';
   manualAvailable = false;
   maxCoverage = 0;
   finishRequested = false;
   grabPointerId = null;
+  wallPointerId = null;
   hideButtons();
-  setHint(layerIndex > 0 ? 'Под обёрткой ещё один слой' : 'Потяни и порви обёртку', true);
+  setHint(layerIndex > 0 ? 'Под обёрткой ещё один слой' : 'Потяни и порви плёнку', true);
 }
 
 function startGift(): void {
@@ -119,20 +138,37 @@ function clearLayer(): void {
   }
   grabPointerId = null;
   finishRequested = false;
+  manualAvailable = false;
   hideButtons();
+  setHint('', false);
 
+  phase = 'between';
   if (layerIndex < gift.layers.length - 1) {
-    phase = 'between';
+    betweenTarget = 'layer';
     view.fadeWrapper(0.22);
-    betweenUntil = performance.now() + BETWEEN_MS;
-    setHint('', false);
-    return;
+  } else {
+    betweenTarget = 'wall';
+    view.fadeWrapper(0.2);
   }
+  betweenUntil = performance.now() + BETWEEN_MS;
+}
 
+function enterWall(): void {
+  phase = 'wall';
+  solver = null;
+  wallPointerId = null;
+  wallDx = 0;
+  wallDy = 0;
+  hideButtons();
+  setHint('Потяни стенку и открой подарок', true);
+}
+
+function openGift(): void {
   phase = 'reveal';
   revealStart = performance.now();
+  hideButtons();
   setHint('', false);
-  view.startReveal();
+  view.openWall(wallDx, wallDy);
   opened += 1;
   if (countElement) countElement.textContent = String(opened);
   saveOpened(opened);
@@ -151,22 +187,47 @@ view.canvas.addEventListener('pointerdown', (event) => {
     return;
   }
 
-  if (phase !== 'wrapping' || !solver) return;
+  if (phase === 'wrapping' && solver) {
+    const point = view.screenToSheet(event.clientX, event.clientY);
+    if (!point) return;
+    const index = solver.nearestGrabNode(point.x, point.y, 0.5);
+    if (index === null) return;
+    if (!solver.grab(index)) return;
 
-  const point = view.screenToSheet(event.clientX, event.clientY);
-  if (!point) return;
-  const index = solver.nearestGrabNode(point.x, point.y, 0.5);
-  if (index === null) return;
-  if (!solver.grab(index)) return;
+    grabPointerId = event.pointerId;
+    solver.setGrabTarget(point.x, point.y);
+    view.canvas.setPointerCapture(event.pointerId);
+    setHint('', false);
+    event.preventDefault();
+    return;
+  }
 
-  grabPointerId = event.pointerId;
-  solver.setGrabTarget(point.x, point.y);
-  view.canvas.setPointerCapture(event.pointerId);
-  setHint('', false);
-  event.preventDefault();
+  if (phase === 'wall') {
+    const point = view.screenToSheet(event.clientX, event.clientY);
+    if (!point) return;
+    wallPointerId = event.pointerId;
+    wallStartX = point.x;
+    wallStartY = point.y;
+    wallDx = 0;
+    wallDy = 0;
+    view.setWallDrag(0, 0);
+    view.canvas.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
 });
 
 view.canvas.addEventListener('pointermove', (event) => {
+  if (event.pointerId === wallPointerId && phase === 'wall') {
+    const point = view.screenToSheet(event.clientX, event.clientY);
+    if (point) {
+      wallDx = point.x - wallStartX;
+      wallDy = point.y - wallStartY;
+      view.setWallDrag(wallDx, wallDy);
+    }
+    event.preventDefault();
+    return;
+  }
+
   if (event.pointerId !== grabPointerId) return;
   if (phase !== 'wrapping' || !solver) return;
   const point = view.screenToSheet(event.clientX, event.clientY);
@@ -174,17 +235,48 @@ view.canvas.addEventListener('pointermove', (event) => {
   event.preventDefault();
 });
 
-function endGrab(event: PointerEvent): void {
+view.canvas.addEventListener('pointerup', (event) => {
+  if (event.pointerId === wallPointerId) {
+    const pointerId = wallPointerId;
+    wallPointerId = null;
+    if (phase === 'wall') {
+      if (Math.hypot(wallDx, wallDy) >= WALL_OPEN_DISTANCE) {
+        openGift();
+      } else {
+        view.returnWall();
+      }
+    }
+    if (view.canvas.hasPointerCapture(pointerId)) {
+      view.canvas.releasePointerCapture(pointerId);
+    }
+    return;
+  }
+
   if (event.pointerId !== grabPointerId) return;
   solver?.release();
   grabPointerId = null;
   if (view.canvas.hasPointerCapture(event.pointerId)) {
     view.canvas.releasePointerCapture(event.pointerId);
   }
-}
+});
 
-view.canvas.addEventListener('pointerup', endGrab);
-view.canvas.addEventListener('pointercancel', endGrab);
+view.canvas.addEventListener('pointercancel', (event) => {
+  if (event.pointerId === wallPointerId) {
+    wallPointerId = null;
+    if (phase === 'wall') view.returnWall();
+    if (view.canvas.hasPointerCapture(event.pointerId)) {
+      view.canvas.releasePointerCapture(event.pointerId);
+    }
+    return;
+  }
+
+  if (event.pointerId !== grabPointerId) return;
+  solver?.release();
+  grabPointerId = null;
+  if (view.canvas.hasPointerCapture(event.pointerId)) {
+    view.canvas.releasePointerCapture(event.pointerId);
+  }
+});
 
 finishButton?.addEventListener('click', () => {
   if (phase !== 'wrapping' || !manualAvailable) return;
@@ -235,8 +327,8 @@ function frame(now: number): void {
   if (steps === 5) accumulator = 0;
 
   if (phase === 'wrapping' && solver && gift) {
-    const restCoverage = solver.coverage(REVEAL_RECT);
-    const visualCoverage = solver.openness(revealProbes);
+    const restCoverage = solver.coverage(filmRect);
+    const visualCoverage = solver.openness(filmProbes);
     maxCoverage = Math.max(maxCoverage, restCoverage, visualCoverage);
     if (maxCoverage >= BUTTON_REVEAL_COVERAGE && !manualAvailable) {
       manualAvailable = true;
@@ -249,8 +341,12 @@ function frame(now: number): void {
 
   const nowPerf = performance.now();
   if (phase === 'between' && nowPerf >= betweenUntil) {
-    layerIndex += 1;
-    beginLayer();
+    if (betweenTarget === 'layer') {
+      layerIndex += 1;
+      beginLayer();
+    } else {
+      enterWall();
+    }
   }
   if (phase === 'reveal' && nowPerf - revealStart >= REVEAL_READY_MS) {
     phase = 'next';

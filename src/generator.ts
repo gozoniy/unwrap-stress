@@ -69,9 +69,9 @@ export interface BoxSpec {
 }
 
 export const BOXES: Record<BoxShape, BoxSpec> = {
-  classic: { shape: 'classic', width: 1.8, height: 1.35, depth: 1.05 },
-  wide: { shape: 'wide', width: 1.95, height: 1.15, depth: 1 },
-  tall: { shape: 'tall', width: 1.55, height: 1.5, depth: 1 },
+  classic: { shape: 'classic', width: 2.05, height: 1.55, depth: 0.95 },
+  wide: { shape: 'wide', width: 2.3, height: 1.3, depth: 0.9 },
+  tall: { shape: 'tall', width: 1.75, height: 1.85, depth: 0.95 },
 };
 
 export type ItemShape = 'gem' | 'star' | 'ring' | 'orb' | 'crystal';
@@ -105,15 +105,12 @@ export interface GiftSpec {
   rare: boolean;
 }
 
-export const REVEAL_RECT: CoverageRect = {
-  minX: -0.72,
-  maxX: 0.72,
-  minY: -0.62,
-  maxY: 0.28,
-};
+export function revealRectFor(width: number, height: number): CoverageRect {
+  return { minX: -width / 2, maxX: width / 2, minY: -height / 2, maxY: height / 2 };
+}
 
-export const AUTO_REVEAL_COVERAGE = 0.55;
-export const BUTTON_REVEAL_COVERAGE = 0.25;
+export const AUTO_REVEAL_COVERAGE = 0.45;
+export const BUTTON_REVEAL_COVERAGE = 0.16;
 
 export type Rng = () => number;
 
@@ -131,25 +128,26 @@ function pickWeighted<T>(entries: Array<[T, number]>, rng: Rng): T {
   return entries[entries.length - 1][0];
 }
 
-const PIN_WEIGHTS: Array<[PinPattern, number]> = [
-  ['top', 0.5],
-  ['corners', 0.25],
-  ['sides', 0.25],
-];
-
 const PRESET_WEIGHTS: Array<[PresetId, number]> = [
   ['satin', 0.36],
   ['mattePaper', 0.34],
   ['mirrorFoil', 0.3],
 ];
 
-export function solverConfigFor(presetId: PresetId, lowTier: boolean): SolverConfig {
+export function solverConfigFor(
+  presetId: PresetId,
+  lowTier: boolean,
+  boxWidth?: number,
+  boxHeight?: number,
+): SolverConfig {
   const preset = PRESETS[presetId];
   const config = { ...preset.solver };
   if (lowTier) {
     config.cols = Math.max(8, config.cols - 4);
-    config.rows = Math.max(10, config.rows - 5);
+    config.rows = Math.max(7, config.rows - 3);
   }
+  if (boxWidth !== undefined) config.width = boxWidth;
+  if (boxHeight !== undefined) config.height = boxHeight;
   return config;
 }
 
@@ -162,7 +160,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
 
   if (openedCount === 0) {
     return {
-      layers: [{ presetId: 'satin', palette, pins: 'top', lowTier }],
+      layers: [{ presetId: 'satin', palette, pins: 'perimeter', lowTier }],
       palette,
       box: BOXES.classic,
       item: ITEMS.gem,
@@ -171,8 +169,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   }
 
   const presetId = pickWeighted(PRESET_WEIGHTS, rng);
-  const pins = pickWeighted(PIN_WEIGHTS, rng);
-  const layers: WrapperSpec[] = [{ presetId, palette, pins, lowTier }];
+  const layers: WrapperSpec[] = [{ presetId, palette, pins: 'perimeter', lowTier }];
 
   if (rare) {
     const innerPreset = pickWeighted(
@@ -183,8 +180,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
     if (innerPalette.name === palette.name) {
       innerPalette = PALETTES[(PALETTES.indexOf(palette) + 2) % PALETTES.length];
     }
-    const innerPins = pickWeighted(PIN_WEIGHTS, rng);
-    layers.push({ presetId: innerPreset, palette: innerPalette, pins: innerPins, lowTier });
+    layers.push({ presetId: innerPreset, palette: innerPalette, pins: 'perimeter', lowTier });
   }
 
   return { layers, palette, box, item, rare };

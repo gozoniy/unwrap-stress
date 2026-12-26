@@ -1,4 +1,4 @@
-export type PinPattern = 'top' | 'corners' | 'sides';
+export type PinPattern = 'top' | 'corners' | 'sides' | 'perimeter';
 
 export interface SolverConfig {
   cols: number;
@@ -242,6 +242,15 @@ export class Solver2D {
       this.pinNode(this.indexAt(this.cols - 1, 0));
       this.pinNode(this.indexAt(0, this.rows - 1));
       this.pinNode(this.indexAt(this.cols - 1, this.rows - 1));
+    } else if (pattern === 'perimeter') {
+      for (let col = 0; col < this.cols; col++) {
+        this.pinNode(this.indexAt(col, 0));
+        this.pinNode(this.indexAt(col, this.rows - 1));
+      }
+      for (let row = 1; row < this.rows - 1; row++) {
+        this.pinNode(this.indexAt(0, row));
+        this.pinNode(this.indexAt(this.cols - 1, row));
+      }
     } else {
       const rowA = Math.round((this.rows - 1) * 0.38);
       const rowB = Math.round((this.rows - 1) * 0.62);
@@ -288,7 +297,10 @@ export class Solver2D {
   }
 
   release(): void {
+    if (this.grabIndexInternal === null) return;
     this.grabIndexInternal = null;
+    this.recomputeActive();
+    this.geometryVersion += 1;
   }
 
   grabLag(): number {
@@ -385,9 +397,6 @@ export class Solver2D {
 
     if (broke) {
       this.recomputeActive();
-      if (this.grabIndexInternal !== null && !this.nodes[this.grabIndexInternal].active) {
-        this.grabIndexInternal = null;
-      }
       this.geometryVersion += 1;
     }
   }
@@ -516,6 +525,10 @@ export class Solver2D {
         this.nodes[i].active = true;
         queue.push(i);
       }
+    }
+    if (this.grabIndexInternal !== null && !this.nodes[this.grabIndexInternal].active) {
+      this.nodes[this.grabIndexInternal].active = true;
+      queue.push(this.grabIndexInternal);
     }
     let cursor = 0;
     while (cursor < queue.length) {
