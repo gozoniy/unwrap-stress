@@ -63,6 +63,15 @@ const quality = { low: detectLowTier() };
 const view = new GameView(app);
 view.setQuality(quality.low);
 
+// iOS Safari can still rubber-band or scroll the page on swipes even with
+// touch-action: none, so cancel touch scrolling explicitly on the play field.
+const blockTouchScroll = (event: TouchEvent): void => {
+  if (event.cancelable) event.preventDefault();
+};
+view.canvas.addEventListener('touchmove', blockTouchScroll, { passive: false });
+document.addEventListener('touchmove', blockTouchScroll, { passive: false });
+document.addEventListener('gesturestart' as keyof DocumentEventMap, (event) => event.preventDefault());
+
 const audio = new SoundEngine();
 let initialMuted = false;
 try {
