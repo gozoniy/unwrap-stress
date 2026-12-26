@@ -133,7 +133,7 @@ let solver: Solver2D | null = null;
 let filmRect: CoverageRect = { minX: -1, maxX: 1, minY: -1, maxY: 1 };
 let filmProbes: CoverageProbe[] = [];
 let phase: Phase = 'wrapping';
-let betweenTarget: 'layer' | 'wall' = 'layer';
+let betweenTarget: 'layer' | 'wall' | 'boxless' = 'layer';
 let revealStart = 0;
 let betweenUntil = 0;
 let manualAvailable = false;
@@ -336,6 +336,10 @@ function clearLayer(): void {
     betweenTarget = 'layer';
     view.fadeWrapper(0.22);
     betweenUntil = performance.now() + BETWEEN_MS;
+  } else if (gift.boxless) {
+    betweenTarget = 'boxless';
+    view.fadeWrapper(0.22);
+    betweenUntil = performance.now() + 240;
   } else {
     betweenTarget = 'wall';
     view.fadeWrapper(0.2);
@@ -373,6 +377,18 @@ function awardGift(): void {
   saveStoredNumber(SCORE_KEY, score);
   updateHud();
   showScorePop(gained, base, speedMult, elapsed);
+}
+
+function enterBoxlessReveal(): void {
+  phase = 'reveal';
+  revealStart = performance.now();
+  hideButtons();
+  setHint('', false);
+  audio.playReveal();
+  view.beginBoxlessReveal();
+  opened += 1;
+  saveStoredNumber(STORAGE_KEY, opened);
+  awardGift();
 }
 
 function openGift(): void {
@@ -674,6 +690,8 @@ function frame(now: number): void {
     if (betweenTarget === 'layer') {
       layerIndex += 1;
       beginLayer();
+    } else if (betweenTarget === 'boxless') {
+      enterBoxlessReveal();
     } else {
       enterWall();
     }

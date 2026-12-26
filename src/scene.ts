@@ -753,6 +753,21 @@ export class GameView {
   private fringeEdges: TornBoundaryEdge[] = [];
   private fringeVersion = -1;
   private readonly fringeAlphaTexture: THREE.CanvasTexture;
+  private readonly shimmerCanvas: HTMLCanvasElement;
+  private readonly shimmerCtx: CanvasRenderingContext2D;
+  private readonly shimmerTexture: THREE.CanvasTexture;
+  private readonly shimmerGlints: Array<{
+    x: number;
+    y: number;
+    age: number;
+    life: number;
+    size: number;
+    strength: number;
+    phase: number;
+  }> = [];
+  private shimmerAccumulator = 0;
+  private wrapperShimmerBase = 0;
+  private fringeShimmerBase = 0;
   private wrapperPreset: WrapperPreset | null = null;
   private wrapperPattern: WrapperPattern = 'plain';
   private ribbonMode: 'gone' | 'idle' | 'dragging' | 'returning' | 'torn' = 'gone';
@@ -825,6 +840,19 @@ export class GameView {
     this.surface = createSurfaceTextures();
     this.ribbonTexture = createRibbonTexture();
     this.fringeAlphaTexture = createFringeAlphaTexture();
+
+    this.shimmerCanvas = document.createElement('canvas');
+    this.shimmerCanvas.width = 256;
+    this.shimmerCanvas.height = 256;
+    const shimmerContext = this.shimmerCanvas.getContext('2d');
+    if (!shimmerContext) throw new Error('2D context is unavailable');
+    this.shimmerCtx = shimmerContext;
+    this.shimmerTexture = new THREE.CanvasTexture(this.shimmerCanvas);
+    this.shimmerTexture.colorSpace = THREE.SRGBColorSpace;
+    this.shimmerTexture.wrapS = THREE.ClampToEdgeWrapping;
+    this.shimmerTexture.wrapT = THREE.ClampToEdgeWrapping;
+    this.shimmerTexture.anisotropy = 2;
+    this.initShimmerGlints();
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envScene = createStudioEnvironment();
@@ -1007,6 +1035,7 @@ export class GameView {
       vertexColors: true,
       side: THREE.DoubleSide,
     }, spec.pattern);
+    this.wrapperShimmerBase = this.applyShimmer(material, preset, palette);
     const physical = material instanceof THREE.MeshPhysicalMaterial ? material : null;
     this.pbrDebug = {
       preset: spec.presetId,
@@ -1083,6 +1112,18 @@ export class GameView {
     this.wallT = 0;
   }
 
+  beginBoxlessReveal(): void {
+    this.wallMode = 'idle';
+    this.revealActive = true;
+    this.revealTime = 0;
+    if (this.gift) {
+      const colors = [...this.gift.palette.confetti, this.gift.palette.accent, this.gift.palette.item];
+      const origin = this.worldPoint.set(0, BOX_Y, 0.55).applyMatrix4(this.stage.matrixWorld);
+      this.particles.spawnConfetti(origin.x, origin.y, origin.z, colors, this.lowTier ? 18 : 32);
+    }
+    this.kick(0.9);
+  }
+
   openWall(dx: number, dy: number): void {
     if (!this.frontPanel || this.wallMode === 'opening') return;
     this.wallMode = 'opening';
@@ -1142,10 +1183,10 @@ export class GameView {
     if (this.snapFlash > 0) {
       this.snapFlash = Math.max(0, this.snapFlash - dt * 4.5);
       if (this.wrapperMaterial) {
-        this.wrapperMaterial.emissiveIntensity = this.snapFlash * 0.5;
+        this.wrapperMaterial.emissiveIntensity = this.wrapperShimmerBase + this.snapFlash * 0.5;
       }
       if (this.fringeMaterial) {
-        this.fringeMaterial.emissiveIntensity = this.snapFlash * 0.5;
+        this.fringeMaterial.emissiveIntensity = this.fringeShimmerBase + this.snapFlash * 0.5;
       }
     }
 
@@ -1154,6 +1195,7 @@ export class GameView {
     this.updateDissolve(dt);
     this.updateSnow(dt);
     this.updateRibbon(dt);
+    this.updateShimmer(dt);
     this.syncWrapper();
     this.updateWall(dt);
     const inspectBlend = 1 - Math.exp(-dt * 14);
@@ -1338,6 +1380,7 @@ export class GameView {
       vertexColors: false,
       side: THREE.FrontSide,
     }, spec.pattern);
+    this.applyShimmer(material, preset, spec.palette);
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height),
       material,
@@ -1446,69 +1489,75 @@ export class GameView {
     const root = new THREE.Group();
     root.position.set(0, BOX_Y, 0);
 
-    const coverMat = this.createCoverMaterial(preset, palette, {
-      transparent: false,
-      vertexColors: false,
-      side: THREE.FrontSide,
-    }, outerSpec.pattern);
-    const innerMat = new THREE.MeshStandardMaterial({
-      color: palette.boxInner,
-      roughness: 0.92,
-      metalness: 0,
-      side: THREE.FrontSide,
-    });
-    this.boxBaseColor.setHex(gift.boxColor);
-    const frontMat = new THREE.MeshStandardMaterial({
-      color: gift.boxColor,
-      map: this.surface.boxMap,
-      roughness: 0.66,
-      metalness: 0.03,
-      side: THREE.FrontSide,
-      transparent: true,
-      opacity: 1,
-    });
-
-    const addPlane = (
-      geometry: THREE.BufferGeometry,
-      material: THREE.Material,
-      x: number,
-      y: number,
-      z: number,
-      rx = 0,
-      ry = 0,
-      cast = true,
-    ): THREE.Mesh => {
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(x, y, z);
-      mesh.rotation.set(rx, ry, 0);
-      mesh.castShadow = cast;
-      mesh.receiveShadow = true;
-      root.add(mesh);
-      return mesh;
-    };
-
     const w = box.width;
     const h = box.height;
     const d = box.depth;
     const e = INNER_INSET;
+    const boxless = gift.boxless;
+    let coverMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial | null = null;
+    let panel: THREE.Mesh | null = null;
+    let frontMat: THREE.MeshStandardMaterial | null = null;
+    this.boxBaseColor.setHex(gift.boxColor);
 
-    addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, h / 2, -d / 2, -Math.PI / 2, 0);
-    addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, -h / 2, -d / 2, Math.PI / 2, 0);
-    addPlane(new THREE.PlaneGeometry(d, h), coverMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2);
-    addPlane(new THREE.PlaneGeometry(d, h), coverMat, w / 2, 0, -d / 2, 0, Math.PI / 2);
-    addPlane(new THREE.PlaneGeometry(w, h), coverMat, 0, 0, -d, 0, Math.PI);
+    if (!boxless) {
+      coverMat = this.createCoverMaterial(preset, palette, {
+        transparent: false,
+        vertexColors: false,
+        side: THREE.FrontSide,
+      }, outerSpec.pattern);
+      const innerMat = new THREE.MeshStandardMaterial({
+        color: palette.boxInner,
+        roughness: 0.92,
+        metalness: 0,
+        side: THREE.FrontSide,
+      });
+      frontMat = new THREE.MeshStandardMaterial({
+        color: gift.boxColor,
+        map: this.surface.boxMap,
+        roughness: 0.66,
+        metalness: 0.03,
+        side: THREE.FrontSide,
+        transparent: true,
+        opacity: 1,
+      });
 
-    addPlane(new THREE.PlaneGeometry(w - 2 * e, h - 2 * e), innerMat, 0, 0, -d + e, 0, 0, false);
-    addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, h / 2 - e, -d / 2, Math.PI / 2, 0, false);
-    addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, -h / 2 + e, -d / 2, -Math.PI / 2, 0, false);
-    addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, -w / 2 + e, 0, -d / 2, 0, Math.PI / 2, false);
-    addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2, false);
+      const addPlane = (
+        geometry: THREE.BufferGeometry,
+        material: THREE.Material,
+        x: number,
+        y: number,
+        z: number,
+        rx = 0,
+        ry = 0,
+        cast = true,
+      ): THREE.Mesh => {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(x, y, z);
+        mesh.rotation.set(rx, ry, 0);
+        mesh.castShadow = cast;
+        mesh.receiveShadow = true;
+        root.add(mesh);
+        return mesh;
+      };
 
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frontMat);
-    panel.position.set(0, 0, LID_Z);
-    panel.castShadow = true;
-    panel.receiveShadow = true;
-    root.add(panel);
+      addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, h / 2, -d / 2, -Math.PI / 2, 0);
+      addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, -h / 2, -d / 2, Math.PI / 2, 0);
+      addPlane(new THREE.PlaneGeometry(d, h), coverMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2);
+      addPlane(new THREE.PlaneGeometry(d, h), coverMat, w / 2, 0, -d / 2, 0, Math.PI / 2);
+      addPlane(new THREE.PlaneGeometry(w, h), coverMat, 0, 0, -d, 0, Math.PI);
+
+      addPlane(new THREE.PlaneGeometry(w - 2 * e, h - 2 * e), innerMat, 0, 0, -d + e, 0, 0, false);
+      addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, h / 2 - e, -d / 2, Math.PI / 2, 0, false);
+      addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, -h / 2 + e, -d / 2, -Math.PI / 2, 0, false);
+      addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, -w / 2 + e, 0, -d / 2, 0, Math.PI / 2, false);
+      addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2, false);
+
+      panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frontMat);
+      panel.position.set(0, 0, LID_Z);
+      panel.castShadow = true;
+      panel.receiveShadow = true;
+      root.add(panel);
+    }
 
     const item = this.buildItem(gift.item, palette);
     item.updateMatrixWorld(true);
@@ -1522,7 +1571,10 @@ export class GameView {
     this.itemStartScale = Math.max(0.2, Math.min(1, fitX, fitDepth, fitY) * 0.95);
     this.itemEndScale = Math.min(1.55, Math.max(0.95, this.itemStartScale * 1.35));
     const isPainting = gift.item.kind === 'painting';
-    if (isPainting) {
+    if (boxless) {
+      // Wrapped painting with no box: it lies right under the film.
+      this.itemStartLocal.set(0, 0, -0.056);
+    } else if (isPainting) {
       // Paintings start lying flat on the bottom of the box and stand up on reveal.
       this.itemStartLocal.set(0, 0, -d + 0.065);
     } else {
@@ -1576,7 +1628,7 @@ export class GameView {
     this.stage.add(root);
 
     this.contactShadow.visible = true;
-    this.contactShadow.position.set(0.02, BOX_Y - d - 0.03, 0.03);
+    this.contactShadow.position.set(0.02, BOX_Y - (boxless ? 0.12 : d + 0.03), 0.03);
     this.contactShadow.scale.set(
       (w + 0.32) / CONTACT_SHADOW_PAD,
       (h + 0.32) / CONTACT_SHADOW_PAD,
@@ -2260,7 +2312,7 @@ export class GameView {
   }
 
   private syncBoxWallMaterial(spec: WrapperSpec): void {
-    if (!this.boxRoot) return;
+    if (!this.boxRoot || !this.boxWallMaterial) return;
     const preset = PRESETS[spec.presetId];
     const wallMaterial = this.createCoverMaterial(preset, spec.palette, {
       transparent: false,
@@ -2409,6 +2461,96 @@ export class GameView {
     return { x, y: y + BOX_Y, z };
   }
 
+  private spawnShimmerGlint(index: number, initial: boolean): void {
+    const glint = this.shimmerGlints[index];
+    const life = 0.55 + Math.random() * 1.05;
+    glint.x = Math.random() * 256;
+    glint.y = Math.random() * 256;
+    glint.life = life;
+    glint.age = initial ? Math.random() * life : 0;
+    glint.size = 3.5 + Math.random() * 8.5;
+    glint.strength = 0.55 + Math.random() * 0.45;
+    glint.phase = Math.random() * Math.PI * 2;
+  }
+
+  private initShimmerGlints(): void {
+    for (let index = 0; index < 34; index += 1) {
+      this.shimmerGlints.push({ x: 0, y: 0, age: 0, life: 1, size: 5, strength: 1, phase: 0 });
+      this.spawnShimmerGlint(index, true);
+    }
+    this.drawShimmer();
+  }
+
+  private drawShimmer(): void {
+    const ctx = this.shimmerCtx;
+    const size = 256;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, size, size);
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (const glint of this.shimmerGlints) {
+      const progress = glint.age / glint.life;
+      if (progress >= 1) continue;
+      const envelope = Math.pow(Math.sin(Math.PI * progress), 1.4);
+      const flicker = 0.72 + 0.28 * Math.sin(glint.age * 32 + glint.phase);
+      const alpha = Math.min(1, envelope * flicker * glint.strength);
+      if (alpha < 0.015) continue;
+      const radius = glint.size * (0.55 + 0.65 * Math.sin(Math.PI * progress));
+      const gradient = ctx.createRadialGradient(glint.x, glint.y, 0, glint.x, glint.y, radius);
+      gradient.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+      gradient.addColorStop(0.28, `rgba(255, 250, 236, ${alpha * 0.62})`);
+      gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(glint.x, glint.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (glint.size > 7.2) {
+        ctx.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.7})`;
+        ctx.lineWidth = 0.9 + (glint.size - 7.2) * 0.14;
+        const ray = radius * 1.65;
+        ctx.beginPath();
+        ctx.moveTo(glint.x - ray, glint.y);
+        ctx.lineTo(glint.x + ray, glint.y);
+        ctx.moveTo(glint.x, glint.y - ray);
+        ctx.lineTo(glint.x, glint.y + ray);
+        ctx.stroke();
+      }
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    this.shimmerTexture.needsUpdate = true;
+  }
+
+  private updateShimmer(dt: number): void {
+    if (!this.wrapperMesh?.visible && !this.fringeMesh?.visible && !this.underlayerMesh) return;
+    this.shimmerAccumulator += dt;
+    if (this.shimmerAccumulator < 0.034) return;
+    const step = Math.min(0.1, this.shimmerAccumulator);
+    this.shimmerAccumulator = 0;
+    for (let index = 0; index < this.shimmerGlints.length; index += 1) {
+      const glint = this.shimmerGlints[index];
+      glint.age += step;
+      if (glint.age >= glint.life) this.spawnShimmerGlint(index, false);
+    }
+    this.drawShimmer();
+  }
+
+  private applyShimmer(
+    material: THREE.MeshStandardMaterial,
+    preset: WrapperPreset,
+    palette: Palette,
+  ): number {
+    const kind = preset.look.kind;
+    const level = kind === 'glitter' ? 0.95 : kind === 'foil' ? 0.55 : kind === 'satin' ? 0.32 : 0.16;
+    material.emissive = new THREE.Color(palette.accent).lerp(new THREE.Color(0xffffff), 0.55);
+    material.emissiveMap = this.shimmerTexture;
+    material.emissiveIntensity = level;
+    material.needsUpdate = true;
+    return level;
+  }
+
   private ensureFringeMaterial(): THREE.MeshStandardMaterial | null {
     if (this.fringeMaterial) return this.fringeMaterial;
     if (!this.wrapperPreset || !this.wrapperPalette) return null;
@@ -2421,7 +2563,7 @@ export class GameView {
     material.alphaTest = 0.3;
     material.transparent = true;
     material.depthWrite = true;
-    material.emissiveIntensity = this.wrapperMaterial?.emissiveIntensity ?? 0;
+    this.fringeShimmerBase = this.applyShimmer(material, this.wrapperPreset, this.wrapperPalette);
     this.fringeMaterial = material;
     return material;
   }

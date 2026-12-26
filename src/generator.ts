@@ -182,6 +182,8 @@ export interface GiftSpec {
   rare: boolean;
   ribbon: boolean;
   snow: boolean;
+  /** A painting wrapped on its own, with no cardboard box around it. */
+  boxless: boolean;
   /** Optional smaller box hidden inside this one; it has its own wrapping. */
   inner?: BoxStage;
 }
@@ -333,9 +335,11 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
       rare: false,
       ribbon: true,
       snow: false,
+      boxless: false,
     };
   }
 
+  const boxless = picked.kind === 'painting' && rng() < 0.32;
   const layerRoll = rng();
   let layerCount = 1;
   if (layerRoll >= 0.9) layerCount = 3;
@@ -348,7 +352,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
 
   const wantsInnerRoll = rng();
   let inner: BoxStage | undefined;
-  const wantsInner = giftNumber % 7 === 0 || wantsInnerRoll < 0.18;
+  const wantsInner = !boxless && (giftNumber % 7 === 0 || wantsInnerRoll < 0.18);
   if (wantsInner) {
     const innerPalette = pickFrom(PALETTES.filter((candidate) => candidate.name !== palette.name), rng);
     const innerLayerCount = rng() < 0.55 ? 1 : 2;
@@ -375,6 +379,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
     rare: layers.length > 1 || Boolean(inner),
     ribbon,
     snow,
+    boxless,
     inner,
   };
 }
@@ -392,6 +397,7 @@ export function innerBoxGift(gift: GiftSpec): GiftSpec | null {
     rare: false,
     ribbon: inner.ribbon,
     snow: inner.snow,
+    boxless: false,
   };
 }
 
