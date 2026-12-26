@@ -255,6 +255,8 @@ export class GameView {
   private pbrDebug: PbrDebugInfo | null = null;
   private readonly itemStartLocal = new THREE.Vector3();
   private readonly itemEndLocal = new THREE.Vector3();
+  private itemStartScale = 0.72;
+  private itemEndScale = 1.05;
   private wallMode: WallMode = 'idle';
   private wallT = 0;
   private readonly wallOffset = new THREE.Vector2();
@@ -655,7 +657,7 @@ export class GameView {
     const t = this.revealTime;
     const move = easeOutCubic(t / 0.68);
     this.itemGroup.position.lerpVectors(this.itemStartLocal, this.itemEndLocal, move);
-    const scale = lerp(0.72, 1.12, move);
+    const scale = lerp(this.itemStartScale, this.itemEndScale, move);
     this.itemGroup.scale.setScalar(scale);
     if (t > 0.6) {
       this.itemGroup.rotation.z = Math.sin((t - 0.6) * 1.6) * 0.6;
@@ -843,14 +845,24 @@ export class GameView {
     root.add(panel);
 
     const item = this.buildItem(gift.item, palette);
-    this.itemStartLocal.set(0, -h / 2 + e + 0.34, -d / 2);
+    item.updateMatrixWorld(true);
+    const itemBounds = new THREE.Box3().setFromObject(item);
+    const itemSize = itemBounds.getSize(new THREE.Vector3());
+    const itemCenter = itemBounds.getCenter(new THREE.Vector3());
+    item.position.sub(itemCenter);
+    const fitX = (w - 2 * e - 0.04) / Math.max(0.001, itemSize.x);
+    const fitDepth = (h - 2 * e - 0.04) / Math.max(0.001, itemSize.z);
+    const fitY = (d - 2 * e - 0.03) / Math.max(0.001, itemSize.y);
+    this.itemStartScale = Math.max(0.2, Math.min(1, fitX, fitDepth, fitY) * 0.95);
+    this.itemEndScale = 1.05;
+    this.itemStartLocal.set(0, -h / 2 + e + 0.32, -d / 2);
     this.itemEndLocal.set(0, 0.14, 0.62);
     const itemTilt = new THREE.Group();
     itemTilt.rotation.x = Math.PI / 2;
     itemTilt.add(item);
     const itemMount = new THREE.Group();
     itemMount.position.copy(this.itemStartLocal);
-    itemMount.scale.setScalar(0.72);
+    itemMount.scale.setScalar(this.itemStartScale);
     itemMount.add(itemTilt);
     root.add(itemMount);
 
@@ -871,62 +883,163 @@ export class GameView {
 
   private buildItem(spec: ItemSpec, palette: Palette): THREE.Group {
     const group = new THREE.Group();
-    const main = new THREE.MeshStandardMaterial({
-      color: palette.item,
-      metalness: spec.metalness,
-      roughness: spec.roughness,
-      flatShading: spec.shape === 'gem' || spec.shape === 'crystal',
+    const add = (
+      geometry: THREE.BufferGeometry,
+      material: THREE.Material,
+      x = 0,
+      y = 0,
+      z = 0,
+      rx = 0,
+      ry = 0,
+      rz = 0,
+    ): void => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, rz);
+      group.add(mesh);
+    };
+
+    const dark = new THREE.MeshStandardMaterial({
+      color: 0x272c34,
+      roughness: 0.42,
+      metalness: 0.55,
       envMap: this.envMap,
-      envMapIntensity: 1.2,
+      envMapIntensity: 1.1,
+    });
+    const darker = new THREE.MeshStandardMaterial({
+      color: 0x15181d,
+      roughness: 0.4,
+      metalness: 0.45,
+      envMap: this.envMap,
+      envMapIntensity: 1,
+    });
+    const metal = new THREE.MeshStandardMaterial({
+      color: 0xc7ccd4,
+      roughness: 0.25,
+      metalness: 0.9,
+      envMap: this.envMap,
+      envMapIntensity: 1.3,
+    });
+    const body = new THREE.MeshStandardMaterial({
+      color: palette.item,
+      roughness: 0.42,
+      metalness: 0.15,
+      envMap: this.envMap,
+      envMapIntensity: 0.8,
     });
     const accent = new THREE.MeshStandardMaterial({
       color: palette.accent,
-      metalness: 0.85,
-      roughness: 0.2,
+      roughness: 0.3,
+      metalness: 0.7,
       envMap: this.envMap,
-      envMapIntensity: 1.25,
+      envMapIntensity: 1.2,
+    });
+    const screen = new THREE.MeshStandardMaterial({
+      color: palette.item,
+      roughness: 0.15,
+      metalness: 0.2,
+      emissive: new THREE.Color(palette.item),
+      emissiveIntensity: 0.25,
+      envMap: this.envMap,
+      envMapIntensity: 1,
+    });
+    const silicone = new THREE.MeshStandardMaterial({
+      color: palette.item,
+      roughness: 0.45,
+      metalness: 0,
+      envMap: this.envMap,
+      envMapIntensity: 0.5,
     });
 
-    let mesh: THREE.Mesh | null = null;
-
-    if (spec.shape === 'gem') {
-      mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 0), main);
-    } else if (spec.shape === 'star') {
-      const shape = new THREE.Shape();
-      const spikes = 5;
-      const outer = 0.27;
-      const inner = 0.12;
-      for (let i = 0; i < spikes * 2; i++) {
-        const radius = i % 2 === 0 ? outer : inner;
-        const angle = (i / (spikes * 2)) * Math.PI * 2 + Math.PI / 2;
-        const x = Math.cos(angle) * radius;
-        const y = Math.sin(angle) * radius;
-        if (i === 0) shape.moveTo(x, y);
-        else shape.lineTo(x, y);
+    switch (spec.kind) {
+      case 'gpu': {
+        add(new THREE.BoxGeometry(1.5, 0.32, 0.09), dark);
+        add(new THREE.BoxGeometry(1.5, 0.035, 0.095), accent, 0, -0.15, 0);
+        add(new THREE.BoxGeometry(0.05, 0.34, 0.11), metal, -0.76, 0, 0);
+        for (const sx of [-0.36, 0.36]) {
+          add(new THREE.CylinderGeometry(0.12, 0.12, 0.025, 24), darker, sx, 0.005, 0.05, Math.PI / 2);
+          add(new THREE.TorusGeometry(0.1, 0.018, 8, 24), accent, sx, 0.005, 0.066);
+          add(new THREE.CylinderGeometry(0.032, 0.032, 0.03, 16), accent, sx, 0.005, 0.08, Math.PI / 2);
+        }
+        break;
       }
-      shape.closePath();
-      const geometry = new THREE.ExtrudeGeometry(shape, {
-        depth: 0.1,
-        bevelEnabled: true,
-        bevelThickness: 0.02,
-        bevelSize: 0.02,
-        bevelSegments: 2,
-      });
-      geometry.center();
-      mesh = new THREE.Mesh(geometry, main);
-    } else if (spec.shape === 'ring') {
-      mesh = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.06, 14, 32), main);
-    } else if (spec.shape === 'orb') {
-      mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 24, 16), main);
-      const ringMesh = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.018, 8, 36), accent);
-      ringMesh.rotation.x = Math.PI / 2;
-      group.add(ringMesh);
-    } else {
-      mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), main);
-      mesh.scale.set(0.85, 1.32, 0.85);
+      case 'cpu': {
+        add(new THREE.BoxGeometry(0.46, 0.46, 0.035), new THREE.MeshStandardMaterial({
+          color: 0x1e3a32,
+          roughness: 0.5,
+          metalness: 0.3,
+          envMap: this.envMap,
+          envMapIntensity: 0.8,
+        }));
+        add(new THREE.BoxGeometry(0.32, 0.32, 0.02), accent, 0, 0.02, 0.026);
+        add(new THREE.BoxGeometry(0.26, 0.26, 0.03), metal, 0, 0.02, 0.042);
+        add(new THREE.BoxGeometry(0.36, 0.025, 0.008), accent, 0, -0.195, 0.04);
+        break;
+      }
+      case 'smartphone': {
+        add(new THREE.BoxGeometry(0.41, 0.81, 0.045), dark);
+        add(new THREE.BoxGeometry(0.37, 0.73, 0.012), screen, 0, 0, 0.03);
+        add(new THREE.BoxGeometry(0.08, 0.02, 0.012), darker, 0, 0.365, 0.032);
+        add(new THREE.BoxGeometry(0.015, 0.12, 0.02), accent, 0.212, 0.18, 0);
+        break;
+      }
+      case 'headphones': {
+        add(new THREE.TorusGeometry(0.29, 0.045, 10, 28, Math.PI), dark, 0, 0.02, 0);
+        for (const sx of [-0.29, 0.29]) {
+          add(new THREE.CylinderGeometry(0.16, 0.16, 0.11, 24), dark, sx, -0.16, 0.01, Math.PI / 2);
+          add(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 24), body, sx, -0.16, 0.075, Math.PI / 2);
+        }
+        break;
+      }
+      case 'gamepad': {
+        add(new THREE.BoxGeometry(0.58, 0.3, 0.13), dark, 0, 0.02, 0);
+        add(new THREE.BoxGeometry(0.2, 0.4, 0.12), dark, -0.35, -0.08, 0, 0, 0, 0.35);
+        add(new THREE.BoxGeometry(0.2, 0.4, 0.12), dark, 0.35, -0.08, 0, 0, 0, -0.35);
+        add(new THREE.BoxGeometry(0.13, 0.04, 0.03), accent, -0.22, 0.06, 0.075);
+        add(new THREE.BoxGeometry(0.04, 0.13, 0.03), accent, -0.22, 0.06, 0.075);
+        const buttons = [[0.18, 0.1], [0.26, 0.06], [0.18, 0.02], [0.1, 0.06]];
+        for (const [px, py] of buttons) {
+          add(new THREE.SphereGeometry(0.034, 12, 8), accent, px, py, 0.08);
+        }
+        add(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 16), darker, -0.09, -0.02, 0.08, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 16), darker, 0.09, -0.02, 0.08, Math.PI / 2);
+        break;
+      }
+      case 'camera': {
+        add(new THREE.BoxGeometry(0.72, 0.44, 0.16), dark);
+        add(new THREE.BoxGeometry(0.22, 0.1, 0.12), darker, -0.17, 0.24, -0.01);
+        add(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 12), accent, 0.26, 0.245, 0.02);
+        add(new THREE.CylinderGeometry(0.17, 0.19, 0.18, 28), darker, 0.05, 0, 0.16, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.155, 0.155, 0.035, 28), accent, 0.05, 0, 0.26, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 28), new THREE.MeshStandardMaterial({
+          color: 0x274766,
+          roughness: 0.08,
+          metalness: 0.9,
+          envMap: this.envMap,
+          envMapIntensity: 1.6,
+        }), 0.05, 0, 0.285, Math.PI / 2);
+        break;
+      }
+      case 'rifle': {
+        add(new THREE.BoxGeometry(0.6, 0.13, 0.075), dark, -0.05, 0.05, 0);
+        add(new THREE.CylinderGeometry(0.022, 0.022, 0.6, 10), darker, 0.55, 0.06, 0, 0, 0, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.034, 0.034, 0.07, 10), accent, 0.87, 0.06, 0, 0, 0, Math.PI / 2);
+        add(new THREE.BoxGeometry(0.34, 0.085, 0.07), accent, 0.33, 0.05, 0);
+        add(new THREE.BoxGeometry(0.34, 0.15, 0.07), accent, -0.5, 0.02, 0, 0, 0, -0.08);
+        add(new THREE.BoxGeometry(0.04, 0.18, 0.085), dark, -0.69, 0.005, 0);
+        add(new THREE.BoxGeometry(0.08, 0.19, 0.06), dark, -0.08, -0.09, 0, 0, 0, -0.35);
+        add(new THREE.BoxGeometry(0.1, 0.28, 0.055), dark, 0.06, -0.12, 0, 0, 0, 0.25);
+        break;
+      }
+      case 'dildo': {
+        add(new THREE.CylinderGeometry(0.105, 0.13, 0.55, 20), silicone, 0, 0.02, 0);
+        add(new THREE.SphereGeometry(0.108, 20, 14), silicone, 0, 0.3, 0);
+        add(new THREE.CylinderGeometry(0.17, 0.15, 0.16, 20), silicone, 0, -0.3, 0);
+        add(new THREE.TorusGeometry(0.15, 0.022, 8, 24), accent, 0, -0.29, 0, Math.PI / 2);
+        break;
+      }
     }
 
-    group.add(mesh);
     group.traverse((child) => {
       const childMesh = child as THREE.Mesh;
       if (childMesh.isMesh) {

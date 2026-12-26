@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Solver2D, makeCoverageProbes } from '../src/solver2d.ts';
 import { PRESETS, applyFilmStrength } from '../src/presets.ts';
 import {
-  BOX_LIMITS,
   BUTTON_REVEAL_COVERAGE,
+  ITEMS,
   generateGift,
-  randomBox,
   revealRectFor,
   solverConfigFor,
 } from '../src/generator.ts';
@@ -195,16 +194,15 @@ describe('gift generator', () => {
     expect(generateGift(0, () => 0.1).boxColor).not.toBe(gift.boxColor);
   });
 
-  it('randomizes parallelepiped sizes within limits', () => {
-    const low = randomBox(() => 0);
-    const high = randomBox(() => 1);
-    expect(low).not.toEqual(high);
-    expect(low.width).toBe(BOX_LIMITS.width[0]);
-    expect(high.width).toBe(BOX_LIMITS.width[1]);
-    expect(low.height).toBe(BOX_LIMITS.height[0]);
-    expect(high.height).toBe(BOX_LIMITS.height[1]);
-    expect(low.depth).toBe(BOX_LIMITS.depth[0]);
-    expect(high.depth).toBe(BOX_LIMITS.depth[1]);
+  it('matches every gift box to its item kind and varies items', () => {
+    const first = generateGift(1, () => 0.05);
+    const last = generateGift(1, () => 0.99);
+    for (const gift of [first, last]) {
+      const def = ITEMS[gift.item.kind];
+      expect(gift.box).toEqual({ width: def.boxWidth, height: def.boxHeight, depth: def.boxDepth });
+    }
+    expect(first.item.kind).not.toBe(last.item.kind);
+    expect(first.box).not.toEqual(last.box);
   });
 
   it('adds a rare second layer on the eighth gift', () => {

@@ -65,37 +65,28 @@ export interface BoxSpec {
   depth: number;
 }
 
-export const BOX_LIMITS = {
-  width: [1.75, 2.3],
-  height: [1.3, 1.85],
-  depth: [0.85, 1.0],
-} as const;
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-export function randomBox(rng: Rng): BoxSpec {
-  const width = round2(BOX_LIMITS.width[0] + rng() * (BOX_LIMITS.width[1] - BOX_LIMITS.width[0]));
-  const height = round2(BOX_LIMITS.height[0] + rng() * (BOX_LIMITS.height[1] - BOX_LIMITS.height[0]));
-  const depth = round2(BOX_LIMITS.depth[0] + rng() * (BOX_LIMITS.depth[1] - BOX_LIMITS.depth[0]));
-  return { width, height, depth };
-}
-
-export type ItemShape = 'gem' | 'star' | 'ring' | 'orb' | 'crystal';
+export type ItemKind = 'gpu' | 'cpu' | 'smartphone' | 'headphones' | 'gamepad' | 'camera' | 'rifle' | 'dildo';
 
 export interface ItemSpec {
-  shape: ItemShape;
-  metalness: number;
-  roughness: number;
+  kind: ItemKind;
+  name: string;
 }
 
-export const ITEMS: Record<ItemShape, ItemSpec> = {
-  gem: { shape: 'gem', metalness: 0.9, roughness: 0.12 },
-  star: { shape: 'star', metalness: 0.8, roughness: 0.2 },
-  ring: { shape: 'ring', metalness: 0.95, roughness: 0.12 },
-  orb: { shape: 'orb', metalness: 0.2, roughness: 0.15 },
-  crystal: { shape: 'crystal', metalness: 0.6, roughness: 0.1 },
+export interface ItemDef extends ItemSpec {
+  boxWidth: number;
+  boxHeight: number;
+  boxDepth: number;
+}
+
+export const ITEMS: Record<ItemKind, ItemDef> = {
+  gpu: { kind: 'gpu', name: 'Видеокарта', boxWidth: 2.15, boxHeight: 0.92, boxDepth: 0.34 },
+  cpu: { kind: 'cpu', name: 'Процессор', boxWidth: 0.88, boxHeight: 0.88, boxDepth: 0.42 },
+  smartphone: { kind: 'smartphone', name: 'Смартфон', boxWidth: 0.8, boxHeight: 1.35, boxDepth: 0.5 },
+  headphones: { kind: 'headphones', name: 'Наушники', boxWidth: 1.35, boxHeight: 1.2, boxDepth: 0.55 },
+  gamepad: { kind: 'gamepad', name: 'Геймпад', boxWidth: 1.5, boxHeight: 0.95, boxDepth: 0.46 },
+  camera: { kind: 'camera', name: 'Фотоаппарат', boxWidth: 1.2, boxHeight: 0.9, boxDepth: 0.5 },
+  rifle: { kind: 'rifle', name: 'Автомат', boxWidth: 2.25, boxHeight: 0.72, boxDepth: 0.36 },
+  dildo: { kind: 'dildo', name: 'Дилдо', boxWidth: 0.68, boxHeight: 0.92, boxDepth: 0.4 },
 };
 
 export interface WrapperSpec {
@@ -180,12 +171,18 @@ export function solverConfigFor(
 ): SolverConfig {
   const preset = PRESETS[presetId];
   const config = { ...preset.solver };
-  if (lowTier) {
-    config.cols = Math.max(10, Math.round(config.cols * 0.7));
-    config.rows = Math.max(8, Math.round(config.rows * 0.7));
+  if (boxWidth !== undefined && boxHeight !== undefined) {
+    const scaleX = Math.min(1.15, Math.max(0.55, boxWidth / preset.solver.width));
+    const scaleY = Math.min(1.15, Math.max(0.55, boxHeight / preset.solver.height));
+    config.cols = Math.max(10, Math.round(config.cols * scaleX));
+    config.rows = Math.max(8, Math.round(config.rows * scaleY));
+    config.width = boxWidth;
+    config.height = boxHeight;
   }
-  if (boxWidth !== undefined) config.width = boxWidth;
-  if (boxHeight !== undefined) config.height = boxHeight;
+  if (lowTier) {
+    config.cols = Math.max(8, Math.round(config.cols * 0.7));
+    config.rows = Math.max(7, Math.round(config.rows * 0.7));
+  }
   return config;
 }
 
@@ -193,9 +190,9 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const giftNumber = openedCount + 1;
   const rare = openedCount > 0 && giftNumber % 8 === 0;
   const palette = pickFrom(PALETTES, rng);
-  const box = randomBox(rng);
-  const boxColor = randomPastelColor(rng);
   const item = pickFrom(Object.values(ITEMS), rng);
+  const box: BoxSpec = { width: item.boxWidth, height: item.boxHeight, depth: item.boxDepth };
+  const boxColor = randomPastelColor(rng);
 
   if (openedCount === 0) {
     return {
@@ -203,7 +200,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
       palette,
       box,
       boxColor,
-      item: ITEMS.gem,
+      item,
       rare: false,
     };
   }
