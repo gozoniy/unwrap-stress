@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PRESETS, type WrapperMapping, type WrapperPreset } from './presets.ts';
 import type { BreakEvent, Solver2D } from './solver2d.ts';
 import type { GiftSpec, ItemSpec, Palette, WrapperSpec } from './generator.ts';
@@ -9,6 +8,7 @@ const BOX_Y = -0.05;
 const FILM_Z = 0.0015;
 const FILM_MIN_Z = 0.0009;
 const UNDERLAYER_Z = 0.0006;
+const FILM_OVERSCAN = 1.015;
 const INNER_INSET = 0.018;
 const BOX_WHITE = 0xf1efea;
 const MAX_BOX_WIDTH = 2.3;
@@ -39,6 +39,47 @@ function disposeObject(root: THREE.Object3D): void {
       material.dispose();
     }
   });
+}
+
+function createStudioEnvironment(): THREE.Scene {
+  const env = new THREE.Scene();
+  env.background = new THREE.Color(0x141926);
+
+  const addPanel = (
+    color: number,
+    intensity: number,
+    position: [number, number, number],
+    size: [number, number],
+    target: [number, number, number] = [0, 0, 0],
+  ): void => {
+    const material = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size[0], size[1]), material);
+    mesh.position.set(position[0], position[1], position[2]);
+    mesh.lookAt(target[0], target[1], target[2]);
+    env.add(mesh);
+  };
+
+  addPanel(0x8fa3d8, 0.9, [0, 2.0, -6.5], [10, 6]);
+  addPanel(0xfff0d8, 6.5, [0, 3.75, -4.4], [5.0, 0.42]);
+  addPanel(0x9fd4ff, 4.5, [0, 2.55, -4.7], [5.0, 0.5]);
+  addPanel(0xffb3dc, 4.5, [-2.8, 3.1, -4.2], [1.8, 0.55]);
+  addPanel(0xfff2dc, 3.2, [0, 5.5, 1.6], [2.8, 0.45]);
+  addPanel(0x9fd4ff, 3.6, [-3.4, 4.7, 1.8], [2.2, 0.5]);
+  addPanel(0xffa8d8, 3.2, [3.4, 4.7, 1.0], [2.4, 0.5]);
+  addPanel(0xffffff, 3.8, [0, 5.0, 3.4], [0.9, 0.9]);
+  addPanel(0xbfd6ff, 2.0, [-6, 1.0, 2.0], [2.4, 4.5]);
+  addPanel(0xffe2c4, 2.0, [6, 1.3, 1.5], [2.2, 4.0]);
+  addPanel(0xbcd2ff, 1.9, [0, 1.2, 6.5], [6.5, 4.2]);
+  addPanel(0xfff0d8, 3.2, [0, 2.5, 5.8], [3.4, 0.7]);
+  addPanel(0xffb3dc, 2.2, [-2.4, 1.8, 6.0], [1.4, 0.5]);
+  addPanel(0xffe8d0, 2.8, [0, -3.2, 5.5], [7, 3]);
+  addPanel(0x9fc8ff, 2.0, [-4.5, -2.2, 4.5], [2.5, 3]);
+  addPanel(0xffc4dd, 1.8, [4.5, -2.0, 4.5], [2.5, 3]);
+  addPanel(0x6c58d8, 1.2, [0, 1.2, -6], [4, 3]);
+  return env;
 }
 
 type WallMode = 'idle' | 'dragging' | 'returning' | 'opening';
@@ -120,10 +161,10 @@ export class GameView {
     this.stageInverse.copy(this.stage.matrixWorld).invert();
     this.scene.add(this.stage);
 
-    const hemi = new THREE.HemisphereLight(0xfff1e2, 0x2b2140, 1.25);
+    const hemi = new THREE.HemisphereLight(0xfff1e2, 0x2b2140, 0.95);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff6e8, 2.6);
+    const key = new THREE.DirectionalLight(0xfff6e8, 1.85);
     key.position.set(-3.2, 5.4, 6.5);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -147,19 +188,28 @@ export class GameView {
     shadowFloor.receiveShadow = true;
     this.scene.add(shadowFloor);
 
-    const fill = new THREE.DirectionalLight(0x9cc4ff, 1.0);
+    const fill = new THREE.DirectionalLight(0x9cc4ff, 0.7);
     fill.position.set(5, 2.5, 5);
     this.scene.add(fill);
 
-    const rim = new THREE.DirectionalLight(0xff9bd2, 0.85);
+    const glint = new THREE.DirectionalLight(0xffffff, 0.9);
+    glint.position.set(2.4, 5.2, 3.2);
+    this.scene.add(glint);
+
+    const rim = new THREE.DirectionalLight(0xff9bd2, 0.7);
     rim.position.set(2, 3.5, -5);
     this.scene.add(rim);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(room, 0.04);
+    const envScene = createStudioEnvironment();
+    const envTarget = pmrem.fromScene(envScene, 0.03);
     this.envMap = envTarget.texture;
-    room.dispose();
+    envScene.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      const material = mesh.material as THREE.Material | undefined;
+      if (material) material.dispose();
+    });
     pmrem.dispose();
 
     this.scene.add(this.particles.mesh);
@@ -433,7 +483,7 @@ export class GameView {
     const scale = lerp(0.72, 1.12, move);
     this.itemGroup.scale.setScalar(scale);
     if (t > 0.6) {
-      this.itemGroup.rotation.y = Math.sin((t - 0.6) * 1.6) * 0.6;
+      this.itemGroup.rotation.z = Math.sin((t - 0.6) * 1.6) * 0.6;
     }
   }
 
@@ -447,7 +497,7 @@ export class GameView {
       side: THREE.FrontSide,
     });
     const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height),
+      new THREE.PlaneGeometry(this.gift.box.width * FILM_OVERSCAN, this.gift.box.height * FILM_OVERSCAN),
       material,
     );
     mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
@@ -549,7 +599,7 @@ export class GameView {
     addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, -w / 2 + e, 0, -d / 2, 0, Math.PI / 2, false);
     addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2, false);
 
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frontMat);
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.004, h * 1.004), frontMat);
     panel.position.set(0, 0, 0);
     panel.castShadow = true;
     panel.receiveShadow = true;
@@ -558,12 +608,17 @@ export class GameView {
     const item = this.buildItem(gift.item, palette);
     this.itemStartLocal.set(0, -h / 2 + e + 0.34, -d / 2);
     this.itemEndLocal.set(0, 0.14, 0.62);
-    item.position.copy(this.itemStartLocal);
-    item.scale.setScalar(0.72);
-    root.add(item);
+    const itemTilt = new THREE.Group();
+    itemTilt.rotation.x = Math.PI / 2;
+    itemTilt.add(item);
+    const itemMount = new THREE.Group();
+    itemMount.position.copy(this.itemStartLocal);
+    itemMount.scale.setScalar(0.72);
+    itemMount.add(itemTilt);
+    root.add(itemMount);
 
     this.boxRoot = root;
-    this.itemGroup = item;
+    this.itemGroup = itemMount;
     this.frontPanel = panel;
     this.frontPanelMaterial = frontMat;
     this.boxWallMeshes = wallMeshes;
@@ -690,47 +745,51 @@ export class GameView {
       opacity: 1,
       emissive: new THREE.Color(0xffffff),
       emissiveIntensity: 0,
+      envMap: this.envMap,
     };
 
     if (preset.look.kind === 'satin') {
       if (this.lowTier) {
         return new THREE.MeshStandardMaterial({
           ...common,
-          roughness: 0.46,
+          roughness: 0.4,
           metalness: 0,
+          envMapIntensity: 0.5,
         });
       }
       return new THREE.MeshPhysicalMaterial({
         ...common,
-        roughness: preset.look.roughness,
+        roughness: 0.3,
         metalness: 0,
-        sheen: preset.look.sheen,
-        sheenRoughness: preset.look.sheenRoughness,
-        sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.5),
+        sheen: 0.8,
+        sheenRoughness: 0.32,
+        sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.35),
+        envMapIntensity: 0.55,
       });
     }
 
     if (preset.look.kind === 'foil') {
       return new THREE.MeshStandardMaterial({
         ...common,
-        roughness: preset.look.roughness,
+        color: color.clone().lerp(new THREE.Color(0xffffff), 0.04),
+        roughness: 0.05,
         metalness: 1,
-        envMap: this.envMap,
-        envMapIntensity: 1.55,
+        envMapIntensity: 1.65,
       });
     }
 
     return new THREE.MeshStandardMaterial({
       ...common,
-      roughness: preset.look.roughness,
+      roughness: 0.95,
       metalness: 0,
+      envMapIntensity: 0.2,
     });
   }
 
   private mapSheetPoint(x: number, y: number, strain: number, dangling = false): { x: number; y: number; z: number } {
     const mapping = this.wrapperMapping;
     const solver = this.wrapperSolver;
-    if (!mapping || !solver) return { x, y: y + BOX_Y, z: FILM_Z };
+    if (!mapping || !solver) return { x: x * FILM_OVERSCAN, y: y * FILM_OVERSCAN + BOX_Y, z: FILM_Z };
 
     const width = solver.config.width;
     const height = solver.config.height;
@@ -764,7 +823,7 @@ export class GameView {
     }
 
     const z = Math.max(FILM_Z + bulge + wrinkle + lift, FILM_MIN_Z) + (dangling ? 0.012 : 0);
-    return { x, y: y + BOX_Y, z };
+    return { x: x * FILM_OVERSCAN, y: y * FILM_OVERSCAN + BOX_Y, z };
   }
 
   private syncWrapper(): void {

@@ -168,7 +168,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
 
   if (openedCount === 0) {
     return {
-      layers: [{ presetId: 'satin', palette, pins: 'perimeter', lowTier }],
+      layers: [{ presetId: 'mirrorFoil', palette, pins: 'perimeter', lowTier }],
       palette,
       box,
       item: ITEMS.gem,

@@ -181,10 +181,10 @@ describe('solver2d', () => {
 });
 
 describe('gift generator', () => {
-  it('starts with one satin layer pinned around the perimeter', () => {
+  it('starts with one mirrorfoil layer pinned around the perimeter', () => {
     const gift = generateGift(0, () => 0.5);
     expect(gift.layers).toHaveLength(1);
-    expect(gift.layers[0].presetId).toBe('satin');
+    expect(gift.layers[0].presetId).toBe('mirrorFoil');
     expect(gift.layers[0].pins).toBe('perimeter');
     expect(gift.rare).toBe(false);
   });
