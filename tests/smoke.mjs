@@ -98,6 +98,7 @@ try {
     const { context, page, errors } = await openMobile();
     assert.equal(await page.locator('#count').textContent(), '0');
     assert.equal((await hintText(page)).includes('Потяни'), true);
+    await page.locator('.debug summary').click();
     assert.equal(await page.locator('#strength').isVisible(), true);
     assert.equal(await page.locator('#strength-value').textContent(), '1.00');
     await page.locator('#strength').evaluate((element) => {
@@ -109,6 +110,7 @@ try {
       element.value = '1';
       element.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    await page.locator('.debug summary').click();
     await page.screenshot({ path: 'test-results/smoke-01-start.png' });
 
     const filmState = await clearFilm(page);

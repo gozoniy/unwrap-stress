@@ -9,7 +9,8 @@ import {
   type WrapperSpec,
 } from './generator.ts';
 import { GameView } from './scene.ts';
-import { applyFilmStrength } from './presets.ts';
+import { applyFilmStrength, PRESETS } from './presets.ts';
+import { SoundEngine, type SoundMaterial } from './audio.ts';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -22,6 +23,7 @@ const nextButton = document.querySelector<HTMLButtonElement>('#next');
 const strengthInput = document.querySelector<HTMLInputElement>('#strength');
 const strengthValue = document.querySelector<HTMLSpanElement>('#strength-value');
 const pbrDebugElement = document.querySelector<HTMLDivElement>('#pbr-debug');
+const soundButton = document.querySelector<HTMLButtonElement>('#sound');
 
 const STORAGE_KEY = 'unwrap-stress-count';
 const STEP = 1 / 60;
@@ -61,9 +63,44 @@ const quality = { low: detectLowTier() };
 const view = new GameView(app);
 view.setQuality(quality.low);
 
+const audio = new SoundEngine();
+let initialMuted = false;
+try {
+  initialMuted = window.localStorage.getItem('unwrap-stress-muted') === '1';
+} catch {
+  initialMuted = false;
+}
+audio.setMuted(initialMuted);
+
+function paintSoundButton(): void {
+  if (!soundButton) return;
+  soundButton.classList.toggle('is-muted', audio.isMuted);
+  soundButton.setAttribute('aria-pressed', String(!audio.isMuted));
+}
+
+paintSoundButton();
+
+soundButton?.addEventListener('click', () => {
+  const muted = audio.toggleMuted();
+  try {
+    window.localStorage.setItem('unwrap-stress-muted', muted ? '1' : '0');
+  } catch {
+    return;
+  }
+  paintSoundButton();
+  if (!muted) {
+    audio.unlock();
+    audio.playClick();
+  }
+});
+
+window.addEventListener('pointerdown', () => audio.unlock(), { capture: true, passive: true });
+window.addEventListener('keydown', () => audio.unlock(), { capture: true, passive: true });
+
 let opened = loadOpened();
 let gift: GiftSpec | null = null;
 let layerIndex = 0;
+let currentSoundKind: SoundMaterial = 'paper';
 let solver: Solver2D | null = null;
 let filmRect: CoverageRect = { minX: -1, maxX: 1, minY: -1, maxY: 1 };
 let filmProbes: CoverageProbe[] = [];
@@ -159,6 +196,7 @@ function createSolverFor(spec: WrapperSpec, currentGift: GiftSpec): Solver2D {
 function beginLayer(): void {
   if (!gift) return;
   const wrapperSpec = gift.layers[layerIndex];
+  currentSoundKind = PRESETS[wrapperSpec.presetId].look.kind;
   solver = createSolverFor(wrapperSpec, gift);
   filmRect = revealRectFor(gift.box.width, gift.box.height);
   filmProbes = makeCoverageProbes(filmRect, 9, 7);
@@ -185,6 +223,7 @@ function startGift(): void {
 
 function clearLayer(): void {
   if (!gift || phase !== 'wrapping') return;
+  audio.playUnwrap(currentSoundKind);
   solver?.release();
   if (grabPointerId !== null && view.canvas.hasPointerCapture(grabPointerId)) {
     view.canvas.releasePointerCapture(grabPointerId);
@@ -224,6 +263,8 @@ function openGift(): void {
   revealStart = performance.now();
   hideButtons();
   setHint('', false);
+  audio.playLidSlide();
+  audio.playReveal();
   view.openWall(wallDx, wallDy);
   opened += 1;
   if (countElement) countElement.textContent = String(opened);
@@ -232,6 +273,7 @@ function openGift(): void {
 
 function nextGift(): void {
   if (phase !== 'next') return;
+  audio.playNext();
   startGift();
 }
 
@@ -266,6 +308,7 @@ view.canvas.addEventListener('pointerdown', (event) => {
     wallStartY = point.y;
     wallDx = 0;
     wallDy = 0;
+    audio.playLidLift();
     view.setWallDrag(0, 0);
     view.canvas.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -336,6 +379,7 @@ view.canvas.addEventListener('pointercancel', (event) => {
 
 finishButton?.addEventListener('click', () => {
   if (phase !== 'wrapping' || !manualAvailable) return;
+  audio.playClick();
   finishRequested = true;
 });
 
@@ -377,6 +421,7 @@ function frame(now: number): void {
       const events = solver.takeBreakEvents();
       if (events.length > 0) {
         view.triggerSnap(events);
+        audio.playTear(currentSoundKind, events.length);
       }
     }
   }
