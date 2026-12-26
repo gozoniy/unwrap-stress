@@ -5,10 +5,10 @@ import type { GiftSpec, ItemSpec, Palette, WrapperSpec } from './generator.ts';
 import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
-const FILM_Z = 0.0015;
-const FILM_MIN_Z = 0.0009;
-const UNDERLAYER_Z = 0.0006;
-const FILM_OVERSCAN = 1.015;
+const FILM_Z = 0.0005;
+const FILM_MIN_Z = 0.0002;
+const UNDERLAYER_Z = -0.01;
+const LID_Z = -0.022;
 const INNER_INSET = 0.018;
 const BOX_WHITE = 0xf1efea;
 const MAX_BOX_WIDTH = 2.3;
@@ -82,6 +82,118 @@ function createStudioEnvironment(): THREE.Scene {
   return env;
 }
 
+interface SurfaceTextures {
+  paperMap: THREE.CanvasTexture;
+  paperBump: THREE.CanvasTexture;
+  paperRough: THREE.CanvasTexture;
+  satinMap: THREE.CanvasTexture;
+  satinBump: THREE.CanvasTexture;
+  satinRough: THREE.CanvasTexture;
+  foilMap: THREE.CanvasTexture;
+  foilBump: THREE.CanvasTexture;
+  foilRough: THREE.CanvasTexture;
+}
+
+function hash2(x: number, y: number): number {
+  const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function valueNoise(x: number, y: number): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const xf = x - xi;
+  const yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi);
+  const b = hash2(xi + 1, yi);
+  const c = hash2(xi, yi + 1);
+  const d = hash2(xi + 1, yi + 1);
+  return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
+}
+
+function fbm(x: number, y: number, octaves = 4): number {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * valueNoise(x * freq, y * freq);
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.03;
+  }
+  return sum / norm;
+}
+
+function makeGrayTexture(
+  size: number,
+  sampler: (u: number, v: number) => number,
+  colorSpace?: THREE.ColorSpace,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  const image = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const value = Math.max(0, Math.min(1, sampler(x / (size - 1), y / (size - 1))));
+      const gray = Math.round(value * 255);
+      const offset = (y * size + x) * 4;
+      image.data[offset] = gray;
+      image.data[offset + 1] = gray;
+      image.data[offset + 2] = gray;
+      image.data[offset + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.anisotropy = 4;
+  if (colorSpace) texture.colorSpace = colorSpace;
+  return texture;
+}
+
+function createSurfaceTextures(): SurfaceTextures {
+  const size = 256;
+  const srgb = THREE.SRGBColorSpace;
+  const satinWave = (u: number, v: number): number => (
+    0.5 + 0.5 * Math.sin((v + Math.sin(u * 2.6) * 0.28 + u * 0.2) * Math.PI * 16)
+  );
+
+  return {
+    paperMap: makeGrayTexture(size, (u, v) => (
+      0.86 + 0.14 * (fbm(u * 7, v * 7, 4) * 0.55 + fbm(u * 21, v * 5, 2) * 0.45)
+    ), srgb),
+    paperBump: makeGrayTexture(size, (u, v) => (
+      0.5 + (fbm(u * 9, v * 9, 4) - 0.5) * 0.8 + (fbm(u * 30, v * 6, 2) - 0.5) * 0.4
+    )),
+    paperRough: makeGrayTexture(size, (u, v) => 0.86 + 0.1 * fbm(u * 11, v * 11, 3)),
+    satinMap: makeGrayTexture(size, (u, v) => (
+      0.84 + 0.16 * satinWave(u, v) + 0.03 * (fbm(u * 16, v * 16, 2) - 0.5)
+    ), srgb),
+    satinBump: makeGrayTexture(size, (u, v) => (
+      0.5 + 0.32 * (satinWave(u, v) - 0.5) + 0.08 * (fbm(u * 16, v * 16, 2) - 0.5)
+    )),
+    satinRough: makeGrayTexture(size, (u, v) => (
+      0.24 + 0.16 * satinWave(u, v) + 0.05 * fbm(u * 12, v * 12, 3)
+    )),
+    foilMap: makeGrayTexture(size, (u, v) => (
+      0.84 + 0.16 * (0.5 + (fbm(u * 5, v * 5, 4) - 0.5) * 0.9 + (fbm(u * 17, v * 17, 2) - 0.5) * 0.25)
+    ), srgb),
+    foilBump: makeGrayTexture(size, (u, v) => (
+      0.5 + 0.5 * (fbm(u * 5, v * 5, 4) - 0.5) + 0.22 * (fbm(u * 15, v * 15, 2) - 0.5)
+    )),
+    foilRough: makeGrayTexture(size, (u, v) => (
+      0.04 + 0.14 * Math.pow(Math.max(0, fbm(u * 8, v * 8, 3) - 0.35) * 1.5, 1.3)
+    )),
+  };
+}
+
 type WallMode = 'idle' | 'dragging' | 'returning' | 'opening';
 
 export class GameView {
@@ -90,6 +202,7 @@ export class GameView {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly envMap: THREE.Texture;
+  private readonly surface: SurfaceTextures;
   private readonly particles = new ParticleSystem();
   private readonly raycaster = new THREE.Raycaster();
   private readonly sheetPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -FILM_Z);
@@ -200,6 +313,8 @@ export class GameView {
     rim.position.set(2, 3.5, -5);
     this.scene.add(rim);
 
+    this.surface = createSurfaceTextures();
+
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envScene = createStudioEnvironment();
     const envTarget = pmrem.fromScene(envScene, 0.03);
@@ -274,6 +389,14 @@ export class GameView {
       'color',
       new THREE.BufferAttribute(new Float32Array(nodeCount * 3), 3).setUsage(THREE.DynamicDrawUsage),
     );
+    const uvs = new Float32Array(nodeCount * 2);
+    for (let i = 0; i < nodeCount; i++) {
+      const col = i % solver.cols;
+      const row = Math.floor(i / solver.cols);
+      uvs[i * 2] = col / (solver.cols - 1);
+      uvs[i * 2 + 1] = 1 - row / (solver.rows - 1);
+    }
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geometry.setIndex(solver.visibleTriangleIndices());
 
     const material = this.createCoverMaterial(preset, palette, {
@@ -313,7 +436,7 @@ export class GameView {
     if (this.wallMode === 'opening' || this.wallMode === 'returning') return;
     this.wallMode = 'dragging';
     this.wallOffset.set(dx, dy);
-    this.frontPanel.position.set(dx, dy, 0);
+    this.frontPanel.position.set(dx, dy, LID_Z);
   }
 
   returnWall(): void {
@@ -448,7 +571,7 @@ export class GameView {
       const x = lerp(this.wallFrom.x, 0, k);
       const y = lerp(this.wallFrom.y, 0, k);
       this.wallOffset.set(x, y);
-      this.frontPanel.position.set(x, y, 0);
+      this.frontPanel.position.set(x, y, LID_Z);
       if (k >= 1) {
         this.wallMode = 'idle';
         this.wallOffset.set(0, 0);
@@ -463,7 +586,7 @@ export class GameView {
       const x = lerp(this.wallFrom.x, this.wallTarget.x, k);
       const y = lerp(this.wallFrom.y, this.wallTarget.y, k);
       this.wallOffset.set(x, y);
-      this.frontPanel.position.set(x, y, 0);
+      this.frontPanel.position.set(x, y, LID_Z);
       if (this.frontPanelMaterial) {
         this.frontPanelMaterial.opacity = 1 - clamp01((raw - 0.55) / 0.45);
       }
@@ -497,7 +620,7 @@ export class GameView {
       side: THREE.FrontSide,
     });
     const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(this.gift.box.width * FILM_OVERSCAN, this.gift.box.height * FILM_OVERSCAN),
+      new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height),
       material,
     );
     mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
@@ -599,8 +722,8 @@ export class GameView {
     addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, -w / 2 + e, 0, -d / 2, 0, Math.PI / 2, false);
     addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2, false);
 
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.004, h * 1.004), frontMat);
-    panel.position.set(0, 0, 0);
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frontMat);
+    panel.position.set(0, 0, LID_Z);
     panel.castShadow = true;
     panel.receiveShadow = true;
     root.add(panel);
@@ -752,19 +875,29 @@ export class GameView {
       if (this.lowTier) {
         return new THREE.MeshStandardMaterial({
           ...common,
-          roughness: 0.4,
+          map: this.surface.satinMap,
+          bumpMap: this.surface.satinBump,
+          bumpScale: 0.01,
+          roughnessMap: this.surface.satinRough,
+          roughness: 1,
           metalness: 0,
           envMapIntensity: 0.5,
         });
       }
       return new THREE.MeshPhysicalMaterial({
         ...common,
-        roughness: 0.3,
+        map: this.surface.satinMap,
+        bumpMap: this.surface.satinBump,
+        bumpScale: 0.012,
+        roughnessMap: this.surface.satinRough,
+        roughness: 1,
         metalness: 0,
+        clearcoat: 0.4,
+        clearcoatRoughness: 0.3,
         sheen: 0.8,
-        sheenRoughness: 0.32,
-        sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.35),
-        envMapIntensity: 0.55,
+        sheenRoughness: 0.35,
+        sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.4),
+        envMapIntensity: 0.95,
       });
     }
 
@@ -772,15 +905,23 @@ export class GameView {
       return new THREE.MeshStandardMaterial({
         ...common,
         color: color.clone().lerp(new THREE.Color(0xffffff), 0.04),
-        roughness: 0.05,
+        map: this.surface.foilMap,
+        bumpMap: this.surface.foilBump,
+        bumpScale: 0.02,
+        roughnessMap: this.surface.foilRough,
+        roughness: 1,
         metalness: 1,
-        envMapIntensity: 1.65,
+        envMapIntensity: 1.7,
       });
     }
 
     return new THREE.MeshStandardMaterial({
       ...common,
-      roughness: 0.95,
+      map: this.surface.paperMap,
+      bumpMap: this.surface.paperBump,
+      bumpScale: 0.01,
+      roughnessMap: this.surface.paperRough,
+      roughness: 1,
       metalness: 0,
       envMapIntensity: 0.2,
     });
@@ -789,7 +930,7 @@ export class GameView {
   private mapSheetPoint(x: number, y: number, strain: number, dangling = false): { x: number; y: number; z: number } {
     const mapping = this.wrapperMapping;
     const solver = this.wrapperSolver;
-    if (!mapping || !solver) return { x: x * FILM_OVERSCAN, y: y * FILM_OVERSCAN + BOX_Y, z: FILM_Z };
+    if (!mapping || !solver) return { x, y: y + BOX_Y, z: FILM_Z };
 
     const width = solver.config.width;
     const height = solver.config.height;
@@ -810,7 +951,7 @@ export class GameView {
     const wrinkle = (
       w1 * w2 * 0.72
       + 0.28 * Math.sin(wu * 1.7 + wv * 1.4 + mapping.wrinklePhase * 1.9)
-    ) * mapping.wrinkleAmp * slack * (0.25 + 0.75 * center);
+    ) * mapping.wrinkleAmp * slack * center;
 
     let lift = 0;
     if (solver.grabIndex !== null) {
@@ -822,8 +963,8 @@ export class GameView {
       lift = Math.min(1, lag / 0.5) * mapping.lift * falloff;
     }
 
-    const z = Math.max(FILM_Z + bulge + wrinkle + lift, FILM_MIN_Z) + (dangling ? 0.012 : 0);
-    return { x: x * FILM_OVERSCAN, y: y * FILM_OVERSCAN + BOX_Y, z };
+    const z = Math.max(FILM_Z + bulge + wrinkle + lift, FILM_MIN_Z) + (dangling ? 0.008 : 0);
+    return { x, y: y + BOX_Y, z };
   }
 
   private syncWrapper(): void {
