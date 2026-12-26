@@ -58,7 +58,7 @@ const MEMES_DIR = path.join(ROOT, 'public', 'memes');
 const CREDITS_FILE = path.join(ROOT, 'MEMES.md');
 const TARGET_COUNT = 20;
 const API_BASE = 'https://meme-api.com/gimme';
-const SUBREDDITS = ['memes', 'me_irl', 'ProgrammerHumor', 'wholesomememes', 'funny', 'dankmemes', 'cats'];
+const SUBREDDITS = ['memes', 'me_irl', 'ProgrammerHumor', 'wholesomememes', 'funny', 'dankmemes', 'cats', 'catmemes'];
 const USER_AGENT = 'unwrap-stress-meme-fetcher/1.0';
 const OPTIONAL = process.argv.includes('--optional');
 

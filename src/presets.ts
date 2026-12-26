@@ -1,6 +1,6 @@
 import type { SolverConfig } from './solver2d.ts';
 
-export type PresetId = 'satin' | 'mattePaper' | 'mirrorFoil';
+export type PresetId = 'satin' | 'mattePaper' | 'mirrorFoil' | 'glitter';
 
 export interface WrapperMapping {
   bulge: number;
@@ -14,7 +14,7 @@ export interface WrapperMapping {
 }
 
 export interface WrapperLook {
-  kind: 'satin' | 'paper' | 'foil';
+  kind: 'satin' | 'paper' | 'foil' | 'glitter';
   roughness: number;
   metalness: number;
   sheen: number;
@@ -140,9 +140,44 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
       envMap: true,
     },
   },
+  glitter: {
+    id: 'glitter',
+    base: 'paper',
+    solver: {
+      ...baseSolver,
+      cols: 18,
+      rows: 14,
+      iterations: 5,
+      damping: 0.07,
+      grabFollow: 0.42,
+      grabMaxStep: 0.085,
+      damageStrain: 0.32,
+      damageRate: 0.03,
+      propagation: 0.24,
+      snapStrain: 1.35,
+    },
+    mapping: {
+      bulge: 0.01,
+      wrinkleAmp: 0.008,
+      wrinkleFreqU: 2.1,
+      wrinkleFreqV: 1.7,
+      wrinklePhase: 4.1,
+      tensionRef: 0.38,
+      highlight: 0.35,
+      lift: 0.06,
+    },
+    look: {
+      kind: 'glitter',
+      roughness: 0.24,
+      metalness: 0.55,
+      sheen: 1,
+      sheenRoughness: 0.3,
+      envMap: true,
+    },
+  },
 };
 
-export const PRESET_IDS: PresetId[] = ['satin', 'mattePaper', 'mirrorFoil'];
+export const PRESET_IDS: PresetId[] = ['satin', 'mattePaper', 'mirrorFoil', 'glitter'];
 
 export function applyFilmStrength(config: SolverConfig, strength: number): void {
   const effective = Math.pow(strength, 0.6);

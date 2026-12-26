@@ -3,6 +3,8 @@ import {
   AUTO_REVEAL_COVERAGE,
   BUTTON_REVEAL_COVERAGE,
   generateGift,
+  innerBoxGift,
+  packagingPoints,
   revealRectFor,
   solverConfigFor,
   type GiftSpec,
@@ -17,6 +19,10 @@ const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Не найден контейнер #app');
 
 const countElement = document.querySelector<HTMLSpanElement>('#count');
+const scoreElement = document.querySelector<HTMLSpanElement>('#score');
+const comboElement = document.querySelector<HTMLDivElement>('#combo');
+const comboValueElement = document.querySelector<HTMLSpanElement>('#combo-value');
+const scorePopElement = document.querySelector<HTMLDivElement>('#score-pop');
 const hintElement = document.querySelector<HTMLDivElement>('#hint');
 const finishButton = document.querySelector<HTMLButtonElement>('#finish');
 const nextButton = document.querySelector<HTMLButtonElement>('#next');
@@ -26,17 +32,27 @@ const pbrDebugElement = document.querySelector<HTMLDivElement>('#pbr-debug');
 const soundButton = document.querySelector<HTMLButtonElement>('#sound');
 
 const STORAGE_KEY = 'unwrap-stress-count';
+const SCORE_KEY = 'unwrap-stress-score';
 const STEP = 1 / 60;
 const REVEAL_READY_MS = 1000;
 const BETWEEN_MS = 230;
 const UNWRAP_TOTAL_MS = 630;
+const INNER_BOX_MS = 560;
 const WALL_OPEN_DISTANCE = 0.24;
+const RIBBON_TEAR_DISTANCE = 0.24;
+const FAST_COMBO_SECONDS = 10;
+const SPEED_TIERS: Array<[number, number]> = [
+  [6, 2],
+  [10, 1.5],
+  [16, 1.2],
+];
+const SNOW_WIPE_RADIUS = 0.26;
 
-type Phase = 'wrapping' | 'between' | 'wall' | 'reveal' | 'next';
+type Phase = 'wrapping' | 'between' | 'wall' | 'inner' | 'reveal' | 'next';
 
-function loadOpened(): number {
+function loadStoredNumber(key: string): number {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     const parsed = raw ? Number.parseInt(raw, 10) : 0;
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   } catch {
@@ -44,9 +60,9 @@ function loadOpened(): number {
   }
 }
 
-function saveOpened(value: number): void {
+function saveStoredNumber(key: string, value: number): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, String(value));
+    window.localStorage.setItem(key, String(value));
   } catch {
     return;
   }
@@ -91,11 +107,7 @@ paintSoundButton();
 
 soundButton?.addEventListener('click', () => {
   const muted = audio.toggleMuted();
-  try {
-    window.localStorage.setItem('unwrap-stress-muted', muted ? '1' : '0');
-  } catch {
-    return;
-  }
+  saveStoredNumber('unwrap-stress-muted', muted ? 1 : 0);
   paintSoundButton();
   if (!muted) {
     audio.unlock();
@@ -106,8 +118,15 @@ soundButton?.addEventListener('click', () => {
 window.addEventListener('pointerdown', () => audio.unlock(), { capture: true, passive: true });
 window.addEventListener('keydown', () => audio.unlock(), { capture: true, passive: true });
 
-let opened = loadOpened();
+let opened = loadStoredNumber(STORAGE_KEY);
+let score = loadStoredNumber(SCORE_KEY);
+let comboStreak = 0;
+let rootGift: GiftSpec | null = null;
 let gift: GiftSpec | null = null;
+let innerStage = false;
+let unwrapStartedAt = performance.now();
+let innerUntil = 0;
+
 let layerIndex = 0;
 let currentSoundKind: SoundMaterial = 'paper';
 let solver: Solver2D | null = null;
@@ -121,6 +140,13 @@ let manualAvailable = false;
 let maxCoverage = 0;
 let finishRequested = false;
 let grabPointerId: number | null = null;
+let ribbonPointerId: number | null = null;
+let ribbonStartX = 0;
+let ribbonStartY = 0;
+let ribbonDx = 0;
+let ribbonDy = 0;
+let snowPointerId: number | null = null;
+let inspectPointerId: number | null = null;
 let wallPointerId: number | null = null;
 let wallStartX = 0;
 let wallStartY = 0;
@@ -133,7 +159,48 @@ let perfSum = 0;
 let filmStrength = 1;
 let baseSolverConfig: SolverConfig | null = null;
 
-if (countElement) countElement.textContent = String(opened);
+function comboMultiplier(): number {
+  return 1 + 0.25 * Math.min(comboStreak, 8);
+}
+
+function updateHud(): void {
+  if (countElement) countElement.textContent = String(opened);
+  if (scoreElement) scoreElement.textContent = String(score);
+  if (comboElement) {
+    comboElement.hidden = comboStreak <= 0;
+    comboElement.classList.toggle('is-active', comboStreak > 0);
+  }
+  if (comboValueElement) comboValueElement.textContent = `×${comboMultiplier().toFixed(2)}`;
+}
+
+function showScorePop(gained: number, base: number, speedMult: number, elapsed: number): void {
+  if (!scorePopElement) return;
+  const parts = [
+    `+${gained} очков`,
+    `упаковка ${base}`,
+    `скорость ×${speedMult.toFixed(1)}`,
+    `${elapsed.toFixed(1)} с`,
+  ];
+  if (comboStreak > 0) parts.push(`комбо ×${comboMultiplier().toFixed(2)}`);
+  scorePopElement.textContent = parts.join(' · ');
+  scorePopElement.hidden = false;
+  scorePopElement.classList.remove('is-pop');
+  void scorePopElement.offsetWidth;
+  scorePopElement.classList.add('is-pop');
+}
+
+function soundKindFor(spec: WrapperSpec): SoundMaterial {
+  const kind = PRESETS[spec.presetId].look.kind;
+  if (kind === 'satin') return 'satin';
+  if (kind === 'foil' || kind === 'glitter') return 'foil';
+  return 'paper';
+}
+
+function releasePointer(pointerId: number | null): void {
+  if (pointerId !== null && view.canvas.hasPointerCapture(pointerId)) {
+    view.canvas.releasePointerCapture(pointerId);
+  }
+}
 
 function setHint(text: string, visible: boolean): void {
   if (!hintElement) return;
@@ -205,7 +272,7 @@ function createSolverFor(spec: WrapperSpec, currentGift: GiftSpec): Solver2D {
 function beginLayer(): void {
   if (!gift) return;
   const wrapperSpec = gift.layers[layerIndex];
-  currentSoundKind = PRESETS[wrapperSpec.presetId].look.kind;
+  currentSoundKind = soundKindFor(wrapperSpec);
   solver = createSolverFor(wrapperSpec, gift);
   filmRect = revealRectFor(gift.box.width, gift.box.height);
   filmProbes = makeCoverageProbes(filmRect, 9, 7);
@@ -217,16 +284,32 @@ function beginLayer(): void {
   maxCoverage = 0;
   finishRequested = false;
   grabPointerId = null;
-  wallPointerId = null;
+  ribbonPointerId = null;
+  snowPointerId = null;
+  inspectPointerId = null;
   hideButtons();
-  setHint(layerIndex > 0 ? 'Под обёрткой ещё один слой' : 'Потяни и порви плёнку', true);
+  if (layerIndex > 0) {
+    setHint('Под обёрткой ещё один слой', true);
+  } else if (innerStage) {
+    setHint('Коробка в коробке! Снимай упаковку', true);
+  } else if (gift.snow) {
+    setHint('Смахни снег и потяни плёнку', true);
+  } else if (gift.ribbon) {
+    setHint('Потяни за ленточку или плёнку', true);
+  } else {
+    setHint('Потяни и порви плёнку', true);
+  }
 }
 
 function startGift(): void {
   const next = generateGift(opened, Math.random, quality.low);
+  rootGift = next;
   gift = next;
+  innerStage = false;
   layerIndex = 0;
+  if (scorePopElement) scorePopElement.hidden = true;
   view.setGift(next);
+  unwrapStartedAt = performance.now();
   beginLayer();
 }
 
@@ -234,14 +317,19 @@ function clearLayer(): void {
   if (!gift || phase !== 'wrapping') return;
   audio.playUnwrap(currentSoundKind);
   solver?.release();
-  if (grabPointerId !== null && view.canvas.hasPointerCapture(grabPointerId)) {
-    view.canvas.releasePointerCapture(grabPointerId);
-  }
+  releasePointer(grabPointerId);
+  releasePointer(ribbonPointerId);
+  releasePointer(snowPointerId);
   grabPointerId = null;
+  ribbonPointerId = null;
+  snowPointerId = null;
   finishRequested = false;
   manualAvailable = false;
   hideButtons();
   setHint('', false);
+
+  view.removeRibbon();
+  view.sweepAwaySnow();
 
   phase = 'between';
   if (layerIndex < gift.layers.length - 1) {
@@ -267,17 +355,54 @@ function enterWall(): void {
   setHint('Потяни стенку и открой подарок', true);
 }
 
+function awardGift(): void {
+  if (!rootGift) return;
+  const elapsed = Math.max(0, (performance.now() - unwrapStartedAt) / 1000);
+  let speedMult = 1;
+  for (const [limit, multiplier] of SPEED_TIERS) {
+    if (elapsed <= limit) {
+      speedMult = multiplier;
+      break;
+    }
+  }
+  if (elapsed <= FAST_COMBO_SECONDS) comboStreak += 1;
+  else comboStreak = 0;
+  const base = packagingPoints(rootGift);
+  const gained = Math.round(base * speedMult * comboMultiplier());
+  score += gained;
+  saveStoredNumber(SCORE_KEY, score);
+  updateHud();
+  showScorePop(gained, base, speedMult, elapsed);
+}
+
 function openGift(): void {
-  phase = 'reveal';
-  revealStart = performance.now();
   hideButtons();
   setHint('', false);
   audio.playLidSlide();
   audio.playReveal();
   view.openWall(wallDx, wallDy);
+  if (gift?.inner) {
+    phase = 'inner';
+    innerUntil = performance.now() + INNER_BOX_MS;
+    return;
+  }
+  phase = 'reveal';
+  revealStart = performance.now();
   opened += 1;
-  if (countElement) countElement.textContent = String(opened);
-  saveOpened(opened);
+  saveStoredNumber(STORAGE_KEY, opened);
+  awardGift();
+}
+
+function enterInnerBox(): void {
+  if (!gift) return;
+  const inner = innerBoxGift(gift);
+  if (!inner) return;
+  gift = inner;
+  innerStage = true;
+  layerIndex = 0;
+  hideButtons();
+  view.setGift(inner);
+  beginLayer();
 }
 
 function nextGift(): void {
@@ -290,13 +415,40 @@ view.canvas.addEventListener('pointerdown', (event) => {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
 
   if (phase === 'next') {
-    nextGift();
+    inspectPointerId = event.pointerId;
+    view.beginInspect(event.clientX, event.clientY);
+    view.canvas.setPointerCapture(event.pointerId);
+    setHint('', false);
+    event.preventDefault();
     return;
   }
 
   if (phase === 'wrapping' && solver) {
     const point = view.screenToSheet(event.clientX, event.clientY);
     if (!point) return;
+
+    if (view.hasRibbon() && view.hitRibbon(point.x, point.y)) {
+      ribbonPointerId = event.pointerId;
+      ribbonStartX = point.x;
+      ribbonStartY = point.y;
+      ribbonDx = 0;
+      ribbonDy = 0;
+      view.setRibbonDrag(0, 0);
+      view.canvas.setPointerCapture(event.pointerId);
+      setHint('', false);
+      event.preventDefault();
+      return;
+    }
+
+    if (view.hasSnow() && view.snowPointHasSnow(point.x, point.y)) {
+      snowPointerId = event.pointerId;
+      view.wipeSnowAt(point.x, point.y, SNOW_WIPE_RADIUS);
+      view.canvas.setPointerCapture(event.pointerId);
+      setHint('', false);
+      event.preventDefault();
+      return;
+    }
+
     const index = solver.nearestGrabNode(point.x, point.y, 0.5);
     if (index === null) return;
     if (!solver.grab(index)) return;
@@ -325,6 +477,34 @@ view.canvas.addEventListener('pointerdown', (event) => {
 });
 
 view.canvas.addEventListener('pointermove', (event) => {
+  if (event.pointerId === inspectPointerId) {
+    if (phase === 'next') view.updateInspect(event.clientX, event.clientY);
+    event.preventDefault();
+    return;
+  }
+
+  if (event.pointerId === ribbonPointerId) {
+    if (phase === 'wrapping') {
+      const point = view.screenToSheet(event.clientX, event.clientY);
+      if (point) {
+        ribbonDx = point.x - ribbonStartX;
+        ribbonDy = point.y - ribbonStartY;
+        view.setRibbonDrag(ribbonDx, ribbonDy);
+      }
+    }
+    event.preventDefault();
+    return;
+  }
+
+  if (event.pointerId === snowPointerId) {
+    if (phase === 'wrapping') {
+      const point = view.screenToSheet(event.clientX, event.clientY);
+      if (point) view.wipeSnowAt(point.x, point.y, SNOW_WIPE_RADIUS);
+    }
+    event.preventDefault();
+    return;
+  }
+
   if (event.pointerId === wallPointerId && phase === 'wall') {
     const point = view.screenToSheet(event.clientX, event.clientY);
     if (point) {
@@ -344,6 +524,34 @@ view.canvas.addEventListener('pointermove', (event) => {
 });
 
 view.canvas.addEventListener('pointerup', (event) => {
+  if (event.pointerId === inspectPointerId) {
+    inspectPointerId = null;
+    view.endInspect();
+    releasePointer(event.pointerId);
+    return;
+  }
+
+  if (event.pointerId === ribbonPointerId) {
+    const pointerId = ribbonPointerId;
+    ribbonPointerId = null;
+    if (phase === 'wrapping') {
+      if (Math.hypot(ribbonDx, ribbonDy) >= RIBBON_TEAR_DISTANCE) {
+        view.tearRibbon();
+        audio.playTear('foil', 3);
+      } else {
+        view.returnRibbon();
+      }
+    }
+    releasePointer(pointerId);
+    return;
+  }
+
+  if (event.pointerId === snowPointerId) {
+    snowPointerId = null;
+    releasePointer(event.pointerId);
+    return;
+  }
+
   if (event.pointerId === wallPointerId) {
     const pointerId = wallPointerId;
     wallPointerId = null;
@@ -354,36 +562,48 @@ view.canvas.addEventListener('pointerup', (event) => {
         view.returnWall();
       }
     }
-    if (view.canvas.hasPointerCapture(pointerId)) {
-      view.canvas.releasePointerCapture(pointerId);
-    }
+    releasePointer(pointerId);
     return;
   }
 
   if (event.pointerId !== grabPointerId) return;
   solver?.release();
   grabPointerId = null;
-  if (view.canvas.hasPointerCapture(event.pointerId)) {
-    view.canvas.releasePointerCapture(event.pointerId);
-  }
+  releasePointer(event.pointerId);
 });
 
 view.canvas.addEventListener('pointercancel', (event) => {
+  if (event.pointerId === inspectPointerId) {
+    inspectPointerId = null;
+    view.endInspect();
+    releasePointer(event.pointerId);
+    return;
+  }
+
+  if (event.pointerId === ribbonPointerId) {
+    ribbonPointerId = null;
+    if (phase === 'wrapping') view.returnRibbon();
+    releasePointer(event.pointerId);
+    return;
+  }
+
+  if (event.pointerId === snowPointerId) {
+    snowPointerId = null;
+    releasePointer(event.pointerId);
+    return;
+  }
+
   if (event.pointerId === wallPointerId) {
     wallPointerId = null;
     if (phase === 'wall') view.returnWall();
-    if (view.canvas.hasPointerCapture(event.pointerId)) {
-      view.canvas.releasePointerCapture(event.pointerId);
-    }
+    releasePointer(event.pointerId);
     return;
   }
 
   if (event.pointerId !== grabPointerId) return;
   solver?.release();
   grabPointerId = null;
-  if (view.canvas.hasPointerCapture(event.pointerId)) {
-    view.canvas.releasePointerCapture(event.pointerId);
-  }
+  releasePointer(event.pointerId);
 });
 
 finishButton?.addEventListener('click', () => {
@@ -458,9 +678,13 @@ function frame(now: number): void {
       enterWall();
     }
   }
+  if (phase === 'inner' && nowPerf >= innerUntil) {
+    enterInnerBox();
+  }
   if (phase === 'reveal' && nowPerf - revealStart >= REVEAL_READY_MS) {
     phase = 'next';
     if (nextButton) nextButton.hidden = false;
+    setHint('Потяни подарок, чтобы осмотреть', true);
   }
 
   view.update(dt);
@@ -468,6 +692,7 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+updateHud();
 startGift();
 lastFrame = performance.now();
 requestAnimationFrame(frame);

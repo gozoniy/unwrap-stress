@@ -58,6 +58,60 @@ export const PALETTES: Palette[] = [
     item: 0xc08bff,
     confetti: [0xc08bff, 0xffc46b, 0xffffff, 0xf07bd1],
   },
+  {
+    name: 'coral',
+    wrap: 0xf25f4b,
+    box: 0xfbe6dc,
+    boxInner: 0x4a251f,
+    accent: 0xffd166,
+    item: 0xff9b7a,
+    confetti: [0xffd166, 0xff8a6a, 0xffffff, 0xf25f4b],
+  },
+  {
+    name: 'lagoon',
+    wrap: 0x0fa3a3,
+    box: 0xe3f4f0,
+    boxInner: 0x143b3a,
+    accent: 0xffd56b,
+    item: 0x62d9d0,
+    confetti: [0x62d9d0, 0xffd56b, 0xffffff, 0x3ec7c0],
+  },
+  {
+    name: 'orchid',
+    wrap: 0xc44bd6,
+    box: 0xf4e4f7,
+    boxInner: 0x3a1d44,
+    accent: 0xffd166,
+    item: 0xe08cff,
+    confetti: [0xe08cff, 0xffd166, 0xffffff, 0xff7ad9],
+  },
+  {
+    name: 'lime',
+    wrap: 0x74a621,
+    box: 0xeef5df,
+    boxInner: 0x263316,
+    accent: 0xffcf5a,
+    item: 0xb4e05e,
+    confetti: [0xb4e05e, 0xffcf5a, 0xffffff, 0x8fce3a],
+  },
+  {
+    name: 'berry',
+    wrap: 0xd6336c,
+    box: 0xfbe2ea,
+    boxInner: 0x431b2b,
+    accent: 0xffd166,
+    item: 0xff8fb1,
+    confetti: [0xff8fb1, 0xffd166, 0xffffff, 0xf25a8c],
+  },
+  {
+    name: 'midnight',
+    wrap: 0x223a6b,
+    box: 0xe2e8f2,
+    boxInner: 0x101a30,
+    accent: 0xf2b85c,
+    item: 0x7fa4e8,
+    confetti: [0x7fa4e8, 0xf2b85c, 0xffffff, 0x4d74c9],
+  },
 ];
 
 export interface BoxSpec {
@@ -66,7 +120,7 @@ export interface BoxSpec {
   depth: number;
 }
 
-export type ItemKind = 'gpu' | 'cpu' | 'smartphone' | 'headphones' | 'gamepad' | 'camera' | 'rifle' | 'dildo' | 'painting';
+export type ItemKind = 'gpu' | 'cpu' | 'smartphone' | 'headphones' | 'gamepad' | 'camera' | 'painting';
 
 export interface ItemSpec {
   kind: ItemKind;
@@ -88,16 +142,26 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   headphones: { kind: 'headphones', name: 'Наушники', boxWidth: 1.35, boxHeight: 1.2, boxDepth: 0.55 },
   gamepad: { kind: 'gamepad', name: 'Геймпад', boxWidth: 1.5, boxHeight: 0.95, boxDepth: 0.46 },
   camera: { kind: 'camera', name: 'Фотоаппарат', boxWidth: 1.2, boxHeight: 0.9, boxDepth: 0.5 },
-  rifle: { kind: 'rifle', name: 'Автомат', boxWidth: 2.25, boxHeight: 0.72, boxDepth: 0.36 },
-  dildo: { kind: 'dildo', name: 'Дилдо', boxWidth: 0.68, boxHeight: 0.92, boxDepth: 0.4 },
   painting: { kind: 'painting', name: 'Картина с мемом', boxWidth: 1.36, boxHeight: 1.48, boxDepth: 0.18 },
 };
+
+export type WrapperPattern = 'plain' | 'stripes' | 'dots' | 'snowflakes' | 'plaid' | 'chevron';
 
 export interface WrapperSpec {
   presetId: PresetId;
   palette: Palette;
   pins: PinPattern;
   lowTier: boolean;
+  pattern: WrapperPattern;
+}
+
+export interface BoxStage {
+  layers: WrapperSpec[];
+  palette: Palette;
+  box: BoxSpec;
+  boxColor: number;
+  ribbon: boolean;
+  snow: boolean;
 }
 
 export interface GiftSpec {
@@ -107,6 +171,10 @@ export interface GiftSpec {
   boxColor: number;
   item: ItemSpec;
   rare: boolean;
+  ribbon: boolean;
+  snow: boolean;
+  /** Optional smaller box hidden inside this one; it has its own wrapping. */
+  inner?: BoxStage;
 }
 
 export function revealRectFor(width: number, height: number): CoverageRect {
@@ -151,7 +219,7 @@ function pickFrom<T>(items: readonly T[], rng: Rng): T {
   return items[Math.min(items.length - 1, Math.floor(rng() * items.length))];
 }
 
-function pickWeighted<T>(entries: Array<[T, number]>, rng: Rng): T {
+function pickWeighted<T>(entries: readonly [T, number][], rng: Rng): T {
   const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
   let roll = rng() * total;
   for (const [value, weight] of entries) {
@@ -162,14 +230,24 @@ function pickWeighted<T>(entries: Array<[T, number]>, rng: Rng): T {
 }
 
 const PRESET_WEIGHTS: Array<[PresetId, number]> = [
-  ['satin', 0.36],
-  ['mattePaper', 0.34],
-  ['mirrorFoil', 0.3],
+  ['satin', 0.22],
+  ['mattePaper', 0.22],
+  ['mirrorFoil', 0.2],
+  ['glitter', 0.36],
 ];
 
-// Four tickets out of twelve: the painting drops three times as often (1/3)
-// as each of the other gifts did before.
-const PAINTING_WEIGHT = 4;
+const PATTERN_WEIGHTS: Array<[WrapperPattern, number]> = [
+  ['plain', 0.24],
+  ['stripes', 0.2],
+  ['dots', 0.16],
+  ['snowflakes', 0.14],
+  ['plaid', 0.14],
+  ['chevron', 0.12],
+];
+
+// Three tickets out of nine: the painting still drops with 1/3 probability
+// now that the joke models were removed.
+const PAINTING_WEIGHT = 3;
 
 function pickItem(rng: Rng): ItemDef {
   const entries = Object.values(ITEMS).map((def): [ItemDef, number] => [
@@ -177,6 +255,24 @@ function pickItem(rng: Rng): ItemDef {
     def.kind === 'painting' ? PAINTING_WEIGHT : 1,
   ]);
   return pickWeighted(entries, rng);
+}
+
+function makeLayers(count: number, rng: Rng, lowTier: boolean, outerPalette: Palette): WrapperSpec[] {
+  const layers: WrapperSpec[] = [];
+  let previousPreset: PresetId | null = null;
+  let previousPalette: Palette | null = null;
+  for (let index = 0; index < count; index += 1) {
+    const presetOptions = PRESET_WEIGHTS.filter(([id]) => id !== previousPreset);
+    const presetId = pickWeighted(presetOptions, rng);
+    const palette = index === 0
+      ? outerPalette
+      : pickFrom(PALETTES.filter((candidate) => candidate.name !== previousPalette?.name), rng);
+    const pattern = pickWeighted(PATTERN_WEIGHTS, rng);
+    layers.push({ presetId, palette, pins: 'perimeter', lowTier, pattern });
+    previousPreset = presetId;
+    previousPalette = palette;
+  }
+  return layers;
 }
 
 export function solverConfigFor(
@@ -204,7 +300,6 @@ export function solverConfigFor(
 
 export function generateGift(openedCount: number, rng: Rng = Math.random, lowTier = false): GiftSpec {
   const giftNumber = openedCount + 1;
-  const rare = openedCount > 0 && giftNumber % 8 === 0;
   const palette = pickFrom(PALETTES, rng);
   const picked = pickItem(rng);
   const item: ItemSpec = picked.kind === 'painting'
@@ -215,31 +310,91 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
 
   if (openedCount === 0) {
     return {
-      layers: [{ presetId: 'mirrorFoil', palette, pins: 'perimeter', lowTier }],
+      layers: [{
+        presetId: 'mirrorFoil',
+        palette,
+        pins: 'perimeter',
+        lowTier,
+        pattern: 'snowflakes',
+      }],
       palette,
       box,
       boxColor,
       item,
       rare: false,
+      ribbon: true,
+      snow: false,
     };
   }
 
-  const presetId = pickWeighted(PRESET_WEIGHTS, rng);
-  const layers: WrapperSpec[] = [{ presetId, palette, pins: 'perimeter', lowTier }];
+  const layerRoll = rng();
+  let layerCount = 1;
+  if (layerRoll >= 0.9) layerCount = 3;
+  else if (layerRoll >= 0.6) layerCount = 2;
+  if (giftNumber % 8 === 0) layerCount = Math.max(2, layerCount);
 
-  if (rare) {
-    const innerPreset = pickWeighted(
-      PRESET_WEIGHTS.filter(([id]) => id !== presetId),
-      rng,
-    );
-    let innerPalette = pickFrom(PALETTES, rng);
-    if (innerPalette.name === palette.name) {
-      innerPalette = PALETTES[(PALETTES.indexOf(palette) + 2) % PALETTES.length];
-    }
-    layers.push({ presetId: innerPreset, palette: innerPalette, pins: 'perimeter', lowTier });
+  const layers = makeLayers(layerCount, rng, lowTier, palette);
+  const ribbon = true;
+  const snow = rng() < 0.38;
+
+  let inner: BoxStage | undefined;
+  if (rng() < 0.16) {
+    const innerPalette = pickFrom(PALETTES.filter((candidate) => candidate.name !== palette.name), rng);
+    const innerLayerCount = rng() < 0.55 ? 1 : 2;
+    inner = {
+      layers: makeLayers(innerLayerCount, rng, lowTier, innerPalette),
+      palette: innerPalette,
+      box: {
+        width: Math.max(0.66, Math.round(box.width * 0.72 * 100) / 100),
+        height: Math.max(0.66, Math.round(box.height * 0.72 * 100) / 100),
+        depth: Math.max(0.32, Math.round(box.depth * 0.9 * 100) / 100),
+      },
+      boxColor: randomPastelColor(rng),
+      ribbon: rng() < 0.7,
+      snow: rng() < 0.3,
+    };
   }
 
-  return { layers, palette, box, boxColor, item, rare };
+  return {
+    layers,
+    palette,
+    box,
+    boxColor,
+    item,
+    rare: layers.length > 1 || Boolean(inner),
+    ribbon,
+    snow,
+    inner,
+  };
+}
+
+/** Builds the standalone gift for a box-in-box stage. */
+export function innerBoxGift(gift: GiftSpec): GiftSpec | null {
+  const inner = gift.inner;
+  if (!inner) return null;
+  return {
+    layers: inner.layers,
+    palette: inner.palette,
+    box: inner.box,
+    boxColor: inner.boxColor,
+    item: gift.item,
+    rare: false,
+    ribbon: inner.ribbon,
+    snow: inner.snow,
+  };
+}
+
+/** Base points for how heavily a gift is wrapped (before speed/combo multipliers). */
+export function packagingPoints(gift: GiftSpec): number {
+  let points = 80 + Math.max(0, gift.layers.length - 1) * 50;
+  if (gift.ribbon) points += 30;
+  if (gift.snow) points += 35;
+  if (gift.inner) {
+    points += 150 + Math.max(0, gift.inner.layers.length - 1) * 45;
+    if (gift.inner.ribbon) points += 20;
+    if (gift.inner.snow) points += 20;
+  }
+  return points;
 }
 
 export function allPresetIds(): PresetId[] {
