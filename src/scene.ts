@@ -44,7 +44,7 @@ function disposeObject(root: THREE.Object3D): void {
 
 function createStudioEnvironment(): THREE.Scene {
   const env = new THREE.Scene();
-  env.background = new THREE.Color(0x141926);
+  env.background = new THREE.Color(0xcfcbc5);
 
   const addPanel = (
     color: number,
@@ -63,23 +63,19 @@ function createStudioEnvironment(): THREE.Scene {
     env.add(mesh);
   };
 
-  addPanel(0x8fa3d8, 0.9, [0, 2.0, -6.5], [10, 6]);
-  addPanel(0xfff0d8, 6.5, [0, 3.75, -4.4], [5.0, 0.42]);
-  addPanel(0x9fd4ff, 4.5, [0, 2.55, -4.7], [5.0, 0.5]);
-  addPanel(0xffb3dc, 4.5, [-2.8, 3.1, -4.2], [1.8, 0.55]);
-  addPanel(0xfff2dc, 3.2, [0, 5.5, 1.6], [2.8, 0.45]);
-  addPanel(0x9fd4ff, 3.6, [-3.4, 4.7, 1.8], [2.2, 0.5]);
-  addPanel(0xffa8d8, 3.2, [3.4, 4.7, 1.0], [2.4, 0.5]);
-  addPanel(0xffffff, 3.8, [0, 5.0, 3.4], [0.9, 0.9]);
-  addPanel(0xbfd6ff, 2.0, [-6, 1.0, 2.0], [2.4, 4.5]);
-  addPanel(0xffe2c4, 2.0, [6, 1.3, 1.5], [2.2, 4.0]);
-  addPanel(0xbcd2ff, 1.9, [0, 1.2, 6.5], [6.5, 4.2]);
-  addPanel(0xfff0d8, 3.2, [0, 2.5, 5.8], [3.4, 0.7]);
-  addPanel(0xffb3dc, 2.2, [-2.4, 1.8, 6.0], [1.4, 0.5]);
-  addPanel(0xffe8d0, 2.8, [0, -3.2, 5.5], [7, 3]);
-  addPanel(0x9fc8ff, 2.0, [-4.5, -2.2, 4.5], [2.5, 3]);
-  addPanel(0xffc4dd, 1.8, [4.5, -2.0, 4.5], [2.5, 3]);
-  addPanel(0x6c58d8, 1.2, [0, 1.2, -6], [4, 3]);
+  addPanel(0xf7f4ef, 1.25, [0, 3.4, -4.8], [7.0, 2.4]);
+  addPanel(0xffffff, 2.2, [0, 4.4, -4.2], [4.6, 0.45]);
+  addPanel(0xbfd6ff, 1.25, [0, 3.1, -4.7], [4.2, 0.32]);
+  addPanel(0xffcfe0, 1.2, [0, 2.45, -4.9], [4.0, 0.35]);
+  addPanel(0xb5aea6, 0.85, [0, 3.78, -4.5], [4.4, 0.22]);
+  addPanel(0xb5aea6, 0.85, [0, 2.8, -4.75], [4.4, 0.2]);
+  addPanel(0xf3efe8, 1.15, [0, 0.8, 6.5], [7, 4.5]);
+  addPanel(0xffffff, 1.7, [0, 2.2, 5.8], [3.4, 0.5]);
+  addPanel(0xc9d8ef, 1.05, [-1.8, 1.0, 6.2], [1.2, 0.4]);
+  addPanel(0xf3d7dd, 1.05, [1.8, 0.9, 6.2], [1.2, 0.4]);
+  addPanel(0xede9e2, 1.15, [-6, 1.5, 1.5], [2.6, 4.5]);
+  addPanel(0xede9e2, 1.15, [6, 1.5, 1.0], [2.6, 4.5]);
+  addPanel(0xe2ddd6, 1.05, [0, -3.2, 5.0], [7, 3.2]);
   return env;
 }
 
@@ -295,10 +291,10 @@ export class GameView {
     this.stageInverse.copy(this.stage.matrixWorld).invert();
     this.scene.add(this.stage);
 
-    const hemi = new THREE.HemisphereLight(0xfff1e2, 0x2b2140, 0.95);
+    const hemi = new THREE.HemisphereLight(0xfff6ee, 0x8c837b, 0.8);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff6e8, 1.85);
+    const key = new THREE.DirectionalLight(0xfff6e8, 1.65);
     key.position.set(-3.2, 5.4, 6.5);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -315,22 +311,22 @@ export class GameView {
 
     const shadowFloor = new THREE.Mesh(
       new THREE.CircleGeometry(5.5, 48),
-      new THREE.ShadowMaterial({ opacity: 0.32 }),
+      new THREE.ShadowMaterial({ color: 0x4a4038, opacity: 0.22 }),
     );
     shadowFloor.rotation.x = -Math.PI / 2;
     shadowFloor.position.set(0, -1.08, -0.1);
     shadowFloor.receiveShadow = true;
     this.scene.add(shadowFloor);
 
-    const fill = new THREE.DirectionalLight(0x9cc4ff, 0.7);
+    const fill = new THREE.DirectionalLight(0xcfe0ff, 0.6);
     fill.position.set(5, 2.5, 5);
     this.scene.add(fill);
 
-    const glint = new THREE.DirectionalLight(0xffffff, 0.9);
+    const glint = new THREE.DirectionalLight(0xffffff, 0.8);
     glint.position.set(2.4, 5.2, 3.2);
     this.scene.add(glint);
 
-    const rim = new THREE.DirectionalLight(0xff9bd2, 0.7);
+    const rim = new THREE.DirectionalLight(0xffd3e6, 0.55);
     rim.position.set(2, 3.5, -5);
     this.scene.add(rim);
 
@@ -926,7 +922,7 @@ export class GameView {
           roughnessMap: this.surface.satinRough,
           roughness: 1,
           metalness: 0,
-          envMapIntensity: 0.5,
+          envMapIntensity: 0.4,
         });
       }
       return new THREE.MeshPhysicalMaterial({
@@ -942,7 +938,7 @@ export class GameView {
         sheen: 0.8,
         sheenRoughness: 0.35,
         sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.4),
-        envMapIntensity: 0.95,
+        envMapIntensity: 0.55,
       });
     }
 
@@ -956,7 +952,7 @@ export class GameView {
         roughnessMap: this.surface.foilRough,
         roughness: 1,
         metalness: 1,
-        envMapIntensity: 1.7,
+        envMapIntensity: 1.45,
       });
     }
 
@@ -968,7 +964,7 @@ export class GameView {
       roughnessMap: this.surface.paperRough,
       roughness: 1,
       metalness: 0,
-      envMapIntensity: 0.2,
+      envMapIntensity: 0.12,
     });
   }
 
