@@ -706,6 +706,7 @@ export class GameView {
   private readonly itemTextures: THREE.Texture[] = [];
   private readonly contactShadow: THREE.Mesh;
   private readonly contactShadowMap: THREE.CanvasTexture;
+  private readonly flashOverlay: HTMLDivElement;
   private wallMode: WallMode = 'idle';
   private wallT = 0;
   private readonly wallOffset = new THREE.Vector2();
@@ -766,8 +767,6 @@ export class GameView {
     phase: number;
   }> = [];
   private shimmerAccumulator = 0;
-  private wrapperShimmerBase = 0;
-  private fringeShimmerBase = 0;
   private wrapperPreset: WrapperPreset | null = null;
   private wrapperPattern: WrapperPattern = 'plain';
   private ribbonMode: 'gone' | 'idle' | 'dragging' | 'returning' | 'torn' = 'gone';
@@ -795,6 +794,10 @@ export class GameView {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
+    this.flashOverlay = document.createElement('div');
+    this.flashOverlay.className = 'screen-flash';
+    this.flashOverlay.setAttribute('aria-hidden', 'true');
+    container.appendChild(this.flashOverlay);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.5, 60);
@@ -1035,7 +1038,7 @@ export class GameView {
       vertexColors: true,
       side: THREE.DoubleSide,
     }, spec.pattern);
-    this.wrapperShimmerBase = this.applyShimmer(material, preset, palette);
+    this.applyShimmer(material, preset, palette);
     const physical = material instanceof THREE.MeshPhysicalMaterial ? material : null;
     this.pbrDebug = {
       preset: spec.presetId,
@@ -1182,13 +1185,8 @@ export class GameView {
 
     if (this.snapFlash > 0) {
       this.snapFlash = Math.max(0, this.snapFlash - dt * 4.5);
-      if (this.wrapperMaterial) {
-        this.wrapperMaterial.emissiveIntensity = this.wrapperShimmerBase + this.snapFlash * 0.5;
-      }
-      if (this.fringeMaterial) {
-        this.fringeMaterial.emissiveIntensity = this.fringeShimmerBase + this.snapFlash * 0.5;
-      }
     }
+    this.flashOverlay.style.opacity = clamp01(this.snapFlash * 1.15).toFixed(3);
 
     this.updateWrapperFade(dt);
     this.updateBoxUnwrap(dt);
@@ -1568,15 +1566,21 @@ export class GameView {
     const fitX = (w - 2 * e - 0.04) / Math.max(0.001, itemSize.x);
     const fitDepth = (h - 2 * e - 0.04) / Math.max(0.001, itemSize.z);
     const fitY = (d - 2 * e - 0.03) / Math.max(0.001, itemSize.y);
-    this.itemStartScale = Math.max(0.2, Math.min(1, fitX, fitDepth, fitY) * 0.95);
-    this.itemEndScale = Math.min(1.55, Math.max(0.95, this.itemStartScale * 1.35));
     const isPainting = gift.item.kind === 'painting';
+    if (isPainting) {
+      // Paintings are wrapped at their real size and never grow on reveal.
+      this.itemStartScale = 1;
+      this.itemEndScale = 1;
+    } else {
+      this.itemStartScale = Math.max(0.2, Math.min(1, fitX, fitDepth, fitY) * 0.95);
+      this.itemEndScale = Math.min(1.55, Math.max(0.95, this.itemStartScale * 1.35));
+    }
     if (boxless) {
-      // Wrapped painting with no box: it lies right under the film.
-      this.itemStartLocal.set(0, 0, -0.056);
+      // Wrapped painting with no box: it lies right under the film, keeping its frame thickness.
+      this.itemStartLocal.set(0, 0, -0.057);
     } else if (isPainting) {
       // Paintings start lying flat on the bottom of the box and stand up on reveal.
-      this.itemStartLocal.set(0, 0, -d + 0.065);
+      this.itemStartLocal.set(0, 0, -d + 0.058);
     } else {
       this.itemStartLocal.set(0, -h / 2 + e + 0.32, -d / 2);
     }
@@ -1609,6 +1613,8 @@ export class GameView {
     itemMount.position.copy(this.itemStartLocal);
     itemMount.scale.setScalar(this.itemStartScale);
     itemMount.add(itemTilt);
+    // With a second box inside, the outer gift item must never be shown.
+    itemMount.visible = !gift.inner;
     root.add(itemMount);
 
     this.boxRoot = root;
@@ -2541,14 +2547,13 @@ export class GameView {
     material: THREE.MeshStandardMaterial,
     preset: WrapperPreset,
     palette: Palette,
-  ): number {
+  ): void {
     const kind = preset.look.kind;
     const level = kind === 'glitter' ? 0.95 : kind === 'foil' ? 0.55 : kind === 'satin' ? 0.32 : 0.16;
     material.emissive = new THREE.Color(palette.accent).lerp(new THREE.Color(0xffffff), 0.55);
     material.emissiveMap = this.shimmerTexture;
     material.emissiveIntensity = level;
     material.needsUpdate = true;
-    return level;
   }
 
   private ensureFringeMaterial(): THREE.MeshStandardMaterial | null {
@@ -2563,7 +2568,7 @@ export class GameView {
     material.alphaTest = 0.3;
     material.transparent = true;
     material.depthWrite = true;
-    this.fringeShimmerBase = this.applyShimmer(material, this.wrapperPreset, this.wrapperPalette);
+    this.applyShimmer(material, this.wrapperPreset, this.wrapperPalette);
     this.fringeMaterial = material;
     return material;
   }
