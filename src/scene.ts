@@ -6,9 +6,9 @@ import type { GiftSpec, ItemSpec, Palette, WrapperSpec } from './generator.ts';
 import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
-const FILM_Z = 0.007;
-const FILM_MIN_Z = 0.0045;
-const UNDERLAYER_Z = 0.003;
+const FILM_Z = 0.0015;
+const FILM_MIN_Z = 0.0009;
+const UNDERLAYER_Z = 0.0006;
 const INNER_INSET = 0.018;
 const BOX_WHITE = 0xf1efea;
 const MAX_BOX_WIDTH = 2.3;
@@ -763,7 +763,7 @@ export class GameView {
       lift = Math.min(1, lag / 0.5) * mapping.lift * falloff;
     }
 
-    const z = Math.max(FILM_Z + bulge + wrinkle + lift, FILM_MIN_Z) + (dangling ? 0.014 : 0);
+    const z = Math.max(FILM_Z + bulge + wrinkle + lift, FILM_MIN_Z) + (dangling ? 0.012 : 0);
     return { x, y: y + BOX_Y, z };
   }
 
