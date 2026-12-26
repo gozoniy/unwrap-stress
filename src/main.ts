@@ -138,6 +138,7 @@ function beginLayer(): void {
   solver = createSolverFor(wrapperSpec, gift);
   filmRect = revealRectFor(gift.box.width, gift.box.height);
   filmProbes = makeCoverageProbes(filmRect, 9, 7);
+  view.setUnderlayer(gift.layers[layerIndex + 1] ?? null);
   view.setWrapper(wrapperSpec, solver);
   phase = 'wrapping';
   manualAvailable = false;
@@ -183,6 +184,8 @@ function clearLayer(): void {
 function enterWall(): void {
   phase = 'wall';
   solver = null;
+  view.setUnderlayer(null);
+  view.unwrapBox();
   wallPointerId = null;
   wallDx = 0;
   wallDy = 0;

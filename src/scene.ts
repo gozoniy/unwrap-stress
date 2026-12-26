@@ -6,8 +6,11 @@ import type { GiftSpec, ItemSpec, Palette, WrapperSpec } from './generator.ts';
 import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
-const FILM_Z = 0.075;
+const FILM_Z = 0.007;
+const FILM_MIN_Z = 0.0045;
+const UNDERLAYER_Z = 0.003;
 const INNER_INSET = 0.018;
+const BOX_WHITE = 0xf1efea;
 const MAX_BOX_WIDTH = 2.3;
 const MAX_BOX_HEIGHT = 1.85;
 
@@ -52,7 +55,11 @@ export class GameView {
   private readonly pointerNdc = new THREE.Vector2();
   private readonly planePoint = new THREE.Vector3();
   private readonly baseCameraPos = new THREE.Vector3();
-  private readonly lookTarget = new THREE.Vector3(0, BOX_Y, 0);
+  private readonly lookTarget = new THREE.Vector3(0, -0.3, 0.05);
+  private readonly cameraDir = new THREE.Vector3(0, 0.64, 0.77).normalize();
+  private readonly stage = new THREE.Group();
+  private readonly stageInverse = new THREE.Matrix4();
+  private readonly worldPoint = new THREE.Vector3();
 
   private lowTier = false;
   private gift: GiftSpec | null = null;
@@ -60,6 +67,11 @@ export class GameView {
   private itemGroup: THREE.Group | null = null;
   private frontPanel: THREE.Mesh | null = null;
   private frontPanelMaterial: THREE.MeshStandardMaterial | null = null;
+  private underlayerMesh: THREE.Mesh | null = null;
+  private underlayerMaterial: THREE.MeshStandardMaterial | null = null;
+  private boxWallMeshes: THREE.Mesh[] = [];
+  private boxWallMaterial: THREE.MeshStandardMaterial | null = null;
+  private boxWhiteMaterial: THREE.MeshStandardMaterial | null = null;
   private readonly itemStartLocal = new THREE.Vector3();
   private readonly itemEndLocal = new THREE.Vector3();
   private wallMode: WallMode = 'idle';
@@ -102,7 +114,11 @@ export class GameView {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.1, 60);
+    this.camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.5, 60);
+    this.stage.rotation.x = -Math.PI / 2;
+    this.stage.updateMatrixWorld(true);
+    this.stageInverse.copy(this.stage.matrixWorld).invert();
+    this.scene.add(this.stage);
 
     const hemi = new THREE.HemisphereLight(0xfff1e2, 0x2b2140, 1.25);
     this.scene.add(hemi);
@@ -167,20 +183,18 @@ export class GameView {
     this.renderer.setSize(width, height, false);
     const aspect = width / Math.max(1, height);
     this.camera.aspect = aspect;
-    const fov = 30;
-    const tanHalf = Math.tan((fov * Math.PI) / 360);
-    const halfWidth = MAX_BOX_WIDTH / 2 + 0.3;
-    const halfHeight = MAX_BOX_HEIGHT / 2 + 0.62;
-    const distHeight = halfHeight / tanHalf;
-    const distWidth = halfWidth / (tanHalf * aspect);
-    const distance = Math.max(distHeight, distWidth);
-    this.baseCameraPos.set(0, 2.7, distance + 0.45);
-    this.lookTarget.set(0, BOX_Y, 0);
+    const vHalf = (30 * Math.PI) / 360;
+    const hHalf = Math.atan(Math.tan(vHalf) * aspect);
+    const radius = Math.max(MAX_BOX_WIDTH / 2 + 0.45, MAX_BOX_HEIGHT / 2 + 0.55);
+    const distance = radius / Math.sin(Math.min(vHalf, hHalf));
+    this.lookTarget.set(0, -0.28, 0.05);
+    this.baseCameraPos.copy(this.lookTarget).addScaledVector(this.cameraDir, distance);
     this.camera.updateProjectionMatrix();
     this.applyCamera();
   }
 
   setGift(gift: GiftSpec): void {
+    this.clearUnderlayer();
     this.disposeWrapper();
     this.clearBox();
     this.particles.clear();
@@ -222,7 +236,7 @@ export class GameView {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.renderOrder = 3;
-    this.scene.add(mesh);
+    this.stage.add(mesh);
 
     this.wrapperMesh = mesh;
     this.wrapperGeometry = geometry;
@@ -277,7 +291,8 @@ export class GameView {
     this.revealTime = 0;
     if (this.gift) {
       const colors = [...this.gift.palette.confetti, this.gift.palette.accent, this.gift.palette.item];
-      this.particles.spawnConfetti(0, BOX_Y + 0.12, 0.78, colors, this.lowTier ? 18 : 32);
+      const origin = this.worldPoint.set(0, BOX_Y, 0.55).applyMatrix4(this.stage.matrixWorld);
+      this.particles.spawnConfetti(origin.x, origin.y, origin.z, colors, this.lowTier ? 18 : 32);
     }
     this.kick(0.9);
   }
@@ -290,7 +305,8 @@ export class GameView {
     const grabNode = solver && solver.grabIndex !== null ? solver.nodes[solver.grabIndex] : null;
 
     for (const event of sample) {
-      const point = this.mapSheetPoint(event.x, event.y, 0);
+      const mapped = this.mapSheetPoint(event.x, event.y, 0);
+      const world = this.worldPoint.set(mapped.x, mapped.y, mapped.z + 0.02).applyMatrix4(this.stage.matrixWorld);
       let dirX = Math.cos(Math.random() * Math.PI * 2);
       let dirY = Math.sin(Math.random() * Math.PI * 2);
       if (grabNode) {
@@ -302,7 +318,7 @@ export class GameView {
           dirY = dy / len;
         }
       }
-      this.particles.spawnScraps(point.x, point.y, point.z + 0.03, color, 2, dirX, dirY);
+      this.particles.spawnScraps(world.x, world.y, world.z, color, 2, dirX, dirY);
     }
 
     this.kick(Math.min(1, events.length / 3));
@@ -338,6 +354,7 @@ export class GameView {
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    this.raycaster.ray.applyMatrix4(this.stageInverse);
     const hit = this.raycaster.ray.intersectPlane(this.sheetPlane, this.planePoint);
     if (!hit) return null;
     return { x: this.planePoint.x, y: this.planePoint.y - BOX_Y };
@@ -420,6 +437,46 @@ export class GameView {
     }
   }
 
+  setUnderlayer(spec: WrapperSpec | null): void {
+    this.clearUnderlayer();
+    if (!spec || !this.gift) return;
+    const preset = PRESETS[spec.presetId];
+    const material = this.createCoverMaterial(preset, spec.palette, {
+      transparent: false,
+      vertexColors: false,
+      side: THREE.FrontSide,
+    });
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height),
+      material,
+    );
+    mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
+    mesh.receiveShadow = true;
+    this.stage.add(mesh);
+    this.underlayerMesh = mesh;
+    this.underlayerMaterial = material;
+  }
+
+  private clearUnderlayer(): void {
+    if (this.underlayerMesh) {
+      this.stage.remove(this.underlayerMesh);
+      this.underlayerMesh.geometry.dispose();
+    }
+    if (this.underlayerMaterial) {
+      this.underlayerMaterial.dispose();
+    }
+    this.underlayerMesh = null;
+    this.underlayerMaterial = null;
+  }
+
+  unwrapBox(): void {
+    if (!this.boxWhiteMaterial || !this.boxWallMaterial) return;
+    for (const mesh of this.boxWallMeshes) mesh.material = this.boxWhiteMaterial;
+    this.boxWallMeshes = [];
+    this.boxWallMaterial.dispose();
+    this.boxWallMaterial = null;
+  }
+
   private buildBox(gift: GiftSpec): void {
     const palette = gift.palette;
     const box = gift.box;
@@ -440,8 +497,13 @@ export class GameView {
       metalness: 0,
       side: THREE.FrontSide,
     });
+    const whiteMat = new THREE.MeshStandardMaterial({
+      color: BOX_WHITE,
+      roughness: 0.62,
+      metalness: 0.04,
+    });
     const frontMat = new THREE.MeshStandardMaterial({
-      color: palette.box,
+      color: BOX_WHITE,
       roughness: 0.62,
       metalness: 0.04,
       side: THREE.FrontSide,
@@ -473,11 +535,13 @@ export class GameView {
     const d = box.depth;
     const e = INNER_INSET;
 
-    addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, h / 2, -d / 2, -Math.PI / 2, 0);
-    addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, -h / 2, -d / 2, Math.PI / 2, 0);
-    addPlane(new THREE.PlaneGeometry(d, h), coverMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2);
-    addPlane(new THREE.PlaneGeometry(d, h), coverMat, w / 2, 0, -d / 2, 0, Math.PI / 2);
-    addPlane(new THREE.PlaneGeometry(w, h), coverMat, 0, 0, -d, 0, Math.PI);
+    const wallMeshes = [
+      addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, h / 2, -d / 2, -Math.PI / 2, 0),
+      addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, -h / 2, -d / 2, Math.PI / 2, 0),
+      addPlane(new THREE.PlaneGeometry(d, h), coverMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2),
+      addPlane(new THREE.PlaneGeometry(d, h), coverMat, w / 2, 0, -d / 2, 0, Math.PI / 2),
+      addPlane(new THREE.PlaneGeometry(w, h), coverMat, 0, 0, -d, 0, Math.PI),
+    ];
 
     addPlane(new THREE.PlaneGeometry(w - 2 * e, h - 2 * e), innerMat, 0, 0, -d + e, 0, 0, false);
     addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, h / 2 - e, -d / 2, Math.PI / 2, 0, false);
@@ -502,10 +566,13 @@ export class GameView {
     this.itemGroup = item;
     this.frontPanel = panel;
     this.frontPanelMaterial = frontMat;
+    this.boxWallMeshes = wallMeshes;
+    this.boxWallMaterial = coverMat;
+    this.boxWhiteMaterial = whiteMat;
     this.wallMode = 'idle';
     this.wallT = 0;
     this.wallOffset.set(0, 0);
-    this.scene.add(root);
+    this.stage.add(root);
   }
 
   private buildItem(spec: ItemSpec, palette: Palette): THREE.Group {
@@ -578,13 +645,16 @@ export class GameView {
 
   private clearBox(): void {
     if (this.boxRoot) {
-      this.scene.remove(this.boxRoot);
+      this.stage.remove(this.boxRoot);
       disposeObject(this.boxRoot);
     }
     this.boxRoot = null;
     this.itemGroup = null;
     this.frontPanel = null;
     this.frontPanelMaterial = null;
+    this.boxWallMeshes = [];
+    this.boxWallMaterial = null;
+    this.boxWhiteMaterial = null;
     this.wallMode = 'idle';
     this.wallT = 0;
     this.wallOffset.set(0, 0);
@@ -592,7 +662,7 @@ export class GameView {
 
   private disposeWrapper(): void {
     if (this.wrapperMesh) {
-      this.scene.remove(this.wrapperMesh);
+      this.stage.remove(this.wrapperMesh);
     }
     if (this.wrapperGeometry) this.wrapperGeometry.dispose();
     if (this.wrapperMaterial) this.wrapperMaterial.dispose();
@@ -693,7 +763,7 @@ export class GameView {
       lift = Math.min(1, lag / 0.5) * mapping.lift * falloff;
     }
 
-    const z = Math.max(FILM_Z + bulge + wrinkle + lift, 0.036) + (dangling ? 0.018 : 0);
+    const z = Math.max(FILM_Z + bulge + wrinkle + lift, FILM_MIN_Z) + (dangling ? 0.014 : 0);
     return { x, y: y + BOX_Y, z };
   }
 

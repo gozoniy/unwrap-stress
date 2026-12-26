@@ -613,7 +613,7 @@ export class Solver2D {
       }
       let maxY = -Infinity;
       for (const index of component) maxY = Math.max(maxY, this.nodes[index].y);
-      const tolerance = 0.08;
+      const tolerance = 0.015;
       let anchored = 0;
       for (const index of component) {
         const node = this.nodes[index];

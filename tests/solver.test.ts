@@ -147,7 +147,7 @@ describe('solver2d', () => {
   });
 
   it('anchors dangling pieces at the top and lets them sag under gravity', () => {
-    const solver = makeSolver('satin');
+    const solver = makeSolver('mattePaper');
     threeGestures(solver);
     const dangling = solver.nodes.filter((node) => node.dangling);
     const anchored = solver.nodes.filter((node) => node.anchored);

@@ -63,20 +63,20 @@ async function settle(page, timeoutMs = 1900) {
 
 async function clearFilm(page) {
   const gestures = [
-    [195, 410, 80, 25],
-    [150, 385, -75, 30],
-    [240, 435, 20, -70],
-    [195, 360, -25, 75],
-    [195, 460, 75, -35],
-    [150, 440, -70, -35],
-    [240, 380, 70, 55],
-    [160, 410, 60, -55],
-    [230, 410, -65, 55],
-    [195, 385, 75, 40],
-    [195, 440, -70, -40],
-    [175, 420, 80, -30],
-    [215, 400, -80, 30],
-    [185, 380, 20, 70],
+    [195, 360, 80, 20],
+    [145, 335, -70, 25],
+    [245, 375, 15, -55],
+    [195, 315, -20, 55],
+    [195, 400, 70, -25],
+    [145, 365, -65, -25],
+    [245, 340, 65, 45],
+    [160, 380, 60, -40],
+    [230, 350, -60, 40],
+    [190, 350, 70, 30],
+    [200, 390, -70, -30],
+    [170, 370, 75, -30],
+    [225, 370, -75, 30],
+    [195, 335, 50, 50],
   ];
   for (const [x, y, dx, dy] of gestures) {
     await drag(page, x, y, dx, dy);
@@ -87,7 +87,7 @@ async function clearFilm(page) {
 }
 
 async function openWall(page) {
-  await drag(page, 195, 410, 105, 20, 18);
+  await drag(page, 195, 365, 105, 15, 18);
   await page.waitForSelector('#next', { state: 'visible', timeout: 2600 });
 }
 
@@ -117,7 +117,7 @@ try {
     await page.waitForTimeout(250);
     await page.screenshot({ path: 'test-results/smoke-02-wall.png' });
 
-    await drag(page, 195, 410, 8, 4, 8);
+    await drag(page, 195, 365, 8, 4, 8);
     await page.waitForTimeout(350);
     assert.equal(await page.locator('#next').isVisible(), false);
     assert.equal(await page.locator('#count').textContent(), '0');

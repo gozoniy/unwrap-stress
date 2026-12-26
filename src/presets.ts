@@ -31,8 +31,8 @@ export interface WrapperPreset {
 }
 
 const baseSolver = {
-  cols: 23,
-  rows: 17,
+  cols: 16,
+  rows: 12,
   width: 2.05,
   height: 1.55,
   gravity: 2.2,
@@ -75,8 +75,8 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
     base: 'paper',
     solver: {
       ...baseSolver,
-      cols: 28,
-      rows: 21,
+      cols: 20,
+      rows: 15,
       iterations: 6,
       damping: 0.07,
       grabFollow: 0.42,
@@ -110,8 +110,8 @@ export const PRESETS: Record<PresetId, WrapperPreset> = {
     base: 'paper',
     solver: {
       ...baseSolver,
-      cols: 28,
-      rows: 21,
+      cols: 20,
+      rows: 15,
       iterations: 5,
       damping: 0.07,
       grabFollow: 0.42,
