@@ -12,6 +12,11 @@ const UNDERLAYER_Z = -0.0015;
 const LID_Z = -0.004;
 const LID_LIFT = 0.06;
 const INNER_INSET = 0.018;
+const FRINGE_SEGMENTS = 6;
+const FRINGE_RINGS = 3;
+const FRINGE_STYLES = 4;
+const DELAM_SEGMENTS = 6;
+const DELAM_COLS = 3;
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -504,65 +509,114 @@ function createScreenTexture(base: number, accent: number): THREE.CanvasTexture 
 }
 
 function createFringeAlphaTexture(): THREE.CanvasTexture {
-  const width = 128;
-  const height = 64;
+  const width = 160;
+  const bands = 4;
+  const bandHeight = 64;
+  const height = bands * bandHeight;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D context is unavailable');
 
-  // Canvas bottom = attached base (v=0), canvas top = torn outer tip (v=1).
+  // Each horizontal band is a different torn-edge style. Canvas bottom of a
+  // band is the attached base (v = band / bands), canvas top is the torn tip.
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, width, height);
 
-  const heights: number[] = [];
-  for (let x = 0; x < width; x += 1) {
-    const u = x / (width - 1);
-    const coarse = fbm(u * 8 + 3.1, 0.7, 3);
-    const fine = fbm(u * 29 + 1.3, 2.2, 2);
-    heights.push(Math.max(0.3, Math.min(0.84, 0.58 + (coarse - 0.5) * 0.36 + (fine - 0.5) * 0.24)));
-  }
+  for (let band = 0; band < bands; band += 1) {
+    const yBottom = height - band * bandHeight;
+    const yTop = yBottom - bandHeight;
+    const fractions: number[] = [];
 
-  // Solid paper body with an uneven torn silhouette.
-  ctx.fillStyle = '#ffffff';
-  for (let x = 0; x < width; x += 1) {
-    const top = height * (1 - heights[x]);
-    ctx.fillRect(x, top, 1, height - top + 1);
-  }
+    for (let x = 0; x < width; x += 1) {
+      const u = x / (width - 1);
+      let fraction = 0.5;
+      if (band === 0) {
+        // Wavy tufts of short fibres.
+        fraction = 0.5
+          + 0.14 * Math.sin(u * Math.PI * 2 * 2.2 + 0.4)
+          + 0.09 * Math.sin(u * Math.PI * 2 * 5.1 + 1.3)
+          + 0.08 * (fbm(u * 18 + 3.7, 0.9, 2) - 0.5);
+      } else if (band === 1) {
+        // Rounded, heavily waved curls.
+        fraction = 0.52
+          + 0.2 * Math.sin(u * Math.PI * 2 * 1.2 + 1.1)
+          + 0.12 * Math.sin(u * Math.PI * 2 * 2.9 + 0.3)
+          + 0.06 * (fbm(u * 11 + 1.7, 2.1, 2) - 0.5);
+      } else if (band === 2) {
+        // Deep lobes with torn-out gaps between shreds.
+        const lobes = Math.pow(Math.abs(Math.sin(u * Math.PI * 2 * 1.7 + 0.8)), 0.65);
+        fraction = 0.28
+          + 0.5 * lobes * (0.75 + 0.25 * fbm(u * 15 + 4.3, 1.2, 2))
+          + 0.09 * (fbm(u * 28 + 2.1, 3.3, 2) - 0.5);
+      } else {
+        // Wide layer peeled almost intact.
+        fraction = 0.63
+          + 0.16 * Math.sin(u * Math.PI * 2 * 0.9 + 0.5)
+          + 0.06 * Math.sin(u * Math.PI * 2 * 2.3 + 2.2)
+          + 0.04 * (fbm(u * 13 + 7.1, 2.6, 2) - 0.5);
+      }
+      fractions.push(Math.max(0.2, Math.min(0.9, fraction)));
+    }
 
-  // Thin fibres sticking out past the silhouette.
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 46; i += 1) {
-    const x = hash2(i * 3.7, 1.1) * width;
-    const baseHeight = heights[Math.min(width - 1, Math.max(0, Math.round(x)))];
-    const startY = height * (1 - baseHeight * 0.88);
-    const length = height * (0.05 + hash2(i * 5.3, 2.2) * 0.2);
-    ctx.lineWidth = 0.9 + hash2(i * 7.1, 3.3) * 1.3;
+    ctx.fillStyle = '#ffffff';
+    for (let x = 0; x < width; x += 1) {
+      const cutY = yBottom - fractions[x] * bandHeight;
+      ctx.fillRect(x, cutY, 1, yBottom - cutY + 1);
+    }
+
+    // Fine fibres reaching out beyond the silhouette.
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    const fibreCount = band === 3 ? 14 : 38;
+    for (let i = 0; i < fibreCount; i += 1) {
+      const x = hash2(i * 3.7 + band * 11.3, 1.1) * width;
+      const index = Math.min(width - 1, Math.max(0, Math.round(x)));
+      const cutY = yBottom - fractions[index] * bandHeight;
+      const startY = cutY + bandHeight * (0.07 + hash2(i * 2.3 + band, 4.1) * 0.12);
+      const maxLength = Math.max(2, cutY - yTop - 2);
+      const length = Math.min(
+        maxLength,
+        bandHeight * (band === 3 ? 0.11 : 0.17) * (0.5 + hash2(i * 5.3 + band * 3.1, 2.2)),
+      );
+      ctx.lineWidth = 0.8 + hash2(i * 7.1 + band, 3.3) * 1.3;
+      ctx.beginPath();
+      ctx.moveTo(x, startY);
+      ctx.quadraticCurveTo(
+        x + (hash2(i * 2.9 + band * 1.7, 4.4) - 0.5) * 8,
+        startY - length * 0.55,
+        x + (hash2(i * 4.3 + band * 2.1, 6.2) - 0.5) * 10,
+        Math.max(yTop + 1.5, startY - length),
+      );
+      ctx.stroke();
+    }
+
+    // Small gaps near the tips so the edge reads as layered paper.
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(x, startY);
-    ctx.lineTo(x + (hash2(i * 2.9, 4.4) - 0.5) * 7, startY - length);
-    ctx.stroke();
-  }
-
-  // A few small holes near the tip so the edge reads as fibrous paper.
-  ctx.fillStyle = '#000000';
-  for (let i = 0; i < 26; i += 1) {
-    const x = hash2(i * 4.1, 7.7) * width;
-    const baseHeight = heights[Math.min(width - 1, Math.max(0, Math.round(x)))];
-    const y = height * (1 - baseHeight * 0.83) - hash2(i * 3.3, 1.5) * height * 0.06;
-    ctx.beginPath();
-    ctx.ellipse(
-      x,
-      y,
-      0.9 + hash2(i * 2.2, 5.5) * 2.1,
-      1.8 + hash2(i * 6.1, 2.8) * 3.6,
-      0,
-      0,
-      Math.PI * 2,
-    );
-    ctx.fill();
+    ctx.rect(0, yTop, width, bandHeight);
+    ctx.clip();
+    ctx.fillStyle = '#000000';
+    const holeCount = band === 3 ? 10 : 24;
+    for (let i = 0; i < holeCount; i += 1) {
+      const x = hash2(i * 4.7 + band * 9.1, 7.7) * width;
+      const index = Math.min(width - 1, Math.max(0, Math.round(x)));
+      const cutY = yBottom - fractions[index] * bandHeight;
+      const y = cutY + bandHeight * (0.07 + hash2(i * 3.3 + band, 1.5) * 0.17);
+      ctx.beginPath();
+      ctx.ellipse(
+        x,
+        y,
+        0.9 + hash2(i * 2.2 + band, 5.5) * 2.3,
+        1.5 + hash2(i * 6.1 + band * 2.3, 2.8) * 3.4,
+        hash2(i * 1.7, 4.9) * Math.PI,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -696,6 +750,12 @@ export class GameView {
   private fringeUv: THREE.BufferAttribute | null = null;
   private fringeEdges: TornBoundaryEdge[] = [];
   private fringeVersion = -1;
+  private delamMesh: THREE.Mesh | null = null;
+  private delamMaterial: THREE.MeshStandardMaterial | null = null;
+  private delamGeometry: THREE.BufferGeometry | null = null;
+  private delamPosition: THREE.BufferAttribute | null = null;
+  private delamColor: THREE.BufferAttribute | null = null;
+  private delamEdges: TornBoundaryEdge[] = [];
   private readonly fringeAlphaTexture: THREE.CanvasTexture;
   private wrapperPreset: WrapperPreset | null = null;
   private wrapperPattern: WrapperPattern = 'plain';
@@ -1001,6 +1061,9 @@ export class GameView {
       if (this.fringeMaterial) {
         this.fringeMaterial.emissiveIntensity = this.snapFlash * 0.5;
       }
+      if (this.delamMaterial) {
+        this.delamMaterial.emissiveIntensity = 0.055 + this.snapFlash * 0.4;
+      }
     }
 
     this.updateWrapperFade(dt);
@@ -1107,12 +1170,15 @@ export class GameView {
     const opacity = 1 - t * t;
     this.wrapperMaterial.opacity = opacity;
     if (this.fringeMaterial) this.fringeMaterial.opacity = opacity;
+    if (this.delamMaterial) this.delamMaterial.opacity = opacity;
     if (t >= 1) {
       this.wrapperMesh.visible = false;
       if (this.fringeMesh) this.fringeMesh.visible = false;
+      if (this.delamMesh) this.delamMesh.visible = false;
       this.wrapperFadeActive = false;
       this.wrapperMaterial.opacity = 0;
       if (this.fringeMaterial) this.fringeMaterial.opacity = 0;
+      if (this.delamMaterial) this.delamMaterial.opacity = 0;
     }
   }
 
@@ -2084,6 +2150,9 @@ export class GameView {
     if (this.fringeMesh) this.stage.remove(this.fringeMesh);
     if (this.fringeGeometry) this.fringeGeometry.dispose();
     if (this.fringeMaterial) this.fringeMaterial.dispose();
+    if (this.delamMesh) this.stage.remove(this.delamMesh);
+    if (this.delamGeometry) this.delamGeometry.dispose();
+    if (this.delamMaterial) this.delamMaterial.dispose();
     this.fringeMesh = null;
     this.fringeGeometry = null;
     this.fringeMaterial = null;
@@ -2092,6 +2161,12 @@ export class GameView {
     this.fringeUv = null;
     this.fringeEdges = [];
     this.fringeVersion = -1;
+    this.delamMesh = null;
+    this.delamGeometry = null;
+    this.delamMaterial = null;
+    this.delamPosition = null;
+    this.delamColor = null;
+    this.delamEdges = [];
   }
 
   private baseMapFor(preset: WrapperPreset): THREE.CanvasTexture {
@@ -2286,19 +2361,18 @@ export class GameView {
     this.fringeColor = null;
     this.fringeUv = null;
     if (this.fringeMesh) this.fringeMesh.visible = false;
+    this.rebuildDelamGeometry();
     if (this.fringeEdges.length === 0) return;
 
-    const segments = 2;
-    const rings = 3;
-    const verticesPerEdge = (segments + 1) * rings;
+    const verticesPerEdge = (FRINGE_SEGMENTS + 1) * FRINGE_RINGS;
     const vertexCount = this.fringeEdges.length * verticesPerEdge;
     const indices: number[] = [];
     for (let edgeIndex = 0; edgeIndex < this.fringeEdges.length; edgeIndex += 1) {
       const base = edgeIndex * verticesPerEdge;
-      for (let alongIndex = 0; alongIndex < segments; alongIndex += 1) {
-        for (let crossIndex = 0; crossIndex < rings - 1; crossIndex += 1) {
-          const v00 = base + alongIndex * rings + crossIndex;
-          const v10 = base + (alongIndex + 1) * rings + crossIndex;
+      for (let alongIndex = 0; alongIndex < FRINGE_SEGMENTS; alongIndex += 1) {
+        for (let crossIndex = 0; crossIndex < FRINGE_RINGS - 1; crossIndex += 1) {
+          const v00 = base + alongIndex * FRINGE_RINGS + crossIndex;
+          const v10 = base + (alongIndex + 1) * FRINGE_RINGS + crossIndex;
           const v01 = v00 + 1;
           const v11 = v10 + 1;
           indices.push(v00, v10, v11, v00, v11, v01);
@@ -2339,6 +2413,55 @@ export class GameView {
     this.fringeUv = uv;
   }
 
+  private rebuildDelamGeometry(): void {
+    if (this.delamGeometry) this.delamGeometry.dispose();
+    this.delamGeometry = null;
+    this.delamPosition = null;
+    this.delamColor = null;
+    if (this.delamMesh) this.delamMesh.visible = false;
+    if (this.delamEdges.length === 0) return;
+
+    const verticesPerStrip = (DELAM_SEGMENTS + 1) * DELAM_COLS;
+    const vertexCount = this.delamEdges.length * verticesPerStrip;
+    const indices: number[] = [];
+    for (let edgeIndex = 0; edgeIndex < this.delamEdges.length; edgeIndex += 1) {
+      const base = edgeIndex * verticesPerStrip;
+      for (let alongIndex = 0; alongIndex < DELAM_SEGMENTS; alongIndex += 1) {
+        for (let colIndex = 0; colIndex < DELAM_COLS - 1; colIndex += 1) {
+          const v00 = base + alongIndex * DELAM_COLS + colIndex;
+          const v10 = base + (alongIndex + 1) * DELAM_COLS + colIndex;
+          const v01 = v00 + 1;
+          const v11 = v10 + 1;
+          indices.push(v00, v10, v11, v00, v11, v01);
+        }
+      }
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    const position = new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3);
+    position.setUsage(THREE.DynamicDrawUsage);
+    const color = new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3);
+    color.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position', position);
+    geometry.setAttribute('color', color);
+    geometry.setIndex(indices);
+
+    const material = this.ensureDelamMaterial();
+    if (!this.delamMesh) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 4;
+      this.stage.add(mesh);
+      this.delamMesh = mesh;
+    } else {
+      this.delamMesh.geometry = geometry;
+      this.delamMesh.visible = true;
+    }
+    this.delamGeometry = geometry;
+    this.delamPosition = position;
+    this.delamColor = color;
+  }
+
   private updateFringe(solver: Solver2D): void {
     if (
       !this.fringeGeometry
@@ -2347,8 +2470,6 @@ export class GameView {
       || !this.fringeUv
       || this.fringeEdges.length === 0
     ) return;
-    const segments = 2;
-    const rings = 3;
     const mapping = this.wrapperMapping;
     const tensionRef = mapping?.tensionRef ?? 0.5;
     const highlight = mapping?.highlight ?? 0.3;
@@ -2378,32 +2499,61 @@ export class GameView {
       }
       const averageStrain = (na.strain + nb.strain) / 2;
       const tension = clamp01(averageStrain / tensionRef) * highlight;
-      const seed = hash2(edge.a * 1.37 + edge.b * 2.11 + edge.innerNode * 0.73, 3.3) * 13;
-      const curl = (edge.dangling ? 0.034 : 0.013);
-      const repeats = Math.max(1, Math.round(length / 0.075));
 
-      for (let alongIndex = 0; alongIndex <= segments; alongIndex += 1) {
-        const along = alongIndex / segments;
+      // Four deterministic edge styles: wavy tufts, curls, deep shreds, wide peel.
+      const seed = hash2(edge.a * 1.37 + edge.b * 2.11 + edge.innerNode * 0.73, 3.3) * 17;
+      const style = Math.min(
+        FRINGE_STYLES - 1,
+        Math.floor(hash2(seed * 1.93 + 4.1, 5.7) * FRINGE_STYLES),
+      );
+      const waveFreq = 1.0 + hash2(seed * 2.7 + 2.2, 4.9) * (style === 2 ? 1.25 : 1.05);
+      const wavePhase = hash2(seed * 2.3 + 1.1, 8.1) * Math.PI * 2;
+      const skewFreq = 0.8 + hash2(seed * 3.1 + 4.4, 7.2) * 1.4;
+      const skewPhase = hash2(seed * 1.7 + 6.3, 2.4) * Math.PI * 2;
+      const amplitude = style === 0 ? 0.36 : style === 1 ? 0.62 : style === 2 ? 0.58 : 0.46;
+      const baseReach = style === 0 ? 0.74 : style === 1 ? 0.95 : style === 2 ? 0.82 : 1.36;
+      const curl = (edge.dangling ? 0.038 : 0.014) + (style === 3 ? 0.008 : 0);
+      const repeats = Math.max(1, Math.round(length / 0.075));
+      const vBase = (style + 0.02) / FRINGE_STYLES;
+      const vSpan = 0.96 / FRINGE_STYLES;
+
+      for (let alongIndex = 0; alongIndex <= FRINGE_SEGMENTS; alongIndex += 1) {
+        const along = alongIndex / FRINGE_SEGMENTS;
         const baseX = na.x + dx * along;
         const baseY = na.y + dy * along;
-        const profile = hash2(edgeIndex * 1.37 + along * 3.1 + seed, 4.7) * 0.55
-          + hash2(edgeIndex * 2.71 + along * 5.3 + seed, 9.1) * 0.45;
-        const reach = baseWidth * (0.6 + profile * 1.15);
-        const skew = (hash2(edgeIndex * 1.93 + along * 4.7 + seed, 6.3) - 0.5) * baseWidth * 1.1;
+        const waveA = Math.sin(along * Math.PI * 2 * waveFreq + wavePhase);
+        const waveB = Math.sin(along * Math.PI * 2 * (waveFreq * 0.47 + 0.6) + wavePhase * 1.7);
+        const crinkle = hash2(edgeIndex * 1.37 + along * 7.3 + seed, 4.7) - 0.5;
+        const reach = baseWidth * Math.max(
+          0.26,
+          baseReach + amplitude * waveA + amplitude * 0.32 * waveB + 0.22 * crinkle,
+        );
+        const skew = baseWidth * (
+          0.8 * Math.sin(along * Math.PI * 2 * skewFreq + skewPhase)
+          + 0.9 * (hash2(edgeIndex * 1.93 + along * 9.7 + seed, 6.3) - 0.5)
+        ) * (0.35 + 0.65 * along);
+        const lateralWave = (style === 1 || style === 3)
+          ? Math.sin(along * Math.PI * 2 * (waveFreq * 0.8 + 0.4) + skewPhase * 0.8) * baseWidth * 0.3
+          : 0;
         const edgeStrain = na.strain + (nb.strain - na.strain) * along;
 
-        for (let crossIndex = 0; crossIndex < rings; crossIndex += 1) {
-          const cross = crossIndex / (rings - 1);
+        for (let crossIndex = 0; crossIndex < FRINGE_RINGS; crossIndex += 1) {
+          const cross = crossIndex / (FRINGE_RINGS - 1);
           const distance = reach * cross;
-          const x = baseX + nx * distance + tx * skew * cross;
-          const y = baseY + ny * distance + ty * skew * cross;
+          const lateral = (skew + lateralWave) * cross;
+          const x = baseX + nx * distance + tx * lateral;
+          const y = baseY + ny * distance + ty * lateral;
           const mapped = this.mapSheetPoint(x, y, edgeStrain, edge.dangling);
-          const z = mapped.z + 0.0012 + curl * cross * cross * (0.75 + profile * 0.5);
-          const vertex = edgeIndex * (segments + 1) * rings + alongIndex * rings + crossIndex;
+          const curlNoise = 0.72
+            + 0.32 * Math.sin(along * Math.PI * 2 * (waveFreq * 0.6 + 0.5) + wavePhase * 1.3);
+          const z = mapped.z + 0.0012 + curl * cross * cross * curlNoise;
+          const vertex = edgeIndex * (FRINGE_SEGMENTS + 1) * FRINGE_RINGS
+            + alongIndex * FRINGE_RINGS
+            + crossIndex;
           this.fringePosition.setXYZ(vertex, mapped.x, mapped.y, z);
           const shade = 1 + tension * (1 - 0.1 * cross);
           this.fringeColor.setXYZ(vertex, shade, shade, shade);
-          this.fringeUv.setXY(vertex, along * repeats, cross);
+          this.fringeUv.setXY(vertex, along * repeats, vBase + cross * vSpan);
         }
       }
     }
@@ -2414,13 +2564,134 @@ export class GameView {
     this.fringeGeometry.computeVertexNormals();
   }
 
+  private ensureDelamMaterial(): THREE.MeshStandardMaterial {
+    if (this.delamMaterial) return this.delamMaterial;
+    const material = new THREE.MeshStandardMaterial({
+      color: 0xf8f3e9,
+      vertexColors: true,
+      roughness: 0.68,
+      metalness: 0,
+      envMap: this.envMap,
+      envMapIntensity: 0.35,
+      emissive: new THREE.Color(0xfff8ee),
+      emissiveIntensity: 0.055,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 1,
+      depthWrite: true,
+    });
+    this.delamMaterial = material;
+    return material;
+  }
+
+  private updateDelam(solver: Solver2D): void {
+    if (
+      !this.delamGeometry
+      || !this.delamPosition
+      || !this.delamColor
+      || this.delamEdges.length === 0
+    ) return;
+    const mapping = this.wrapperMapping;
+    const tensionRef = mapping?.tensionRef ?? 0.5;
+    const cell = Math.min(
+      solver.config.width / Math.max(1, solver.cols - 1),
+      solver.config.height / Math.max(1, solver.rows - 1),
+    );
+    const baseWidth = Math.max(0.02, Math.min(0.06, cell * 0.5));
+    const verticesPerStrip = (DELAM_SEGMENTS + 1) * DELAM_COLS;
+
+    for (let edgeIndex = 0; edgeIndex < this.delamEdges.length; edgeIndex += 1) {
+      const edge = this.delamEdges[edgeIndex];
+      const na = solver.nodes[edge.a];
+      const nb = solver.nodes[edge.b];
+      const inner = solver.nodes[edge.innerNode];
+      const dx = nb.x - na.x;
+      const dy = nb.y - na.y;
+      const length = Math.hypot(dx, dy) || 1;
+      const tx = dx / length;
+      const ty = dy / length;
+      const midX = (na.x + nb.x) / 2;
+      const midY = (na.y + nb.y) / 2;
+      let nx = -ty;
+      let ny = tx;
+      if ((inner.x - midX) * nx + (inner.y - midY) * ny > 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+
+      const seed = hash2(edge.a * 1.37 + edge.b * 2.11 + edge.innerNode * 0.73, 3.3) * 17;
+      const variant = hash2(seed * 7.3 + 1.9, 8.8);
+      const variantB = hash2(seed * 3.9 + 6.1, 2.6);
+      const stripLength = baseWidth * (2.5 + variant * 2.4);
+      const halfWidth = baseWidth * (0.52 + variantB * 0.36);
+      const curlHeight = cell * (0.62 + variantB * 1.0);
+      const waveFreq = 0.75 + hash2(seed * 5.1 + 3.3, 4.4) * 1.15;
+      const wavePhase = hash2(seed * 9.7 + 2.2, 6.6) * Math.PI * 2;
+      const bend = (hash2(seed * 11.3 + 7.7, 5.2) - 0.5) * 2.6;
+      const twist = (hash2(seed * 13.9 + 4.5, 1.8) - 0.5) * 2.2;
+      const anchorX = midX + nx * baseWidth * 0.08;
+      const anchorY = midY + ny * baseWidth * 0.08;
+      const averageStrain = (na.strain + nb.strain) / 2;
+      const baseZ = this.mapSheetPoint(anchorX, anchorY, averageStrain, edge.dangling).z;
+      const tension = clamp01(averageStrain / tensionRef) * 0.12;
+
+      const centerAt = (s: number): { x: number; y: number } => {
+        const lateral = Math.sin(s * Math.PI * waveFreq + wavePhase) * halfWidth * (0.5 + 0.95 * s)
+          + bend * halfWidth * s * s;
+        return {
+          x: anchorX + nx * stripLength * s + tx * lateral,
+          y: anchorY + ny * stripLength * s + ty * lateral,
+        };
+      };
+
+      for (let alongIndex = 0; alongIndex <= DELAM_SEGMENTS; alongIndex += 1) {
+        const along = alongIndex / DELAM_SEGMENTS;
+        for (let colIndex = 0; colIndex < DELAM_COLS; colIndex += 1) {
+          const across = colIndex - 1;
+          // Side columns stop earlier, giving the peeled strip a pointed, ragged tip.
+          const tipCut = colIndex === 1
+            ? 0
+            : (0.05 + 0.07 * hash2(seed * 17.1 + colIndex * 4.7, 3.1)) * (0.6 + variant * 0.8);
+          const sEff = along * (1 - tipCut);
+          const center = centerAt(sEff);
+          const halfWidthAt = halfWidth
+            * (0.68 + 0.34 * Math.sin(sEff * Math.PI * 1.65 + wavePhase * 0.7))
+            * (1 - 0.24 * sEff * sEff);
+          const x = center.x + tx * across * halfWidthAt;
+          const y = center.y + ty * across * halfWidthAt;
+          const lift = curlHeight
+            * Math.pow(sEff, 1.6)
+            * (0.82 + 0.24 * Math.sin(sEff * Math.PI * 2.1 + wavePhase));
+          const twistLift = across * halfWidthAt * twist
+            * Math.sin(sEff * Math.PI * 1.35 + 0.45)
+            * (0.35 + 0.65 * sEff);
+          const z = baseZ + 0.0025 + lift + twistLift;
+          const vertex = edgeIndex * verticesPerStrip + alongIndex * DELAM_COLS + colIndex;
+          this.delamPosition.setXYZ(vertex, x, y + BOX_Y, z);
+          const shade = Math.min(1, 0.8 + 0.2 * sEff + tension + (colIndex === 1 ? 0.025 : 0));
+          this.delamColor.setXYZ(vertex, shade, shade, shade);
+        }
+      }
+    }
+
+    this.delamPosition.needsUpdate = true;
+    this.delamColor.needsUpdate = true;
+    this.delamGeometry.computeVertexNormals();
+  }
+
   private syncFringe(solver: Solver2D): void {
     if (solver.geometryVersion !== this.fringeVersion) {
-      this.fringeEdges = solver.tornBoundaryEdges();
       this.fringeVersion = solver.geometryVersion;
+      const edges = solver.tornBoundaryEdges();
+      this.fringeEdges = edges;
+      this.delamEdges = edges.filter((edge) => {
+        const seed = hash2(edge.a * 1.37 + edge.b * 2.11 + edge.innerNode * 0.73, 3.3) * 17;
+        return edge.dangling || hash2(seed * 5.7 + 2.3, 9.4) < 0.42;
+      });
       this.rebuildFringeGeometry();
     }
     this.updateFringe(solver);
+    this.updateDelam(solver);
   }
 
   private syncWrapper(): void {
