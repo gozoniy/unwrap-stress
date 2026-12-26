@@ -1,6 +1,6 @@
 import { PRESETS, PRESET_IDS, type PresetId } from './presets.ts';
 import type { CoverageRect, PinPattern, SolverConfig } from './solver2d.ts';
-import { drawPaintingVariant } from './paintingPool.ts';
+import { drawMemeSet } from './memePool.ts';
 
 export interface Palette {
   name: string;
@@ -208,7 +208,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const palette = pickFrom(PALETTES, rng);
   const picked = pickItem(rng);
   const item: ItemSpec = picked.kind === 'painting'
-    ? { kind: picked.kind, name: picked.name, photos: [...drawPaintingVariant(rng)] }
+    ? { kind: picked.kind, name: picked.name, photos: drawMemeSet(rng) }
     : picked;
   const box: BoxSpec = { width: picked.boxWidth, height: picked.boxHeight, depth: picked.boxDepth };
   const boxColor = randomPastelColor(rng);
