@@ -249,17 +249,18 @@ function createSurfaceTextures(): SurfaceTextures {
       0.05 + 0.2 * ridged(u, v, 20, 17, 4) + 0.04 * fbm(u * 46, v * 46, 2)
     )),
     glitterMap: makeGrayTexture(size, (u, v) => {
-      const fleck = hash2(Math.floor(u * 64), Math.floor(v * 64));
-      const sparkle = fleck > 0.78 ? 1 : fleck > 0.55 ? 0.92 : 0.62 + 0.14 * fbm(u * 18, v * 18, 2);
-      return Math.min(1, sparkle + 0.06 * fbm(u * 50, v * 50, 2));
+      const base = 0.68 + 0.15 * fbm(u * 8 + 1.7, v * 8 - 0.6, 3);
+      const fleck = hash2(Math.floor(u * size), Math.floor(v * size));
+      const sparkle = fleck > 0.9 ? 0.26 : fleck > 0.77 ? 0.12 : 0;
+      return Math.min(1, base + sparkle + 0.04 * (fbm(u * 36, v * 36, 2) - 0.5));
     }, srgb),
     glitterBump: makeGrayTexture(size, (u, v) => {
-      const fleck = hash2(Math.floor(u * 64), Math.floor(v * 64));
-      return 0.42 + (fleck > 0.6 ? 0.5 : 0.1 * fbm(u * 24, v * 24, 2));
+      const fleck = hash2(Math.floor(u * size), Math.floor(v * size));
+      return 0.4 + 0.26 * fbm(u * 12, v * 12, 3) + (fleck > 0.86 ? 0.32 : 0);
     }),
     glitterRough: makeGrayTexture(size, (u, v) => {
-      const fleck = hash2(Math.floor(u * 64), Math.floor(v * 64));
-      return 0.08 + (fleck > 0.7 ? 0.03 : 0.22);
+      const fleck = hash2(Math.floor(u * size), Math.floor(v * size));
+      return 0.14 + 0.1 * fbm(u * 10, v * 10, 2) + (fleck > 0.86 ? 0 : 0.16);
     }),
     boxMap: createBoxTexture(),
   };

@@ -85,7 +85,7 @@ body::before {
   justify-content: center;
   align-items: center;
   gap: 8px;
-  max-width: min(100%, 440px);
+  max-width: min(calc(100vw - 112px), 440px);
   pointer-events: none;
 }
 
@@ -103,6 +103,7 @@ body::before {
   font-size: 12.5px;
   font-weight: 600;
   letter-spacing: 0.01em;
+  white-space: nowrap;
   order: 0;
 }
 
@@ -123,6 +124,7 @@ body::before {
   font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .combo[hidden] {
@@ -191,6 +193,8 @@ body::before {
   margin-top: auto;
   margin-bottom: 14px;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
   pointer-events: none;
 }
@@ -229,11 +233,14 @@ body::before {
 .hint {
   order: 3;
   min-height: 20px;
+  padding: 0 8px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
   letter-spacing: 0.01em;
+  line-height: 1.35;
   text-align: center;
+  text-wrap: balance;
   transition: opacity 200ms ease;
 }
 
@@ -398,6 +405,98 @@ body::before {
 
   .hint {
     font-size: 14px;
+  }
+}
+
+@media (max-width: 380px) {
+  .hud {
+    padding: calc(14px + env(safe-area-inset-top)) 10px calc(18px + env(safe-area-inset-bottom));
+  }
+
+  .chips {
+    gap: 6px;
+    max-width: calc(100vw - 104px);
+  }
+
+  .counter,
+  .combo {
+    gap: 5px;
+    padding: 6px 10px 6px 8px;
+    font-size: 11.5px;
+  }
+
+  .counter--score {
+    padding-left: 10px;
+  }
+
+  .counter b,
+  .combo b {
+    font-size: 12px;
+  }
+
+  .counter__icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .score-pop {
+    margin-top: 7px;
+    max-width: calc(100vw - 20px);
+    padding: 7px 10px;
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+
+  .controls {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .btn {
+    min-height: 46px;
+    padding: 11px 18px;
+    font-size: 14px;
+  }
+
+  .hint {
+    padding: 0 4px;
+    font-size: 12px;
+  }
+
+  .sound,
+  .debug {
+    top: calc(13px + env(safe-area-inset-top));
+  }
+
+  .sound {
+    left: 10px;
+  }
+
+  .debug {
+    right: 10px;
+  }
+}
+
+@media (max-height: 650px) {
+  .hud {
+    padding-top: calc(10px + env(safe-area-inset-top));
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .controls {
+    margin-bottom: 6px;
+  }
+
+  .counter,
+  .combo {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+
+  .score-pop {
+    margin-top: 6px;
+    padding-top: 6px;
+    padding-bottom: 6px;
   }
 }
 
