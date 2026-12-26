@@ -685,6 +685,10 @@ export class GameView {
   private boxUnwrapActive = false;
   private boxUnwrapDelay = 0;
   private boxUnwrapTime = 0;
+  private dissolveRoot: THREE.Group | null = null;
+  private readonly dissolveMaterials: THREE.Material[] = [];
+  private dissolveActive = false;
+  private dissolveTime = 0;
   private readonly boxFromColor = new THREE.Color();
   private boxFromMetalness = 0;
   private boxFromRoughness = 0;
@@ -866,6 +870,7 @@ export class GameView {
   setGift(gift: GiftSpec): void {
     this.clearUnderlayer();
     this.disposeWrapper();
+    this.clearDissolve();
     this.clearBox();
     this.particles.clear();
     this.revealActive = false;
@@ -876,6 +881,95 @@ export class GameView {
     this.buildBox(gift);
     this.buildSnow(gift);
     this.updateCameraFit(true);
+  }
+
+  /**
+   * Swaps in a box found inside the current one: the old outer box stays in
+   * place as a fading shell, so its walls appear to dissolve around the mini box.
+   */
+  setInnerGift(gift: GiftSpec): void {
+    this.clearUnderlayer();
+    this.disposeWrapper();
+    this.clearDissolve();
+    this.detachOuterBoxForDissolve();
+    this.particles.clear();
+    this.revealActive = false;
+    this.revealTime = 0;
+    this.snapFlash = 0;
+    this.resetInspect();
+    this.gift = gift;
+    this.buildBox(gift);
+    this.buildSnow(gift);
+    this.updateCameraFit(false);
+
+    const origin = this.worldPoint.set(0, BOX_Y, 0.2).applyMatrix4(this.stage.matrixWorld);
+    const colors = [...gift.palette.confetti, gift.palette.accent];
+    this.particles.spawnConfetti(origin.x, origin.y, origin.z, colors, this.lowTier ? 10 : 18);
+  }
+
+  private detachOuterBoxForDissolve(): void {
+    this.disposeSnow();
+    this.disposeRibbon();
+    const root = this.boxRoot;
+    if (this.itemGroup) this.itemGroup.visible = false;
+    this.boxRoot = null;
+    this.itemGroup = null;
+    this.itemTilt = null;
+    this.itemIsPainting = false;
+    this.frontPanel = null;
+    this.frontPanelMaterial = null;
+    this.boxWallMaterial = null;
+    this.boxUnwrapPending = false;
+    this.boxUnwrapActive = false;
+    this.wallMode = 'idle';
+    this.wallT = 0;
+    this.wallOffset.set(0, 0);
+
+    if (!root) return;
+    this.dissolveRoot = root;
+    this.dissolveMaterials.length = 0;
+    const seen = new Set<THREE.Material>();
+    root.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.renderOrder = 2;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        if (!material || seen.has(material)) continue;
+        seen.add(material);
+        material.transparent = true;
+        material.depthWrite = false;
+        material.needsUpdate = true;
+        this.dissolveMaterials.push(material);
+        material.opacity = 1;
+      }
+    });
+    this.dissolveActive = true;
+    this.dissolveTime = 0;
+  }
+
+  private updateDissolve(dt: number): void {
+    if (!this.dissolveActive || !this.dissolveRoot) return;
+    this.dissolveTime += dt;
+    const k = clamp01(this.dissolveTime / 0.68);
+    const eased = k * k * (3 - 2 * k);
+    const opacity = 1 - eased;
+    for (const material of this.dissolveMaterials) material.opacity = opacity;
+    this.dissolveRoot.position.z = -0.14 * eased * eased;
+    if (k >= 1) this.clearDissolve();
+  }
+
+  private clearDissolve(): void {
+    if (this.dissolveRoot) {
+      this.stage.remove(this.dissolveRoot);
+      disposeObject(this.dissolveRoot);
+    }
+    this.dissolveRoot = null;
+    this.dissolveMaterials.length = 0;
+    this.dissolveActive = false;
+    this.dissolveTime = 0;
   }
 
   setWrapper(spec: WrapperSpec, solver: Solver2D): void {
@@ -1057,6 +1151,7 @@ export class GameView {
 
     this.updateWrapperFade(dt);
     this.updateBoxUnwrap(dt);
+    this.updateDissolve(dt);
     this.updateSnow(dt);
     this.updateRibbon(dt);
     this.syncWrapper();

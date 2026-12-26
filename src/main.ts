@@ -401,7 +401,7 @@ function enterInnerBox(): void {
   innerStage = true;
   layerIndex = 0;
   hideButtons();
-  view.setGift(inner);
+  view.setInnerGift(inner);
   beginLayer();
 }
 
