@@ -9,6 +9,7 @@ import {
   solverConfigFor,
 } from '../src/generator.ts';
 import { MEME_COUNT, MEME_PAINTINGS, PHOTOS_PER_PAINTING } from '../src/memes.ts';
+import { drawPaintingVariant, resetPaintingPool } from '../src/paintingPool.ts';
 
 const TEST_BOX = { width: 2.05, height: 1.55, depth: 0.95 };
 
@@ -236,6 +237,7 @@ describe('gift generator', () => {
   });
 
   it('wraps a meme painting with four photos and its own box', () => {
+    resetPaintingPool();
     // rng calls: palette, item (painting), painting layout, box colour x3.
     const values = [0.2, 0.95, 0.95, 0.5, 0.5, 0.5];
     let cursor = 0;
@@ -246,5 +248,15 @@ describe('gift generator', () => {
     expect(gift.item.photos).toEqual(MEME_PAINTINGS[4]);
     expect(gift.box).toEqual({ width: def.boxWidth, height: def.boxHeight, depth: def.boxDepth });
     expect(gift.item).not.toHaveProperty('boxWidth');
+  });
+
+  it('does not repeat paintings until the pool of five is exhausted', () => {
+    resetPaintingPool();
+    const rng = () => 0.99;
+    const drawn = Array.from({ length: MEME_PAINTINGS.length }, () => drawPaintingVariant(rng));
+    expect(new Set(drawn).size).toBe(MEME_PAINTINGS.length);
+    const next = drawPaintingVariant(rng);
+    expect(next).not.toBe(drawn[drawn.length - 1]);
+    expect(MEME_PAINTINGS).toContain(next);
   });
 });

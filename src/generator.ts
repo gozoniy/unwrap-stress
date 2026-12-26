@@ -1,6 +1,6 @@
 import { PRESETS, PRESET_IDS, type PresetId } from './presets.ts';
 import type { CoverageRect, PinPattern, SolverConfig } from './solver2d.ts';
-import { MEME_PAINTINGS } from './memes.ts';
+import { drawPaintingVariant } from './paintingPool.ts';
 
 export interface Palette {
   name: string;
@@ -167,6 +167,18 @@ const PRESET_WEIGHTS: Array<[PresetId, number]> = [
   ['mirrorFoil', 0.3],
 ];
 
+// Four tickets out of twelve: the painting drops three times as often (1/3)
+// as each of the other gifts did before.
+const PAINTING_WEIGHT = 4;
+
+function pickItem(rng: Rng): ItemDef {
+  const entries = Object.values(ITEMS).map((def): [ItemDef, number] => [
+    def,
+    def.kind === 'painting' ? PAINTING_WEIGHT : 1,
+  ]);
+  return pickWeighted(entries, rng);
+}
+
 export function solverConfigFor(
   presetId: PresetId,
   lowTier: boolean,
@@ -194,9 +206,9 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const giftNumber = openedCount + 1;
   const rare = openedCount > 0 && giftNumber % 8 === 0;
   const palette = pickFrom(PALETTES, rng);
-  const picked = pickFrom(Object.values(ITEMS), rng);
+  const picked = pickItem(rng);
   const item: ItemSpec = picked.kind === 'painting'
-    ? { kind: picked.kind, name: picked.name, photos: [...pickFrom(MEME_PAINTINGS, rng)] }
+    ? { kind: picked.kind, name: picked.name, photos: [...drawPaintingVariant(rng)] }
     : picked;
   const box: BoxSpec = { width: picked.boxWidth, height: picked.boxHeight, depth: picked.boxDepth };
   const boxColor = randomPastelColor(rng);

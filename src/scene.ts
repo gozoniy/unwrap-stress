@@ -24,6 +24,11 @@ function easeOutCubic(value: number): number {
   return 1 - t * t * t;
 }
 
+function easeInOutCubic(value: number): number {
+  const t = clamp01(value);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -235,6 +240,8 @@ export class GameView {
   private gift: GiftSpec | null = null;
   private boxRoot: THREE.Group | null = null;
   private itemGroup: THREE.Group | null = null;
+  private itemTilt: THREE.Group | null = null;
+  private itemIsPainting = false;
   private frontPanel: THREE.Mesh | null = null;
   private frontPanelMaterial: THREE.MeshStandardMaterial | null = null;
   private underlayerMesh: THREE.Mesh | null = null;
@@ -660,6 +667,14 @@ export class GameView {
     this.itemGroup.position.lerpVectors(this.itemStartLocal, this.itemEndLocal, move);
     const scale = lerp(this.itemStartScale, this.itemEndScale, move);
     this.itemGroup.scale.setScalar(scale);
+    if (this.itemIsPainting && this.itemTilt) {
+      // Let the painting float out lying flat first, then raise it to face the player.
+      const stand = easeInOutCubic((t - 0.14) / 0.6);
+      this.itemTilt.rotation.x = (Math.PI / 2) * stand;
+      const settle = Math.max(0, t - 0.74);
+      this.itemGroup.rotation.z = Math.sin(settle * 7.5) * Math.exp(-settle * 4.2) * 0.07;
+      return;
+    }
     if (t > 0.6) {
       this.itemGroup.rotation.z = Math.sin((t - 0.6) * 1.6) * 0.6;
     }
@@ -856,10 +871,16 @@ export class GameView {
     const fitY = (d - 2 * e - 0.03) / Math.max(0.001, itemSize.y);
     this.itemStartScale = Math.max(0.2, Math.min(1, fitX, fitDepth, fitY) * 0.95);
     this.itemEndScale = 1.05;
-    this.itemStartLocal.set(0, -h / 2 + e + 0.32, -d / 2);
+    const isPainting = gift.item.kind === 'painting';
+    if (isPainting) {
+      // Paintings start lying flat on the bottom of the box and stand up on reveal.
+      this.itemStartLocal.set(0, 0, -d + 0.065);
+    } else {
+      this.itemStartLocal.set(0, -h / 2 + e + 0.32, -d / 2);
+    }
     this.itemEndLocal.set(0, 0.14, 0.62);
     const itemTilt = new THREE.Group();
-    itemTilt.rotation.x = Math.PI / 2;
+    itemTilt.rotation.x = isPainting ? 0 : Math.PI / 2;
     itemTilt.add(item);
     const itemMount = new THREE.Group();
     itemMount.position.copy(this.itemStartLocal);
@@ -869,6 +890,8 @@ export class GameView {
 
     this.boxRoot = root;
     this.itemGroup = itemMount;
+    this.itemTilt = itemTilt;
+    this.itemIsPainting = isPainting;
     this.frontPanel = panel;
     this.frontPanelMaterial = frontMat;
     this.boxWallMaterial = coverMat;
@@ -1138,6 +1161,8 @@ export class GameView {
     }
     this.boxRoot = null;
     this.itemGroup = null;
+    this.itemTilt = null;
+    this.itemIsPainting = false;
     this.frontPanel = null;
     this.frontPanelMaterial = null;
     this.boxWallMaterial = null;
