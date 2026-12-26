@@ -1,6 +1,6 @@
 import { PRESETS, PRESET_IDS, type PresetId } from './presets.ts';
 import type { CoverageRect, PinPattern, SolverConfig } from './solver2d.ts';
-import { drawMemeSet } from './memePool.ts';
+import { drawMeme } from './memePool.ts';
 
 export interface Palette {
   name: string;
@@ -71,7 +71,7 @@ export type ItemKind = 'gpu' | 'cpu' | 'smartphone' | 'headphones' | 'gamepad' |
 export interface ItemSpec {
   kind: ItemKind;
   name: string;
-  /** Meme indices (0-based) shown in a 2x2 photo collage; only set for paintings. */
+  /** Meme index shown inside a picture frame; only set for paintings. */
   photos?: number[];
 }
 
@@ -90,7 +90,7 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   camera: { kind: 'camera', name: 'Фотоаппарат', boxWidth: 1.2, boxHeight: 0.9, boxDepth: 0.5 },
   rifle: { kind: 'rifle', name: 'Автомат', boxWidth: 2.25, boxHeight: 0.72, boxDepth: 0.36 },
   dildo: { kind: 'dildo', name: 'Дилдо', boxWidth: 0.68, boxHeight: 0.92, boxDepth: 0.4 },
-  painting: { kind: 'painting', name: 'Картина с мемами', boxWidth: 1.4, boxHeight: 1.6, boxDepth: 0.18 },
+  painting: { kind: 'painting', name: 'Картина с мемом', boxWidth: 1.36, boxHeight: 1.48, boxDepth: 0.18 },
 };
 
 export interface WrapperSpec {
@@ -208,7 +208,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const palette = pickFrom(PALETTES, rng);
   const picked = pickItem(rng);
   const item: ItemSpec = picked.kind === 'painting'
-    ? { kind: picked.kind, name: picked.name, photos: drawMemeSet(rng) }
+    ? { kind: picked.kind, name: picked.name, photos: [drawMeme(rng)] }
     : picked;
   const box: BoxSpec = { width: picked.boxWidth, height: picked.boxHeight, depth: picked.boxDepth };
   const boxColor = randomPastelColor(rng);

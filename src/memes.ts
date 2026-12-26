@@ -1,5 +1,4 @@
 export const MEME_COUNT = 20;
-export const PHOTOS_PER_PAINTING = 4;
 
 export function memeFile(index: number): string {
   const normalized = ((Math.trunc(index) % MEME_COUNT) + MEME_COUNT) % MEME_COUNT;

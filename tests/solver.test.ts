@@ -8,8 +8,8 @@ import {
   revealRectFor,
   solverConfigFor,
 } from '../src/generator.ts';
-import { MEME_COUNT, PHOTOS_PER_PAINTING } from '../src/memes.ts';
-import { drawMemeSet, resetMemePool } from '../src/memePool.ts';
+import { MEME_COUNT } from '../src/memes.ts';
+import { drawMeme, resetMemePool } from '../src/memePool.ts';
 
 const TEST_BOX = { width: 2.05, height: 1.55, depth: 0.95 };
 
@@ -224,42 +224,32 @@ describe('gift generator', () => {
     expect(low.height).toBe(TEST_BOX.height);
   });
 
-  it('draws four different memes per painting with no repeats until all twenty are used', () => {
+  it('puts one meme in each frame with no repeats until all twenty are used', () => {
     expect(MEME_COUNT).toBe(20);
-    expect(PHOTOS_PER_PAINTING).toBe(4);
     resetMemePool();
     const rng = () => 0.42;
-    const batches = Array.from(
-      { length: MEME_COUNT / PHOTOS_PER_PAINTING },
-      () => drawMemeSet(rng),
+    const drawn = Array.from({ length: MEME_COUNT }, () => drawMeme(rng));
+    expect(new Set(drawn).size).toBe(MEME_COUNT);
+    expect(drawn.slice().sort((a, b) => a - b)).toEqual(
+      Array.from({ length: MEME_COUNT }, (_, index) => index),
     );
-    for (const batch of batches) {
-      expect(batch).toHaveLength(PHOTOS_PER_PAINTING);
-      expect(new Set(batch).size).toBe(PHOTOS_PER_PAINTING);
-    }
-    const all = batches.flat().sort((a, b) => a - b);
-    expect(all).toEqual(Array.from({ length: MEME_COUNT }, (_, index) => index));
-
-    // A refilled pool starts a new cycle without reusing the previous painting's memes.
-    const lastBatch = batches[batches.length - 1];
-    const next = drawMemeSet(rng);
-    expect(next).toHaveLength(PHOTOS_PER_PAINTING);
-    expect(new Set(next).size).toBe(PHOTOS_PER_PAINTING);
-    expect(next.some((meme) => lastBatch.includes(meme))).toBe(false);
+    // The refilled pool starts a new cycle without immediately repeating the last meme.
+    const next = drawMeme(rng);
+    expect(next).toBeGreaterThanOrEqual(0);
+    expect(next).toBeLessThan(MEME_COUNT);
+    expect(next).not.toBe(drawn[drawn.length - 1]);
   });
 
-  it('wraps a meme painting with four photos and its own box', () => {
+  it('wraps a meme picture with one photo and its own box', () => {
     resetMemePool();
     const gift = generateGift(0, () => 0.95);
     const def = ITEMS.painting;
     expect(gift.item.kind).toBe('painting');
     expect(gift.item.name).toBe(def.name);
-    expect(gift.item.photos).toHaveLength(PHOTOS_PER_PAINTING);
-    expect(new Set(gift.item.photos).size).toBe(PHOTOS_PER_PAINTING);
-    for (const meme of gift.item.photos ?? []) {
-      expect(meme).toBeGreaterThanOrEqual(0);
-      expect(meme).toBeLessThan(MEME_COUNT);
-    }
+    expect(gift.item.photos).toHaveLength(1);
+    const meme = gift.item.photos?.[0] ?? -1;
+    expect(meme).toBeGreaterThanOrEqual(0);
+    expect(meme).toBeLessThan(MEME_COUNT);
     expect(gift.box).toEqual({ width: def.boxWidth, height: def.boxHeight, depth: def.boxDepth });
     expect(gift.item).not.toHaveProperty('boxWidth');
   });

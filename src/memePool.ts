@@ -1,7 +1,7 @@
-import { MEME_COUNT, PHOTOS_PER_PAINTING } from './memes.ts';
+import { MEME_COUNT } from './memes.ts';
 
-const STORAGE_KEY = 'unwrap-stress-meme-pool';
-const LEGACY_STORAGE_KEY = 'unwrap-stress-painting-pool';
+const STORAGE_KEY = 'unwrap-stress-meme-frame-pool';
+const LEGACY_STORAGE_KEYS = ['unwrap-stress-meme-pool', 'unwrap-stress-painting-pool'];
 
 interface MemePoolState {
   /** Shuffled permutation of all 20 memes for the current cycle. */
@@ -44,18 +44,13 @@ function sanitizeState(value: unknown): MemePoolState | null {
   return { order, cursor };
 }
 
-function buildOrder(rng: () => number, avoidFirstBatch: number[]): number[] {
-  const memes = allMemes();
-  if (avoidFirstBatch.length === 0) return shuffle(memes, rng);
-
-  // A new cycle starts with four memes that were not in the previous painting,
-  // so a refill never looks like an immediate repeat.
-  const avoid = new Set(avoidFirstBatch);
-  const fresh = shuffle(memes.filter((index) => !avoid.has(index)), rng);
-  const deferred = shuffle(memes.filter((index) => avoid.has(index)), rng);
-  const first = fresh.slice(0, PHOTOS_PER_PAINTING);
-  const rest = shuffle([...fresh.slice(PHOTOS_PER_PAINTING), ...deferred], rng);
-  return [...first, ...rest];
+function buildOrder(rng: () => number, avoidFirst: number): number[] {
+  const order = shuffle(allMemes(), rng);
+  if (avoidFirst >= 0 && order[0] === avoidFirst && order.length > 1) {
+    const swapAt = 1 + Math.min(order.length - 2, Math.floor(rng() * (order.length - 1)));
+    [order[0], order[swapAt]] = [order[swapAt], order[0]];
+  }
+  return order;
 }
 
 function readState(): MemePoolState | null {
@@ -64,7 +59,7 @@ function readState(): MemePoolState | null {
   storageChecked = true;
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
-    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    for (const key of LEGACY_STORAGE_KEYS) window.localStorage.removeItem(key);
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     memoryState = sanitizeState(JSON.parse(raw));
@@ -91,7 +86,7 @@ export function resetMemePool(): void {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(STORAGE_KEY);
-      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+      for (const key of LEGACY_STORAGE_KEYS) window.localStorage.removeItem(key);
     }
   } catch {
     // Ignore storage errors.
@@ -99,23 +94,21 @@ export function resetMemePool(): void {
 }
 
 /**
- * Returns four distinct memes for the next painting. Memes never repeat until
- * all 20 have been shown; after that the pool reshuffles into a new cycle.
+ * Returns the next meme for a framed picture. Memes never repeat until all 20
+ * have been shown; after that the pool reshuffles into a new cycle.
  * The state is persisted in localStorage so reloads keep the current cycle.
  */
-export function drawMemeSet(rng: () => number): number[] {
+export function drawMeme(rng: () => number): number {
   let state = readState();
   if (!state) state = { order: [], cursor: 0 };
 
-  if (state.cursor + PHOTOS_PER_PAINTING > state.order.length) {
-    const previousBatch = state.cursor >= PHOTOS_PER_PAINTING
-      ? state.order.slice(state.cursor - PHOTOS_PER_PAINTING, state.cursor)
-      : [];
-    state = { order: buildOrder(rng, previousBatch), cursor: 0 };
+  if (state.cursor >= state.order.length) {
+    const previous = state.cursor > 0 ? state.order[state.cursor - 1] : -1;
+    state = { order: buildOrder(rng, previous), cursor: 0 };
   }
 
-  const batch = state.order.slice(state.cursor, state.cursor + PHOTOS_PER_PAINTING);
-  state.cursor += PHOTOS_PER_PAINTING;
+  const meme = state.order[state.cursor];
+  state.cursor += 1;
   writeState(state);
-  return batch;
+  return meme;
 }

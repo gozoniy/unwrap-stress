@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { MEME_COUNT, memeAssetUrl } from './memes.ts';
 
-// Matches the 0.484 x 0.584 photo openings of the 2x2 painting frame.
-const PHOTO_TEXTURE_WIDTH = 544;
-const PHOTO_TEXTURE_HEIGHT = 656;
+// Matches the 0.954 x 1.074 photo opening of the single-meme picture frame.
+const PHOTO_TEXTURE_WIDTH = 576;
+const PHOTO_TEXTURE_HEIGHT = 648;
 const PAPER_COLOR = '#f4efe5';
 const PLACEHOLDER_INK = '#c7bcaa';
 
