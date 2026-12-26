@@ -109,8 +109,8 @@ export function revealRectFor(width: number, height: number): CoverageRect {
   return { minX: -width / 2, maxX: width / 2, minY: -height / 2, maxY: height / 2 };
 }
 
-export const AUTO_REVEAL_COVERAGE = 0.45;
-export const BUTTON_REVEAL_COVERAGE = 0.16;
+export const AUTO_REVEAL_COVERAGE = 0.4;
+export const BUTTON_REVEAL_COVERAGE = 0.14;
 
 export type Rng = () => number;
 
