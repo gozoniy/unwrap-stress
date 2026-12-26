@@ -55,6 +55,20 @@ export interface BreakEvent {
   strain: number;
 }
 
+export interface TornBoundaryEdge {
+  /** Node indices of the edge on the visible side of a tear. */
+  a: number;
+  b: number;
+  /** Opposite (interior) vertex of the visible triangle, used to find the outward side. */
+  innerNode: number;
+  length: number;
+  /** Outward unit normal at the time the edge list was built. */
+  nx: number;
+  ny: number;
+  dangling: boolean;
+  tension: number;
+}
+
 export interface CoverageRect {
   minX: number;
   maxX: number;
@@ -491,6 +505,78 @@ export class Solver2D {
     }
     if (total === 0) return 1;
     return 1 - covered / total;
+  }
+
+  private isTriangleVisible(triangle: SolverTriangle): boolean {
+    const a = this.nodes[triangle.a];
+    const b = this.nodes[triangle.b];
+    const c = this.nodes[triangle.c];
+    return this.links[triangle.ab].alive
+      && this.links[triangle.bc].alive
+      && this.links[triangle.ca].alive
+      && (a.active || a.dangling)
+      && (b.active || b.dangling)
+      && (c.active || c.dangling);
+  }
+
+  /**
+   * Edges between a still-visible triangle and its broken-away neighbour.
+   * Outer border edges of the sheet are ignored; the result changes only when
+   * the geometry version changes.
+   */
+  tornBoundaryEdges(): TornBoundaryEdge[] {
+    const edgeTriangles = new Map<number, number[]>();
+    for (let index = 0; index < this.triangles.length; index += 1) {
+      const triangle = this.triangles[index];
+      for (const linkId of [triangle.ab, triangle.bc, triangle.ca]) {
+        const list = edgeTriangles.get(linkId);
+        if (list) list.push(index);
+        else edgeTriangles.set(linkId, [index]);
+      }
+    }
+
+    const visible = this.triangles.map((triangle) => this.isTriangleVisible(triangle));
+    const edges: TornBoundaryEdge[] = [];
+    for (let index = 0; index < this.triangles.length; index += 1) {
+      if (!visible[index]) continue;
+      const triangle = this.triangles[index];
+      const sides: Array<[number, number, number, number]> = [
+        [triangle.ab, triangle.a, triangle.b, triangle.c],
+        [triangle.bc, triangle.b, triangle.c, triangle.a],
+        [triangle.ca, triangle.c, triangle.a, triangle.b],
+      ];
+      for (const [linkId, a, b, innerNode] of sides) {
+        const neighbours = edgeTriangles.get(linkId);
+        if (!neighbours || neighbours.length !== 2) continue;
+        const other = neighbours[0] === index ? neighbours[1] : neighbours[0];
+        if (visible[other]) continue;
+        const na = this.nodes[a];
+        const nb = this.nodes[b];
+        const inner = this.nodes[innerNode];
+        const dx = nb.x - na.x;
+        const dy = nb.y - na.y;
+        const length = Math.hypot(dx, dy) || 1;
+        const midX = (na.x + nb.x) / 2;
+        const midY = (na.y + nb.y) / 2;
+        let nx = -dy / length;
+        let ny = dx / length;
+        if ((inner.x - midX) * nx + (inner.y - midY) * ny > 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+        edges.push({
+          a,
+          b,
+          innerNode,
+          length,
+          nx,
+          ny,
+          dangling: na.dangling || nb.dangling,
+          tension: Math.max(na.strain, nb.strain),
+        });
+      }
+    }
+    return edges;
   }
 
   visibleTriangleIndices(): number[] {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PRESETS, type WrapperMapping, type WrapperPreset } from './presets.ts';
-import type { BreakEvent, Solver2D } from './solver2d.ts';
+import type { BreakEvent, Solver2D, TornBoundaryEdge } from './solver2d.ts';
 import type { GiftSpec, ItemSpec, Palette, WrapperPattern, WrapperSpec } from './generator.ts';
 import { getMemeTexture } from './memeTextures.ts';
 import { ParticleSystem } from './effects.ts';
@@ -503,6 +503,78 @@ function createScreenTexture(base: number, accent: number): THREE.CanvasTexture 
   return texture;
 }
 
+function createFringeAlphaTexture(): THREE.CanvasTexture {
+  const width = 128;
+  const height = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+
+  // Canvas bottom = attached base (v=0), canvas top = torn outer tip (v=1).
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, width, height);
+
+  const heights: number[] = [];
+  for (let x = 0; x < width; x += 1) {
+    const u = x / (width - 1);
+    const coarse = fbm(u * 8 + 3.1, 0.7, 3);
+    const fine = fbm(u * 29 + 1.3, 2.2, 2);
+    heights.push(Math.max(0.3, Math.min(0.84, 0.58 + (coarse - 0.5) * 0.36 + (fine - 0.5) * 0.24)));
+  }
+
+  // Solid paper body with an uneven torn silhouette.
+  ctx.fillStyle = '#ffffff';
+  for (let x = 0; x < width; x += 1) {
+    const top = height * (1 - heights[x]);
+    ctx.fillRect(x, top, 1, height - top + 1);
+  }
+
+  // Thin fibres sticking out past the silhouette.
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 46; i += 1) {
+    const x = hash2(i * 3.7, 1.1) * width;
+    const baseHeight = heights[Math.min(width - 1, Math.max(0, Math.round(x)))];
+    const startY = height * (1 - baseHeight * 0.88);
+    const length = height * (0.05 + hash2(i * 5.3, 2.2) * 0.2);
+    ctx.lineWidth = 0.9 + hash2(i * 7.1, 3.3) * 1.3;
+    ctx.beginPath();
+    ctx.moveTo(x, startY);
+    ctx.lineTo(x + (hash2(i * 2.9, 4.4) - 0.5) * 7, startY - length);
+    ctx.stroke();
+  }
+
+  // A few small holes near the tip so the edge reads as fibrous paper.
+  ctx.fillStyle = '#000000';
+  for (let i = 0; i < 26; i += 1) {
+    const x = hash2(i * 4.1, 7.7) * width;
+    const baseHeight = heights[Math.min(width - 1, Math.max(0, Math.round(x)))];
+    const y = height * (1 - baseHeight * 0.83) - hash2(i * 3.3, 1.5) * height * 0.06;
+    ctx.beginPath();
+    ctx.ellipse(
+      x,
+      y,
+      0.9 + hash2(i * 2.2, 5.5) * 2.1,
+      1.8 + hash2(i * 6.1, 2.8) * 3.6,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export interface PbrDebugInfo {
   preset: string;
   kind: string;
@@ -616,6 +688,17 @@ export class GameView {
   private snowFadeTime = 0;
   private ribbonGroup: THREE.Group | null = null;
   private ribbonMaterial: THREE.MeshPhysicalMaterial | null = null;
+  private fringeMesh: THREE.Mesh | null = null;
+  private fringeMaterial: THREE.MeshStandardMaterial | null = null;
+  private fringeGeometry: THREE.BufferGeometry | null = null;
+  private fringePosition: THREE.BufferAttribute | null = null;
+  private fringeColor: THREE.BufferAttribute | null = null;
+  private fringeUv: THREE.BufferAttribute | null = null;
+  private fringeEdges: TornBoundaryEdge[] = [];
+  private fringeVersion = -1;
+  private readonly fringeAlphaTexture: THREE.CanvasTexture;
+  private wrapperPreset: WrapperPreset | null = null;
+  private wrapperPattern: WrapperPattern = 'plain';
   private ribbonMode: 'gone' | 'idle' | 'dragging' | 'returning' | 'torn' = 'gone';
   private ribbonT = 0;
   private readonly ribbonOffset = new THREE.Vector2();
@@ -685,6 +768,7 @@ export class GameView {
 
     this.surface = createSurfaceTextures();
     this.ribbonTexture = createRibbonTexture();
+    this.fringeAlphaTexture = createFringeAlphaTexture();
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envScene = createStudioEnvironment();
@@ -814,8 +898,12 @@ export class GameView {
     this.wrapperMaterial = material;
     this.wrapperMapping = preset.mapping;
     this.wrapperPalette = palette;
+    this.wrapperPreset = preset;
+    this.wrapperPattern = spec.pattern;
     this.wrapperSolver = solver;
     this.wrapperIndexVersion = solver.geometryVersion;
+    this.fringeEdges = [];
+    this.fringeVersion = -1;
     this.wrapperFadeActive = false;
     this.wrapperFadeTime = 0;
 
@@ -909,6 +997,9 @@ export class GameView {
       this.snapFlash = Math.max(0, this.snapFlash - dt * 4.5);
       if (this.wrapperMaterial) {
         this.wrapperMaterial.emissiveIntensity = this.snapFlash * 0.5;
+      }
+      if (this.fringeMaterial) {
+        this.fringeMaterial.emissiveIntensity = this.snapFlash * 0.5;
       }
     }
 
@@ -1013,11 +1104,15 @@ export class GameView {
     if (!this.wrapperFadeActive || !this.wrapperMaterial || !this.wrapperMesh) return;
     this.wrapperFadeTime += dt;
     const t = clamp01(this.wrapperFadeTime / this.wrapperFadeDuration);
-    this.wrapperMaterial.opacity = 1 - t * t;
+    const opacity = 1 - t * t;
+    this.wrapperMaterial.opacity = opacity;
+    if (this.fringeMaterial) this.fringeMaterial.opacity = opacity;
     if (t >= 1) {
       this.wrapperMesh.visible = false;
+      if (this.fringeMesh) this.fringeMesh.visible = false;
       this.wrapperFadeActive = false;
       this.wrapperMaterial.opacity = 0;
+      if (this.fringeMaterial) this.fringeMaterial.opacity = 0;
     }
   }
 
@@ -1973,14 +2068,30 @@ export class GameView {
     }
     if (this.wrapperGeometry) this.wrapperGeometry.dispose();
     if (this.wrapperMaterial) this.wrapperMaterial.dispose();
+    this.disposeFringe();
     this.wrapperMesh = null;
     this.wrapperGeometry = null;
     this.wrapperMaterial = null;
     this.wrapperMapping = null;
     this.wrapperPalette = null;
+    this.wrapperPreset = null;
     this.wrapperSolver = null;
     this.wrapperIndexVersion = -1;
     this.wrapperFadeActive = false;
+  }
+
+  private disposeFringe(): void {
+    if (this.fringeMesh) this.stage.remove(this.fringeMesh);
+    if (this.fringeGeometry) this.fringeGeometry.dispose();
+    if (this.fringeMaterial) this.fringeMaterial.dispose();
+    this.fringeMesh = null;
+    this.fringeGeometry = null;
+    this.fringeMaterial = null;
+    this.fringePosition = null;
+    this.fringeColor = null;
+    this.fringeUv = null;
+    this.fringeEdges = [];
+    this.fringeVersion = -1;
   }
 
   private baseMapFor(preset: WrapperPreset): THREE.CanvasTexture {
@@ -2151,6 +2262,167 @@ export class GameView {
     return { x, y: y + BOX_Y, z };
   }
 
+  private ensureFringeMaterial(): THREE.MeshStandardMaterial | null {
+    if (this.fringeMaterial) return this.fringeMaterial;
+    if (!this.wrapperPreset || !this.wrapperPalette) return null;
+    const material = this.createCoverMaterial(this.wrapperPreset, this.wrapperPalette, {
+      transparent: true,
+      vertexColors: true,
+      side: THREE.DoubleSide,
+    }, this.wrapperPattern);
+    material.alphaMap = this.fringeAlphaTexture;
+    material.alphaTest = 0.3;
+    material.transparent = true;
+    material.depthWrite = true;
+    material.emissiveIntensity = this.wrapperMaterial?.emissiveIntensity ?? 0;
+    this.fringeMaterial = material;
+    return material;
+  }
+
+  private rebuildFringeGeometry(): void {
+    if (this.fringeGeometry) this.fringeGeometry.dispose();
+    this.fringeGeometry = null;
+    this.fringePosition = null;
+    this.fringeColor = null;
+    this.fringeUv = null;
+    if (this.fringeMesh) this.fringeMesh.visible = false;
+    if (this.fringeEdges.length === 0) return;
+
+    const segments = 2;
+    const rings = 3;
+    const verticesPerEdge = (segments + 1) * rings;
+    const vertexCount = this.fringeEdges.length * verticesPerEdge;
+    const indices: number[] = [];
+    for (let edgeIndex = 0; edgeIndex < this.fringeEdges.length; edgeIndex += 1) {
+      const base = edgeIndex * verticesPerEdge;
+      for (let alongIndex = 0; alongIndex < segments; alongIndex += 1) {
+        for (let crossIndex = 0; crossIndex < rings - 1; crossIndex += 1) {
+          const v00 = base + alongIndex * rings + crossIndex;
+          const v10 = base + (alongIndex + 1) * rings + crossIndex;
+          const v01 = v00 + 1;
+          const v11 = v10 + 1;
+          indices.push(v00, v10, v11, v00, v11, v01);
+        }
+      }
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    const position = new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3);
+    position.setUsage(THREE.DynamicDrawUsage);
+    const color = new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3);
+    color.setUsage(THREE.DynamicDrawUsage);
+    const uv = new THREE.BufferAttribute(new Float32Array(vertexCount * 2), 2);
+    uv.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position', position);
+    geometry.setAttribute('color', color);
+    geometry.setAttribute('uv', uv);
+    geometry.setIndex(indices);
+
+    const material = this.ensureFringeMaterial();
+    if (!material) {
+      geometry.dispose();
+      return;
+    }
+    if (!this.fringeMesh) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 3;
+      this.stage.add(mesh);
+      this.fringeMesh = mesh;
+    } else {
+      this.fringeMesh.geometry = geometry;
+      this.fringeMesh.visible = true;
+    }
+    this.fringeGeometry = geometry;
+    this.fringePosition = position;
+    this.fringeColor = color;
+    this.fringeUv = uv;
+  }
+
+  private updateFringe(solver: Solver2D): void {
+    if (
+      !this.fringeGeometry
+      || !this.fringePosition
+      || !this.fringeColor
+      || !this.fringeUv
+      || this.fringeEdges.length === 0
+    ) return;
+    const segments = 2;
+    const rings = 3;
+    const mapping = this.wrapperMapping;
+    const tensionRef = mapping?.tensionRef ?? 0.5;
+    const highlight = mapping?.highlight ?? 0.3;
+    const cell = Math.min(
+      solver.config.width / Math.max(1, solver.cols - 1),
+      solver.config.height / Math.max(1, solver.rows - 1),
+    );
+    const baseWidth = Math.max(0.02, Math.min(0.06, cell * 0.5));
+
+    for (let edgeIndex = 0; edgeIndex < this.fringeEdges.length; edgeIndex += 1) {
+      const edge = this.fringeEdges[edgeIndex];
+      const na = solver.nodes[edge.a];
+      const nb = solver.nodes[edge.b];
+      const inner = solver.nodes[edge.innerNode];
+      const dx = nb.x - na.x;
+      const dy = nb.y - na.y;
+      const length = Math.hypot(dx, dy) || 1;
+      const tx = dx / length;
+      const ty = dy / length;
+      const midX = (na.x + nb.x) / 2;
+      const midY = (na.y + nb.y) / 2;
+      let nx = -ty;
+      let ny = tx;
+      if ((inner.x - midX) * nx + (inner.y - midY) * ny > 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      const averageStrain = (na.strain + nb.strain) / 2;
+      const tension = clamp01(averageStrain / tensionRef) * highlight;
+      const seed = hash2(edge.a * 1.37 + edge.b * 2.11 + edge.innerNode * 0.73, 3.3) * 13;
+      const curl = (edge.dangling ? 0.034 : 0.013);
+      const repeats = Math.max(1, Math.round(length / 0.075));
+
+      for (let alongIndex = 0; alongIndex <= segments; alongIndex += 1) {
+        const along = alongIndex / segments;
+        const baseX = na.x + dx * along;
+        const baseY = na.y + dy * along;
+        const profile = hash2(edgeIndex * 1.37 + along * 3.1 + seed, 4.7) * 0.55
+          + hash2(edgeIndex * 2.71 + along * 5.3 + seed, 9.1) * 0.45;
+        const reach = baseWidth * (0.6 + profile * 1.15);
+        const skew = (hash2(edgeIndex * 1.93 + along * 4.7 + seed, 6.3) - 0.5) * baseWidth * 1.1;
+        const edgeStrain = na.strain + (nb.strain - na.strain) * along;
+
+        for (let crossIndex = 0; crossIndex < rings; crossIndex += 1) {
+          const cross = crossIndex / (rings - 1);
+          const distance = reach * cross;
+          const x = baseX + nx * distance + tx * skew * cross;
+          const y = baseY + ny * distance + ty * skew * cross;
+          const mapped = this.mapSheetPoint(x, y, edgeStrain, edge.dangling);
+          const z = mapped.z + 0.0012 + curl * cross * cross * (0.75 + profile * 0.5);
+          const vertex = edgeIndex * (segments + 1) * rings + alongIndex * rings + crossIndex;
+          this.fringePosition.setXYZ(vertex, mapped.x, mapped.y, z);
+          const shade = 1 + tension * (1 - 0.1 * cross);
+          this.fringeColor.setXYZ(vertex, shade, shade, shade);
+          this.fringeUv.setXY(vertex, along * repeats, cross);
+        }
+      }
+    }
+
+    this.fringePosition.needsUpdate = true;
+    this.fringeColor.needsUpdate = true;
+    this.fringeUv.needsUpdate = true;
+    this.fringeGeometry.computeVertexNormals();
+  }
+
+  private syncFringe(solver: Solver2D): void {
+    if (solver.geometryVersion !== this.fringeVersion) {
+      this.fringeEdges = solver.tornBoundaryEdges();
+      this.fringeVersion = solver.geometryVersion;
+      this.rebuildFringeGeometry();
+    }
+    this.updateFringe(solver);
+  }
+
   private syncWrapper(): void {
     if (!this.wrapperMesh || !this.wrapperGeometry || !this.wrapperSolver || !this.wrapperMapping) return;
     if (!this.wrapperMesh.visible) return;
@@ -2179,5 +2451,6 @@ export class GameView {
     position.needsUpdate = true;
     color.needsUpdate = true;
     geometry.computeVertexNormals();
+    this.syncFringe(solver);
   }
 }
