@@ -187,6 +187,12 @@ describe('gift generator', () => {
     expect(gift.layers[0].presetId).toBe('mirrorFoil');
     expect(gift.layers[0].pins).toBe('perimeter');
     expect(gift.rare).toBe(false);
+    const r = (gift.boxColor >> 16) & 0xff;
+    const g = (gift.boxColor >> 8) & 0xff;
+    const b = gift.boxColor & 0xff;
+    expect(Math.max(r, g, b)).toBeGreaterThan(190);
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeGreaterThan(8);
+    expect(generateGift(0, () => 0.1).boxColor).not.toBe(gift.boxColor);
   });
 
   it('randomizes parallelepiped sizes within limits', () => {

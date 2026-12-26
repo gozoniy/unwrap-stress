@@ -109,6 +109,7 @@ export interface GiftSpec {
   layers: WrapperSpec[];
   palette: Palette;
   box: BoxSpec;
+  boxColor: number;
   item: ItemSpec;
   rare: boolean;
 }
@@ -119,6 +120,35 @@ export function revealRectFor(width: number, height: number): CoverageRect {
 
 export const AUTO_REVEAL_COVERAGE = 0.4;
 export const BUTTON_REVEAL_COVERAGE = 0.14;
+
+function hueToRgb(p: number, q: number, t: number): number {
+  let value = t;
+  if (value < 0) value += 1;
+  if (value > 1) value -= 1;
+  if (value < 1 / 6) return p + (q - p) * 6 * value;
+  if (value < 1 / 2) return q;
+  if (value < 2 / 3) return p + (q - p) * (2 / 3 - value) * 6;
+  return p;
+}
+
+function hslToHex(hue: number, saturation: number, lightness: number): number {
+  const h = ((hue % 360) + 360) % 360 / 360;
+  const q = lightness < 0.5
+    ? lightness * (1 + saturation)
+    : lightness + saturation - lightness * saturation;
+  const p = 2 * lightness - q;
+  const r = Math.round(hueToRgb(p, q, h + 1 / 3) * 255);
+  const g = Math.round(hueToRgb(p, q, h) * 255);
+  const b = Math.round(hueToRgb(p, q, h - 1 / 3) * 255);
+  return (r << 16) | (g << 8) | b;
+}
+
+function randomPastelColor(rng: Rng): number {
+  const hue = rng() * 360;
+  const saturation = 0.38 + rng() * 0.16;
+  const lightness = 0.82 + rng() * 0.06;
+  return hslToHex(hue, saturation, lightness);
+}
 
 export type Rng = () => number;
 
@@ -164,6 +194,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const rare = openedCount > 0 && giftNumber % 8 === 0;
   const palette = pickFrom(PALETTES, rng);
   const box = randomBox(rng);
+  const boxColor = randomPastelColor(rng);
   const item = pickFrom(Object.values(ITEMS), rng);
 
   if (openedCount === 0) {
@@ -171,6 +202,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
       layers: [{ presetId: 'mirrorFoil', palette, pins: 'perimeter', lowTier }],
       palette,
       box,
+      boxColor,
       item: ITEMS.gem,
       rare: false,
     };
@@ -191,7 +223,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
     layers.push({ presetId: innerPreset, palette: innerPalette, pins: 'perimeter', lowTier });
   }
 
-  return { layers, palette, box, item, rare };
+  return { layers, palette, box, boxColor, item, rare };
 }
 
 export function allPresetIds(): PresetId[] {

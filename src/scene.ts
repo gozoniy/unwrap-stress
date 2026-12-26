@@ -11,7 +11,6 @@ const UNDERLAYER_Z = -0.01;
 const LID_Z = -0.022;
 const LID_LIFT = 0.06;
 const INNER_INSET = 0.018;
-const BOX_WHITE = 0xf1efea;
 const MAX_BOX_WIDTH = 2.3;
 const MAX_BOX_HEIGHT = 1.85;
 
@@ -712,12 +711,12 @@ export class GameView {
       side: THREE.FrontSide,
     });
     const whiteMat = new THREE.MeshStandardMaterial({
-      color: BOX_WHITE,
+      color: gift.boxColor,
       roughness: 0.62,
       metalness: 0.04,
     });
     const frontMat = new THREE.MeshStandardMaterial({
-      color: BOX_WHITE,
+      color: gift.boxColor,
       roughness: 0.62,
       metalness: 0.04,
       side: THREE.FrontSide,
