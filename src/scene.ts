@@ -15,8 +15,6 @@ const INNER_INSET = 0.018;
 const FRINGE_SEGMENTS = 6;
 const FRINGE_RINGS = 3;
 const FRINGE_STYLES = 4;
-const DELAM_SEGMENTS = 6;
-const DELAM_COLS = 3;
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -750,12 +748,6 @@ export class GameView {
   private fringeUv: THREE.BufferAttribute | null = null;
   private fringeEdges: TornBoundaryEdge[] = [];
   private fringeVersion = -1;
-  private delamMesh: THREE.Mesh | null = null;
-  private delamMaterial: THREE.MeshStandardMaterial | null = null;
-  private delamGeometry: THREE.BufferGeometry | null = null;
-  private delamPosition: THREE.BufferAttribute | null = null;
-  private delamColor: THREE.BufferAttribute | null = null;
-  private delamEdges: TornBoundaryEdge[] = [];
   private readonly fringeAlphaTexture: THREE.CanvasTexture;
   private wrapperPreset: WrapperPreset | null = null;
   private wrapperPattern: WrapperPattern = 'plain';
@@ -1061,9 +1053,6 @@ export class GameView {
       if (this.fringeMaterial) {
         this.fringeMaterial.emissiveIntensity = this.snapFlash * 0.5;
       }
-      if (this.delamMaterial) {
-        this.delamMaterial.emissiveIntensity = 0.055 + this.snapFlash * 0.4;
-      }
     }
 
     this.updateWrapperFade(dt);
@@ -1170,15 +1159,12 @@ export class GameView {
     const opacity = 1 - t * t;
     this.wrapperMaterial.opacity = opacity;
     if (this.fringeMaterial) this.fringeMaterial.opacity = opacity;
-    if (this.delamMaterial) this.delamMaterial.opacity = opacity;
     if (t >= 1) {
       this.wrapperMesh.visible = false;
       if (this.fringeMesh) this.fringeMesh.visible = false;
-      if (this.delamMesh) this.delamMesh.visible = false;
       this.wrapperFadeActive = false;
       this.wrapperMaterial.opacity = 0;
       if (this.fringeMaterial) this.fringeMaterial.opacity = 0;
-      if (this.delamMaterial) this.delamMaterial.opacity = 0;
     }
   }
 
@@ -2150,9 +2136,6 @@ export class GameView {
     if (this.fringeMesh) this.stage.remove(this.fringeMesh);
     if (this.fringeGeometry) this.fringeGeometry.dispose();
     if (this.fringeMaterial) this.fringeMaterial.dispose();
-    if (this.delamMesh) this.stage.remove(this.delamMesh);
-    if (this.delamGeometry) this.delamGeometry.dispose();
-    if (this.delamMaterial) this.delamMaterial.dispose();
     this.fringeMesh = null;
     this.fringeGeometry = null;
     this.fringeMaterial = null;
@@ -2161,12 +2144,6 @@ export class GameView {
     this.fringeUv = null;
     this.fringeEdges = [];
     this.fringeVersion = -1;
-    this.delamMesh = null;
-    this.delamGeometry = null;
-    this.delamMaterial = null;
-    this.delamPosition = null;
-    this.delamColor = null;
-    this.delamEdges = [];
   }
 
   private baseMapFor(preset: WrapperPreset): THREE.CanvasTexture {
@@ -2361,7 +2338,6 @@ export class GameView {
     this.fringeColor = null;
     this.fringeUv = null;
     if (this.fringeMesh) this.fringeMesh.visible = false;
-    this.rebuildDelamGeometry();
     if (this.fringeEdges.length === 0) return;
 
     const verticesPerEdge = (FRINGE_SEGMENTS + 1) * FRINGE_RINGS;
@@ -2411,55 +2387,6 @@ export class GameView {
     this.fringePosition = position;
     this.fringeColor = color;
     this.fringeUv = uv;
-  }
-
-  private rebuildDelamGeometry(): void {
-    if (this.delamGeometry) this.delamGeometry.dispose();
-    this.delamGeometry = null;
-    this.delamPosition = null;
-    this.delamColor = null;
-    if (this.delamMesh) this.delamMesh.visible = false;
-    if (this.delamEdges.length === 0) return;
-
-    const verticesPerStrip = (DELAM_SEGMENTS + 1) * DELAM_COLS;
-    const vertexCount = this.delamEdges.length * verticesPerStrip;
-    const indices: number[] = [];
-    for (let edgeIndex = 0; edgeIndex < this.delamEdges.length; edgeIndex += 1) {
-      const base = edgeIndex * verticesPerStrip;
-      for (let alongIndex = 0; alongIndex < DELAM_SEGMENTS; alongIndex += 1) {
-        for (let colIndex = 0; colIndex < DELAM_COLS - 1; colIndex += 1) {
-          const v00 = base + alongIndex * DELAM_COLS + colIndex;
-          const v10 = base + (alongIndex + 1) * DELAM_COLS + colIndex;
-          const v01 = v00 + 1;
-          const v11 = v10 + 1;
-          indices.push(v00, v10, v11, v00, v11, v01);
-        }
-      }
-    }
-
-    const geometry = new THREE.BufferGeometry();
-    const position = new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3);
-    position.setUsage(THREE.DynamicDrawUsage);
-    const color = new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3);
-    color.setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute('position', position);
-    geometry.setAttribute('color', color);
-    geometry.setIndex(indices);
-
-    const material = this.ensureDelamMaterial();
-    if (!this.delamMesh) {
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.frustumCulled = false;
-      mesh.renderOrder = 4;
-      this.stage.add(mesh);
-      this.delamMesh = mesh;
-    } else {
-      this.delamMesh.geometry = geometry;
-      this.delamMesh.visible = true;
-    }
-    this.delamGeometry = geometry;
-    this.delamPosition = position;
-    this.delamColor = color;
   }
 
   private updateFringe(solver: Solver2D): void {
@@ -2564,134 +2491,13 @@ export class GameView {
     this.fringeGeometry.computeVertexNormals();
   }
 
-  private ensureDelamMaterial(): THREE.MeshStandardMaterial {
-    if (this.delamMaterial) return this.delamMaterial;
-    const material = new THREE.MeshStandardMaterial({
-      color: 0xf8f3e9,
-      vertexColors: true,
-      roughness: 0.68,
-      metalness: 0,
-      envMap: this.envMap,
-      envMapIntensity: 0.35,
-      emissive: new THREE.Color(0xfff8ee),
-      emissiveIntensity: 0.055,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 1,
-      depthWrite: true,
-    });
-    this.delamMaterial = material;
-    return material;
-  }
-
-  private updateDelam(solver: Solver2D): void {
-    if (
-      !this.delamGeometry
-      || !this.delamPosition
-      || !this.delamColor
-      || this.delamEdges.length === 0
-    ) return;
-    const mapping = this.wrapperMapping;
-    const tensionRef = mapping?.tensionRef ?? 0.5;
-    const cell = Math.min(
-      solver.config.width / Math.max(1, solver.cols - 1),
-      solver.config.height / Math.max(1, solver.rows - 1),
-    );
-    const baseWidth = Math.max(0.02, Math.min(0.06, cell * 0.5));
-    const verticesPerStrip = (DELAM_SEGMENTS + 1) * DELAM_COLS;
-
-    for (let edgeIndex = 0; edgeIndex < this.delamEdges.length; edgeIndex += 1) {
-      const edge = this.delamEdges[edgeIndex];
-      const na = solver.nodes[edge.a];
-      const nb = solver.nodes[edge.b];
-      const inner = solver.nodes[edge.innerNode];
-      const dx = nb.x - na.x;
-      const dy = nb.y - na.y;
-      const length = Math.hypot(dx, dy) || 1;
-      const tx = dx / length;
-      const ty = dy / length;
-      const midX = (na.x + nb.x) / 2;
-      const midY = (na.y + nb.y) / 2;
-      let nx = -ty;
-      let ny = tx;
-      if ((inner.x - midX) * nx + (inner.y - midY) * ny > 0) {
-        nx = -nx;
-        ny = -ny;
-      }
-
-      const seed = hash2(edge.a * 1.37 + edge.b * 2.11 + edge.innerNode * 0.73, 3.3) * 17;
-      const variant = hash2(seed * 7.3 + 1.9, 8.8);
-      const variantB = hash2(seed * 3.9 + 6.1, 2.6);
-      const stripLength = baseWidth * (2.5 + variant * 2.4);
-      const halfWidth = baseWidth * (0.52 + variantB * 0.36);
-      const curlHeight = cell * (0.62 + variantB * 1.0);
-      const waveFreq = 0.75 + hash2(seed * 5.1 + 3.3, 4.4) * 1.15;
-      const wavePhase = hash2(seed * 9.7 + 2.2, 6.6) * Math.PI * 2;
-      const bend = (hash2(seed * 11.3 + 7.7, 5.2) - 0.5) * 2.6;
-      const twist = (hash2(seed * 13.9 + 4.5, 1.8) - 0.5) * 2.2;
-      const anchorX = midX + nx * baseWidth * 0.08;
-      const anchorY = midY + ny * baseWidth * 0.08;
-      const averageStrain = (na.strain + nb.strain) / 2;
-      const baseZ = this.mapSheetPoint(anchorX, anchorY, averageStrain, edge.dangling).z;
-      const tension = clamp01(averageStrain / tensionRef) * 0.12;
-
-      const centerAt = (s: number): { x: number; y: number } => {
-        const lateral = Math.sin(s * Math.PI * waveFreq + wavePhase) * halfWidth * (0.5 + 0.95 * s)
-          + bend * halfWidth * s * s;
-        return {
-          x: anchorX + nx * stripLength * s + tx * lateral,
-          y: anchorY + ny * stripLength * s + ty * lateral,
-        };
-      };
-
-      for (let alongIndex = 0; alongIndex <= DELAM_SEGMENTS; alongIndex += 1) {
-        const along = alongIndex / DELAM_SEGMENTS;
-        for (let colIndex = 0; colIndex < DELAM_COLS; colIndex += 1) {
-          const across = colIndex - 1;
-          // Side columns stop earlier, giving the peeled strip a pointed, ragged tip.
-          const tipCut = colIndex === 1
-            ? 0
-            : (0.05 + 0.07 * hash2(seed * 17.1 + colIndex * 4.7, 3.1)) * (0.6 + variant * 0.8);
-          const sEff = along * (1 - tipCut);
-          const center = centerAt(sEff);
-          const halfWidthAt = halfWidth
-            * (0.68 + 0.34 * Math.sin(sEff * Math.PI * 1.65 + wavePhase * 0.7))
-            * (1 - 0.24 * sEff * sEff);
-          const x = center.x + tx * across * halfWidthAt;
-          const y = center.y + ty * across * halfWidthAt;
-          const lift = curlHeight
-            * Math.pow(sEff, 1.6)
-            * (0.82 + 0.24 * Math.sin(sEff * Math.PI * 2.1 + wavePhase));
-          const twistLift = across * halfWidthAt * twist
-            * Math.sin(sEff * Math.PI * 1.35 + 0.45)
-            * (0.35 + 0.65 * sEff);
-          const z = baseZ + 0.0025 + lift + twistLift;
-          const vertex = edgeIndex * verticesPerStrip + alongIndex * DELAM_COLS + colIndex;
-          this.delamPosition.setXYZ(vertex, x, y + BOX_Y, z);
-          const shade = Math.min(1, 0.8 + 0.2 * sEff + tension + (colIndex === 1 ? 0.025 : 0));
-          this.delamColor.setXYZ(vertex, shade, shade, shade);
-        }
-      }
-    }
-
-    this.delamPosition.needsUpdate = true;
-    this.delamColor.needsUpdate = true;
-    this.delamGeometry.computeVertexNormals();
-  }
-
   private syncFringe(solver: Solver2D): void {
     if (solver.geometryVersion !== this.fringeVersion) {
       this.fringeVersion = solver.geometryVersion;
-      const edges = solver.tornBoundaryEdges();
-      this.fringeEdges = edges;
-      this.delamEdges = edges.filter((edge) => {
-        const seed = hash2(edge.a * 1.37 + edge.b * 2.11 + edge.innerNode * 0.73, 3.3) * 17;
-        return edge.dangling || hash2(seed * 5.7 + 2.3, 9.4) < 0.42;
-      });
+      this.fringeEdges = solver.tornBoundaryEdges();
       this.rebuildFringeGeometry();
     }
     this.updateFringe(solver);
-    this.updateDelam(solver);
   }
 
   private syncWrapper(): void {
