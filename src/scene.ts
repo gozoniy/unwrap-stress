@@ -689,6 +689,11 @@ export class GameView {
   private readonly dissolveMaterials: THREE.Material[] = [];
   private dissolveActive = false;
   private dissolveTime = 0;
+  private boxlessShell: THREE.Group | null = null;
+  private readonly boxlessShellMaterials: THREE.Material[] = [];
+  private boxlessShellFadeActive = false;
+  private boxlessShellFadeTime = 0;
+  private boxlessShellFadeDuration = 0.22;
   private readonly boxFromColor = new THREE.Color();
   private boxFromMetalness = 0;
   private boxFromRoughness = 0;
@@ -706,7 +711,6 @@ export class GameView {
   private readonly itemTextures: THREE.Texture[] = [];
   private readonly contactShadow: THREE.Mesh;
   private readonly contactShadowMap: THREE.CanvasTexture;
-  private readonly flashOverlay: HTMLDivElement;
   private wallMode: WallMode = 'idle';
   private wallT = 0;
   private readonly wallOffset = new THREE.Vector2();
@@ -726,7 +730,6 @@ export class GameView {
 
   private revealActive = false;
   private revealTime = 0;
-  private snapFlash = 0;
   private kickTime = 1;
   private kickAmp = 0;
   private kickAngle = 0;
@@ -794,10 +797,6 @@ export class GameView {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
-    this.flashOverlay = document.createElement('div');
-    this.flashOverlay.className = 'screen-flash';
-    this.flashOverlay.setAttribute('aria-hidden', 'true');
-    container.appendChild(this.flashOverlay);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.5, 60);
@@ -906,7 +905,6 @@ export class GameView {
     this.particles.clear();
     this.revealActive = false;
     this.revealTime = 0;
-    this.snapFlash = 0;
     this.resetInspect();
     this.gift = gift;
     this.buildBox(gift);
@@ -926,7 +924,6 @@ export class GameView {
     this.particles.clear();
     this.revealActive = false;
     this.revealTime = 0;
-    this.snapFlash = 0;
     this.resetInspect();
     this.gift = gift;
     this.buildBox(gift);
@@ -979,6 +976,50 @@ export class GameView {
     });
     this.dissolveActive = true;
     this.dissolveTime = 0;
+  }
+
+  fadeBoxlessShell(duration = 0.22): void {
+    if (!this.boxlessShell) return;
+    this.boxlessShellFadeActive = true;
+    this.boxlessShellFadeTime = 0;
+    this.boxlessShellFadeDuration = Math.max(0.02, duration);
+    this.boxlessShellMaterials.length = 0;
+    const seen = new Set<THREE.Material>();
+    this.boxlessShell.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.renderOrder = 2;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        if (!material || seen.has(material)) continue;
+        seen.add(material);
+        material.transparent = true;
+        material.depthWrite = false;
+        material.needsUpdate = true;
+        material.opacity = 1;
+        this.boxlessShellMaterials.push(material);
+      }
+    });
+  }
+
+  private updateBoxlessShellFade(dt: number): void {
+    if (!this.boxlessShellFadeActive || !this.boxlessShell) return;
+    this.boxlessShellFadeTime += dt;
+    const k = clamp01(this.boxlessShellFadeTime / this.boxlessShellFadeDuration);
+    const opacity = 1 - k * k;
+    for (const material of this.boxlessShellMaterials) material.opacity = opacity;
+    if (k >= 1) {
+      const shell = this.boxlessShell;
+      this.boxlessShell = null;
+      this.boxlessShellFadeActive = false;
+      this.boxlessShellFadeTime = 0;
+      this.boxlessShellMaterials.length = 0;
+      if (shell.parent) shell.parent.remove(shell);
+      disposeObject(shell);
+      this.boxWallMaterial = null;
+    }
   }
 
   private updateDissolve(dt: number): void {
@@ -1176,21 +1217,16 @@ export class GameView {
     }
 
     this.kick(Math.min(1, events.length / 3));
-    this.snapFlash = Math.max(this.snapFlash, 0.55 + Math.min(0.4, events.length * 0.08));
   }
 
   update(dt: number): void {
     this.kickTime += dt;
     this.particles.update(dt);
 
-    if (this.snapFlash > 0) {
-      this.snapFlash = Math.max(0, this.snapFlash - dt * 4.5);
-    }
-    this.flashOverlay.style.opacity = clamp01(this.snapFlash * 1.15).toFixed(3);
-
     this.updateWrapperFade(dt);
     this.updateBoxUnwrap(dt);
     this.updateDissolve(dt);
+    this.updateBoxlessShellFade(dt);
     this.updateSnow(dt);
     this.updateRibbon(dt);
     this.updateShimmer(dt);
@@ -1496,13 +1532,42 @@ export class GameView {
     let panel: THREE.Mesh | null = null;
     let frontMat: THREE.MeshStandardMaterial | null = null;
     this.boxBaseColor.setHex(gift.boxColor);
+    this.boxlessShell = null;
+    coverMat = this.createCoverMaterial(preset, palette, {
+      transparent: false,
+      vertexColors: false,
+      side: THREE.FrontSide,
+    }, outerSpec.pattern);
+    const wrapMat = coverMat;
 
-    if (!boxless) {
-      coverMat = this.createCoverMaterial(preset, palette, {
-        transparent: false,
-        vertexColors: false,
-        side: THREE.FrontSide,
-      }, outerSpec.pattern);
+    if (boxless) {
+      // Boxless painting is wrapped into a thin parcel: the same wrap texture
+      // also covers its side walls and bottom while the film is on.
+      const shell = new THREE.Group();
+      const shellDepth = 0.112;
+      const addShellWall = (
+        geometry: THREE.BufferGeometry,
+        x: number,
+        y: number,
+        z: number,
+        rx = 0,
+        ry = 0,
+      ): void => {
+        const mesh = new THREE.Mesh(geometry, wrapMat);
+        mesh.position.set(x, y, z);
+        mesh.rotation.set(rx, ry, 0);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        shell.add(mesh);
+      };
+      addShellWall(new THREE.PlaneGeometry(w, shellDepth), 0, h / 2, -shellDepth / 2, -Math.PI / 2, 0);
+      addShellWall(new THREE.PlaneGeometry(w, shellDepth), 0, -h / 2, -shellDepth / 2, Math.PI / 2, 0);
+      addShellWall(new THREE.PlaneGeometry(shellDepth, h), -w / 2, 0, -shellDepth / 2, 0, -Math.PI / 2);
+      addShellWall(new THREE.PlaneGeometry(shellDepth, h), w / 2, 0, -shellDepth / 2, 0, Math.PI / 2);
+      addShellWall(new THREE.PlaneGeometry(w, h), 0, 0, -shellDepth, 0, Math.PI);
+      root.add(shell);
+      this.boxlessShell = shell;
+    } else {
       const innerMat = new THREE.MeshStandardMaterial({
         color: palette.boxInner,
         roughness: 0.92,
@@ -1538,11 +1603,11 @@ export class GameView {
         return mesh;
       };
 
-      addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, h / 2, -d / 2, -Math.PI / 2, 0);
-      addPlane(new THREE.PlaneGeometry(w, d), coverMat, 0, -h / 2, -d / 2, Math.PI / 2, 0);
-      addPlane(new THREE.PlaneGeometry(d, h), coverMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2);
-      addPlane(new THREE.PlaneGeometry(d, h), coverMat, w / 2, 0, -d / 2, 0, Math.PI / 2);
-      addPlane(new THREE.PlaneGeometry(w, h), coverMat, 0, 0, -d, 0, Math.PI);
+      addPlane(new THREE.PlaneGeometry(w, d), wrapMat, 0, h / 2, -d / 2, -Math.PI / 2, 0);
+      addPlane(new THREE.PlaneGeometry(w, d), wrapMat, 0, -h / 2, -d / 2, Math.PI / 2, 0);
+      addPlane(new THREE.PlaneGeometry(d, h), wrapMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2);
+      addPlane(new THREE.PlaneGeometry(d, h), wrapMat, w / 2, 0, -d / 2, 0, Math.PI / 2);
+      addPlane(new THREE.PlaneGeometry(w, h), wrapMat, 0, 0, -d, 0, Math.PI);
 
       addPlane(new THREE.PlaneGeometry(w - 2 * e, h - 2 * e), innerMat, 0, 0, -d + e, 0, 0, false);
       addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, h / 2 - e, -d / 2, Math.PI / 2, 0, false);
@@ -2260,6 +2325,10 @@ export class GameView {
     this.frontPanel = null;
     this.frontPanelMaterial = null;
     this.boxWallMaterial = null;
+    this.boxlessShell = null;
+    this.boxlessShellMaterials.length = 0;
+    this.boxlessShellFadeActive = false;
+    this.boxlessShellFadeTime = 0;
     this.boxUnwrapPending = false;
     this.boxUnwrapActive = false;
     this.wallMode = 'idle';

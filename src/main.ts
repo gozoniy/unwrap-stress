@@ -339,6 +339,7 @@ function clearLayer(): void {
   } else if (gift.boxless) {
     betweenTarget = 'boxless';
     view.fadeWrapper(0.22);
+    view.fadeBoxlessShell(0.22);
     betweenUntil = performance.now() + 240;
   } else {
     betweenTarget = 'wall';
