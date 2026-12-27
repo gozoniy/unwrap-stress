@@ -476,22 +476,30 @@ function createRibbonStripGeometry(
   curve: THREE.Curve<THREE.Vector3>,
   width: number,
   segments: number,
-  options: { cup?: number; notch?: number; crossSegments?: number } = {},
+  options: {
+    cup?: number;
+    notch?: number;
+    crossSegments?: number;
+    thickness?: number;
+    closed?: boolean;
+  } = {},
 ): THREE.BufferGeometry {
   const crossSegments = Math.max(2, options.crossSegments ?? 4);
   const cup = options.cup ?? 0;
   const notch = options.notch ?? 0;
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
+  const thickness = Math.max(0, options.thickness ?? 0);
+  const closed = options.closed ?? false;
+  const rows = segments + 1;
+  const cols = crossSegments + 1;
+  const surface = new Float32Array(rows * cols * 3);
+  const uvSurface = new Float32Array(rows * cols * 2);
   const point = new THREE.Vector3();
   const tangent = new THREE.Vector3();
-  const row = crossSegments + 1;
 
   for (let i = 0; i <= segments; i += 1) {
     const t = i / segments;
-    curve.getPointAt(t, point);
-    curve.getTangentAt(t, tangent);
+    curve.getPointAt(Math.min(1, t), point);
+    curve.getTangentAt(Math.min(1, t), tangent);
     const planarLength = Math.hypot(tangent.x, tangent.y) || 1;
     const tx = tangent.x / planarLength;
     const ty = tangent.y / planarLength;
@@ -506,18 +514,93 @@ function createRibbonStripGeometry(
       const x = point.x + nx * cross * width + tx * notchShift;
       const y = point.y + ny * cross * width + ty * notchShift;
       const z = point.z + cup * (1 - Math.pow(cross * 2, 2));
-      positions.push(x, y, z);
-      uvs.push(t, v);
+      const index = i * cols + j;
+      surface[index * 3] = x;
+      surface[index * 3 + 1] = y;
+      surface[index * 3 + 2] = z;
+      uvSurface[index * 2] = t;
+      uvSurface[index * 2 + 1] = v;
     }
   }
 
-  for (let i = 0; i < segments; i += 1) {
-    for (let j = 0; j < crossSegments; j += 1) {
-      const a = i * row + j;
-      const b = a + 1;
-      const c = a + row;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const vertexCount = rows * cols;
+
+  if (thickness <= 0) {
+    for (let i = 0; i < vertexCount; i += 1) {
+      positions.push(surface[i * 3], surface[i * 3 + 1], surface[i * 3 + 2]);
+      uvs.push(uvSurface[i * 2], uvSurface[i * 2 + 1]);
+    }
+    for (let i = 0; i < segments; i += 1) {
+      for (let j = 0; j < crossSegments; j += 1) {
+        const a = i * cols + j;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+  } else {
+    // Front shell then back shell, each with its own vertices so the thin
+    // side walls get crisp normals and the ribbon reads as a solid object.
+    for (let shell = 0; shell < 2; shell += 1) {
+      const offset = shell === 0 ? thickness / 2 : -thickness / 2;
+      for (let i = 0; i < vertexCount; i += 1) {
+        positions.push(
+          surface[i * 3],
+          surface[i * 3 + 1],
+          surface[i * 3 + 2] + offset,
+        );
+        uvs.push(uvSurface[i * 2], uvSurface[i * 2 + 1]);
+      }
+    }
+    for (let i = 0; i < segments; i += 1) {
+      for (let j = 0; j < crossSegments; j += 1) {
+        const a = i * cols + j;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+        const ba = a + vertexCount;
+        const bb = b + vertexCount;
+        const bc = c + vertexCount;
+        const bd = d + vertexCount;
+        indices.push(ba, bb, bc, bb, bd, bc);
+      }
+    }
+
+    // Side walls along the two long edges.
+    for (let i = 0; i < segments; i += 1) {
+      for (const j of [0, crossSegments]) {
+        const f0 = i * cols + j;
+        const f1 = (i + 1) * cols + j;
+        const b0 = f0 + vertexCount;
+        const b1 = f1 + vertexCount;
+        if (j === 0) {
+          indices.push(f0, b0, f1, f1, b0, b1);
+        } else {
+          indices.push(f0, f1, b0, f1, b1, b0);
+        }
+      }
+    }
+
+    // End caps for open strips (tails and straight bands).
+    if (!closed) {
+      for (const i of [0, segments]) {
+        for (let j = 0; j < crossSegments; j += 1) {
+          const f0 = i * cols + j;
+          const f1 = f0 + 1;
+          const b0 = f0 + vertexCount;
+          const b1 = f1 + vertexCount;
+          if (i === 0) {
+            indices.push(f0, b0, f1, f1, b0, b1);
+          } else {
+            indices.push(f0, f1, b0, f1, b1, b0);
+          }
+        }
+      }
     }
   }
 
@@ -912,6 +995,9 @@ export class GameView {
   private shimmerLevel = 0.3;
   private shimmerAccumulator = 0;
   private readonly shimmerWorld = new THREE.Vector3();
+  private readonly shimmerProjected = new THREE.Vector3();
+  private readonly shimmerScene: THREE.Scene;
+  private readonly shimmerCamera: THREE.OrthographicCamera;
   private wrapperPreset: WrapperPreset | null = null;
   private wrapperPattern: WrapperPattern = 'plain';
   private ribbonMode: 'gone' | 'idle' | 'dragging' | 'returning' | 'torn' = 'gone';
@@ -985,6 +1071,17 @@ export class GameView {
     this.ribbonTexture = createRibbonTexture();
     this.fringeAlphaTexture = createFringeAlphaTexture();
 
+    this.shimmerScene = new THREE.Scene();
+    const initialAspect = window.innerWidth / Math.max(1, window.innerHeight);
+    this.shimmerCamera = new THREE.OrthographicCamera(
+      -initialAspect / 2,
+      initialAspect / 2,
+      0.5,
+      -0.5,
+      0.1,
+      10,
+    );
+    this.shimmerCamera.position.set(0, 0, 1);
     this.shimmerSpriteTexture = createShimmerGlintTexture();
     this.initShimmerGlints();
 
@@ -1026,6 +1123,11 @@ export class GameView {
     const aspect = width / Math.max(1, height);
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
+    this.shimmerCamera.left = -aspect / 2;
+    this.shimmerCamera.right = aspect / 2;
+    this.shimmerCamera.top = 0.5;
+    this.shimmerCamera.bottom = -0.5;
+    this.shimmerCamera.updateProjectionMatrix();
     this.updateCameraFit(instant);
   }
 
@@ -1364,7 +1466,6 @@ export class GameView {
     this.updateBoxlessShellFade(dt);
     this.updateSnow(dt);
     this.updateRibbon(dt);
-    this.updateShimmer(dt);
     this.syncWrapper();
     this.updateWall(dt);
     const inspectBlend = 1 - Math.exp(-dt * 14);
@@ -1375,10 +1476,24 @@ export class GameView {
     this.cameraFocus.lerp(this.desiredFocus, blend);
     this.cameraDistance += (this.desiredDistance - this.cameraDistance) * blend;
     this.applyCamera();
+    this.updateShimmer(dt);
   }
 
   render(): void {
     this.renderer.render(this.scene, this.camera);
+    let anyGlint = false;
+    for (const glint of this.shimmerSprites) {
+      if (glint.sprite.visible) {
+        anyGlint = true;
+        break;
+      }
+    }
+    if (!anyGlint) return;
+    const autoClear = this.renderer.autoClear;
+    this.renderer.autoClear = false;
+    this.renderer.clearDepth();
+    this.renderer.render(this.shimmerScene, this.shimmerCamera);
+    this.renderer.autoClear = autoClear;
   }
 
   screenToSheet(clientX: number, clientY: number): { x: number; y: number } | null {
@@ -2393,7 +2508,7 @@ export class GameView {
       ]),
       0.132,
       28,
-      { cup: 0.011, crossSegments: 4 },
+      { cup: 0.011, crossSegments: 4, thickness: 0.009 },
     ));
     addRibbonMesh(createRibbonStripGeometry(
       new THREE.CatmullRomCurve3([
@@ -2403,7 +2518,7 @@ export class GameView {
       ]),
       0.132,
       24,
-      { cup: 0.012, crossSegments: 4 },
+      { cup: 0.012, crossSegments: 4, thickness: 0.009 },
     ));
 
     // Bow loops are flat ribbon bands (not round torus tubes) curving up and
@@ -2426,7 +2541,7 @@ export class GameView {
         new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5),
         0.084,
         56,
-        { cup: 0.013, crossSegments: 4 },
+        { cup: 0.013, crossSegments: 4, thickness: 0.011, closed: true },
       );
     };
     addRibbonMesh(makeLoop(-1));
@@ -2442,7 +2557,7 @@ export class GameView {
       ], false, 'centripetal', 0.5),
       0.084,
       24,
-      { cup: 0.007, notch: 0.05, crossSegments: 4 },
+      { cup: 0.007, notch: 0.05, crossSegments: 4, thickness: 0.01 },
     );
     addRibbonMesh(makeTail(-1));
     addRibbonMesh(makeTail(1));
@@ -2713,15 +2828,16 @@ export class GameView {
     const offsetY = (0.03 / height) * ch;
     ctx.save();
     if (typeof ctx.filter === 'string') {
-      ctx.filter = `blur(${Math.max(2, cw * 0.012).toFixed(1)}px)`;
-      ctx.globalAlpha = 0.34;
+      // Mostly crisp contact silhouette with only a narrow soft penumbra.
+      ctx.filter = `blur(${Math.max(3, cw * 0.018).toFixed(1)}px)`;
+      ctx.globalAlpha = 0.1;
+      ctx.drawImage(mask, offsetX * 1.3, offsetY * 1.3);
+      ctx.filter = `blur(${Math.max(1.5, cw * 0.007).toFixed(1)}px)`;
+      ctx.globalAlpha = 0.3;
       ctx.drawImage(mask, offsetX, offsetY);
-      ctx.filter = `blur(${Math.max(4, cw * 0.03).toFixed(1)}px)`;
-      ctx.globalAlpha = 0.18;
-      ctx.drawImage(mask, offsetX * 1.45, offsetY * 1.45);
-      ctx.filter = `blur(${Math.max(1, cw * 0.005).toFixed(1)}px)`;
-      ctx.globalAlpha = 0.16;
-      ctx.drawImage(mask, offsetX * 0.55, offsetY * 0.55);
+      ctx.filter = `blur(${Math.max(0.6, cw * 0.0022).toFixed(1)}px)`;
+      ctx.globalAlpha = 0.28;
+      ctx.drawImage(mask, offsetX, offsetY);
     } else {
       // Fallback for browsers without canvas filters: stack offset soft copies.
       for (let i = 0; i < 6; i += 1) {
@@ -2742,8 +2858,8 @@ export class GameView {
     // Fade softly before the canvas edge so the shadow never spills outside
     // the packaging bounds and has no hard cut line.
     ctx.globalCompositeOperation = 'destination-in';
-    const fadeX = cw * 0.055;
-    const fadeY = ch * 0.07;
+    const fadeX = cw * 0.045;
+    const fadeY = ch * 0.055;
     const horizontal = ctx.createLinearGradient(0, 0, cw, 0);
     horizontal.addColorStop(0, 'rgba(0, 0, 0, 0)');
     horizontal.addColorStop(fadeX / cw, 'rgba(0, 0, 0, 1)');
@@ -3019,13 +3135,13 @@ export class GameView {
         color: 0xffffff,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        depthTest: true,
+        depthTest: false,
         toneMapped: false,
       });
       const sprite = new THREE.Sprite(material);
       sprite.renderOrder = 6;
       sprite.visible = false;
-      this.scene.add(sprite);
+      this.shimmerScene.add(sprite);
       this.shimmerSprites.push({
         sprite,
         material,
@@ -3063,6 +3179,12 @@ export class GameView {
     const width = solver?.config.width ?? this.gift?.box.width ?? 2.05;
     const height = solver?.config.height ?? this.gift?.box.height ?? 1.55;
     const levelBoost = 0.35 + this.shimmerLevel * 0.9;
+    const aspect = this.camera.aspect;
+    const visibleHeight = 2
+      * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5))
+      * Math.max(1, this.cameraDistance);
+    this.camera.updateMatrixWorld();
+    this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
 
     for (let index = 0; index < this.shimmerSprites.length; index += 1) {
       const glint = this.shimmerSprites[index];
@@ -3110,10 +3232,16 @@ export class GameView {
       }
 
       this.shimmerWorld.set(px, py, pz).applyMatrix4(this.stage.matrixWorld);
-      glint.sprite.position.copy(this.shimmerWorld);
-      // Screen-facing sprite with fixed screen-space size: never stretches with
-      // the wrapper texture and stays parallel to the camera plane.
-      const scale = glint.size * (0.55 + 0.65 * Math.sin(Math.PI * clamp01(progress)));
+      // Project the surface anchor into screen space and draw the glint in a
+      // separate orthographic overlay scene on top of the whole frame.
+      this.shimmerProjected.copy(this.shimmerWorld).project(this.camera);
+      glint.sprite.position.set(
+        this.shimmerProjected.x * aspect * 0.5,
+        this.shimmerProjected.y * 0.5,
+        0,
+      );
+      const scale = (glint.size * (0.55 + 0.65 * Math.sin(Math.PI * clamp01(progress))))
+        / visibleHeight;
       glint.sprite.scale.setScalar(scale);
       glint.material.opacity = alpha;
       glint.material.rotation = glint.rotation + glint.age * glint.spin;
