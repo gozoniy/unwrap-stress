@@ -368,7 +368,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
         )),
       },
       boxColor: randomPastelColor(rng),
-      ribbon: rng() < 0.7,
+      ribbon: true,
       snow: rng() < 0.3,
     };
   }

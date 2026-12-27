@@ -15,6 +15,10 @@ const INNER_INSET = 0.018;
 const FRINGE_SEGMENTS = 6;
 const FRINGE_RINGS = 3;
 const FRINGE_STYLES = 4;
+// Fixed texture spans (world units) so wrapper prints keep the same density on
+// every box size instead of stretching with the box dimensions.
+const UV_SPAN_X = 2.2;
+const UV_SPAN_Y = 1.6;
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -107,6 +111,42 @@ function roundedRectPath(
   ctx.arcTo(x, y + height, x, y, radius);
   ctx.arcTo(x, y, x + width, y, radius);
   ctx.closePath();
+}
+
+function applyWorldUv(geometry: THREE.BufferGeometry): void {
+  const position = geometry.getAttribute('position');
+  const uv = geometry.getAttribute('uv');
+  if (!position || !uv) return;
+  for (let i = 0; i < position.count; i += 1) {
+    uv.setXY(
+      i,
+      0.5 + position.getX(i) / UV_SPAN_X,
+      0.5 + position.getY(i) / UV_SPAN_Y,
+    );
+  }
+  uv.needsUpdate = true;
+}
+
+function applyBoxWorldUv(geometry: THREE.BufferGeometry): void {
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  const uv = geometry.getAttribute('uv');
+  if (!position || !normal || !uv) return;
+  for (let i = 0; i < position.count; i += 1) {
+    const nx = normal.getX(i);
+    const ny = normal.getY(i);
+    let a = position.getX(i);
+    let b = position.getY(i);
+    if (Math.abs(nx) > 0.5) {
+      a = position.getZ(i);
+      b = position.getY(i);
+    } else if (Math.abs(ny) > 0.5) {
+      a = position.getX(i);
+      b = position.getZ(i);
+    }
+    uv.setXY(i, 0.5 + a / UV_SPAN_X, 0.5 + b / UV_SPAN_Y);
+  }
+  uv.needsUpdate = true;
 }
 
 function createContactShadowTexture(): THREE.CanvasTexture {
@@ -545,6 +585,81 @@ function createRibbonLattice(
   return { rows, cols, closed, points, uvs, triangles };
 }
 
+function createStaticRibbonGroup(
+  width: number,
+  height: number,
+  material: THREE.Material,
+): THREE.Group {
+  const group = new THREE.Group();
+  const add = (
+    curve: THREE.Curve<THREE.Vector3>,
+    bandWidth: number,
+    segments: number,
+    options: { cup?: number; notch?: number; crossSegments?: number; closed?: boolean },
+  ): void => {
+    const lattice = createRibbonLattice(curve, bandWidth, segments, options);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(lattice.points, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(lattice.uvs, 2));
+    geometry.setIndex(lattice.triangles.slice());
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 5;
+    group.add(mesh);
+  };
+  add(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-width / 2 - 0.02, 0, 0.004),
+    new THREE.Vector3(0, 0, 0.004),
+    new THREE.Vector3(width / 2 + 0.02, 0, 0.004),
+  ]), 0.125, 20, { cup: 0.008, crossSegments: 2 });
+  add(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -height / 2 - 0.02, 0.008),
+    new THREE.Vector3(0, 0, 0.008),
+    new THREE.Vector3(0, height / 2 + 0.02, 0.008),
+  ]), 0.125, 18, { cup: 0.008, crossSegments: 2 });
+  for (const sign of [-1, 1]) {
+    const loopPoints: THREE.Vector3[] = [];
+    const cx = sign * 0.12;
+    const cy = 0.03;
+    for (let i = 0; i < 10; i += 1) {
+      const angle = (i / 10) * Math.PI * 2;
+      const x = cx + Math.cos(angle) * 0.105;
+      const y = cy + Math.sin(angle) * 0.082;
+      const nearKnot = Math.exp(-(x * x) / 0.018);
+      loopPoints.push(new THREE.Vector3(
+        x,
+        y,
+        0.018 + 0.02 * (1 - nearKnot) + sign * 0.005 * Math.sin(angle),
+      ));
+    }
+    add(
+      new THREE.CatmullRomCurve3(loopPoints, true, 'centripetal', 0.5),
+      0.078,
+      32,
+      { cup: 0.01, crossSegments: 2, closed: true },
+    );
+    add(new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sign * 0.012, -0.008, 0.024),
+      new THREE.Vector3(sign * 0.055, -0.072, 0.022),
+      new THREE.Vector3(sign * 0.092, -0.165, 0.014),
+      new THREE.Vector3(sign * 0.122, -0.28, 0.006),
+    ], false, 'centripetal', 0.5), 0.078, 18, {
+      cup: 0.005,
+      notch: 0.045,
+      crossSegments: 2,
+    });
+  }
+  add(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.005, 0.06, 0.022),
+    new THREE.Vector3(0, 0.03, 0.034),
+    new THREE.Vector3(0, 0, 0.038),
+    new THREE.Vector3(0, -0.03, 0.034),
+    new THREE.Vector3(0.005, -0.06, 0.024),
+  ]), 0.08, 5, { cup: 0.008, crossSegments: 2 });
+  return group;
+}
+
 interface RibbonLink {
   a: number;
   b: number;
@@ -942,6 +1057,8 @@ export class GameView {
   private snowInitial = 1;
   private snowFadeActive = false;
   private snowFadeTime = 0;
+  private snowSideMesh: THREE.Mesh | null = null;
+  private snowSideMaterial: THREE.MeshStandardMaterial | null = null;
   private ribbonGroup: THREE.Group | null = null;
   private ribbonMaterial: THREE.MeshPhysicalMaterial | null = null;
   private fringeMesh: THREE.Mesh | null = null;
@@ -974,6 +1091,20 @@ export class GameView {
   private readonly shimmerProjected = new THREE.Vector3();
   private readonly shimmerScene: THREE.Scene;
   private readonly shimmerCamera: THREE.OrthographicCamera;
+  private readonly snowSparkles: Array<{
+    sprite: THREE.Sprite;
+    material: THREE.SpriteMaterial;
+    age: number;
+    life: number;
+    size: number;
+    strength: number;
+    phase: number;
+    rotation: number;
+    spin: number;
+    localX: number;
+    localY: number;
+    localZ: number;
+  }> = [];
   private wrapperPreset: WrapperPreset | null = null;
   private wrapperPattern: WrapperPattern = 'plain';
   private ribbonMode: 'gone' | 'idle' | 'dragging' | 'returning' | 'torn' = 'gone';
@@ -1065,6 +1196,7 @@ export class GameView {
     this.shimmerCamera.position.set(0, 0, 1);
     this.shimmerSpriteTexture = createShimmerGlintTexture();
     this.initShimmerGlints();
+    this.initSnowSparkles();
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envScene = createStudioEnvironment();
@@ -1285,8 +1417,10 @@ export class GameView {
     for (let i = 0; i < nodeCount; i++) {
       const col = i % solver.cols;
       const row = Math.floor(i / solver.cols);
-      uvs[i * 2] = col / (solver.cols - 1);
-      uvs[i * 2 + 1] = 1 - row / (solver.rows - 1);
+      const restX = (col / (solver.cols - 1) - 0.5) * solver.config.width;
+      const restY = (0.5 - row / (solver.rows - 1)) * solver.config.height;
+      uvs[i * 2] = 0.5 + restX / UV_SPAN_X;
+      uvs[i * 2 + 1] = 0.5 + restY / UV_SPAN_Y;
     }
     geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geometry.setIndex(solver.visibleTriangleIndices());
@@ -1417,6 +1551,22 @@ export class GameView {
     const solver = this.wrapperSolver;
     const grabNode = solver && solver.grabIndex !== null ? solver.nodes[solver.grabIndex] : null;
 
+    // Snow melts away exactly where the wrapping tears open.
+    if (this.snowMesh && this.snowTexture && this.snowCtx && this.snowCanvas) {
+      let snowChanged = false;
+      const snowEvents = events.slice(0, 10);
+      for (const event of snowEvents) {
+        if (this.eraseSnowCluster(event.x, event.y, 0.13, true)) snowChanged = true;
+      }
+      if (snowChanged) {
+        this.snowTexture.needsUpdate = true;
+        this.snowRemaining = this.measureSnow(this.snowCtx, this.snowCanvas.width);
+        if (this.snowRemaining <= Math.max(0.03, this.snowInitial * 0.45)) {
+          this.sweepAwaySnow();
+        }
+      }
+    }
+
     for (const event of sample) {
       const mapped = this.mapSheetPoint(event.x, event.y, 0);
       const world = this.worldPoint.set(mapped.x, mapped.y, mapped.z + 0.02).applyMatrix4(this.stage.matrixWorld);
@@ -1458,6 +1608,7 @@ export class GameView {
     this.cameraDistance += (this.desiredDistance - this.cameraDistance) * blend;
     this.applyCamera();
     this.updateShimmer(dt);
+    this.updateSnowSparkles(dt);
   }
 
   render(): void {
@@ -1467,6 +1618,14 @@ export class GameView {
       if (glint.sprite.visible) {
         anyGlint = true;
         break;
+      }
+    }
+    if (!anyGlint) {
+      for (const sparkle of this.snowSparkles) {
+        if (sparkle.sprite.visible) {
+          anyGlint = true;
+          break;
+        }
       }
     }
     if (!anyGlint) return;
@@ -1647,10 +1806,9 @@ export class GameView {
       vertexColors: false,
       side: THREE.FrontSide,
     }, spec.pattern);
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height),
-      material,
-    );
+    const underlayerGeometry = new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height);
+    applyWorldUv(underlayerGeometry);
+    const mesh = new THREE.Mesh(underlayerGeometry, material);
     mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
     mesh.receiveShadow = true;
     this.stage.add(mesh);
@@ -1785,6 +1943,7 @@ export class GameView {
         rx = 0,
         ry = 0,
       ): void => {
+        applyWorldUv(geometry);
         const mesh = new THREE.Mesh(geometry, wrapMat);
         mesh.position.set(x, y, z);
         mesh.rotation.set(rx, ry, 0);
@@ -1826,6 +1985,7 @@ export class GameView {
         ry = 0,
         cast = true,
       ): THREE.Mesh => {
+        applyWorldUv(geometry);
         const mesh = new THREE.Mesh(geometry, material);
         mesh.position.set(x, y, z);
         mesh.rotation.set(rx, ry, 0);
@@ -1847,7 +2007,9 @@ export class GameView {
       addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, -w / 2 + e, 0, -d / 2, 0, Math.PI / 2, false);
       addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2, false);
 
-      panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frontMat);
+      const panelGeometry = new THREE.PlaneGeometry(w, h);
+      applyWorldUv(panelGeometry);
+      panel = new THREE.Mesh(panelGeometry, frontMat);
       panel.position.set(0, 0, LID_Z);
       panel.castShadow = true;
       panel.receiveShadow = true;
@@ -1932,13 +2094,34 @@ export class GameView {
       }, innerLayer.pattern);
       const preview = new THREE.Group();
       const innerDepth = Math.min(inner.box.depth, Math.max(0.1, d - 2 * e - 0.025));
-      const previewMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(inner.box.width, inner.box.height, innerDepth),
-        innerMaterial,
-      );
+      const previewGeometry = new THREE.BoxGeometry(inner.box.width, inner.box.height, innerDepth);
+      applyBoxWorldUv(previewGeometry);
+      const previewMesh = new THREE.Mesh(previewGeometry, innerMaterial);
       previewMesh.castShadow = true;
       previewMesh.receiveShadow = true;
       preview.add(previewMesh);
+      if (inner.ribbon) {
+        const previewRibbonMaterial = new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color(inner.palette.accent).lerp(new THREE.Color(0xffffff), 0.12),
+          map: this.ribbonTexture,
+          roughness: 0.32,
+          metalness: 0.18,
+          sheen: 0.85,
+          sheenRoughness: 0.3,
+          sheenColor: new THREE.Color(0xfff1d6),
+          envMap: this.envMap,
+          envMapIntensity: 0.85,
+          side: THREE.DoubleSide,
+        });
+        const previewBow = createStaticRibbonGroup(
+          inner.box.width,
+          inner.box.height,
+          previewRibbonMaterial,
+        );
+        previewBow.position.set(0, 0, innerDepth / 2);
+        previewBow.scale.set(1, 1, 0.5);
+        preview.add(previewBow);
+      }
       // Centre the mini box in the depth of the outer cavity.
       preview.position.set(0, 0, (LID_Z - d + e) / 2);
       root.add(preview);
@@ -2222,8 +2405,9 @@ export class GameView {
       ctx.translate(cx, cy);
       ctx.scale(rx, ry);
       const gradient = ctx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
-      gradient.addColorStop(0, 'rgba(255, 255, 255, 0.97)');
-      gradient.addColorStop(0.62, 'rgba(244, 250, 255, 0.9)');
+      gradient.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+      gradient.addColorStop(0.68, 'rgba(244, 250, 255, 0.95)');
+      gradient.addColorStop(0.86, 'rgba(232, 244, 255, 0.72)');
       gradient.addColorStop(1, 'rgba(220, 235, 255, 0)');
       ctx.fillStyle = gradient;
       ctx.beginPath();
@@ -2232,7 +2416,8 @@ export class GameView {
       ctx.restore();
     };
 
-    // Snow drifts stick to the edges and dust the middle; swiping erases the mask.
+    // Snow drifts stick to the edges and dust the middle; swiping or tearing
+    // the wrapping erases the mask.
     for (let i = 0; i < 18; i += 1) {
       const alongX = i % 2 === 0;
       const edge = i % 4 < 2 ? 0.07 : 0.93;
@@ -2256,27 +2441,50 @@ export class GameView {
       ctx.fill();
     }
 
+    // Make the snow cut at the wrapping boundary solid white instead of fading
+    // to transparent on the outer slice of the canvas.
+    const edgeImage = ctx.getImageData(0, 0, size, size);
+    const edgeData = edgeImage.data;
+    const border = 2;
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        if (x >= border && x < size - border && y >= border && y < size - border) continue;
+        const offset = (y * size + x) * 4;
+        if (edgeData[offset + 3] > 10) {
+          edgeData[offset] = 255;
+          edgeData[offset + 1] = 255;
+          edgeData[offset + 2] = 255;
+          edgeData[offset + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(edgeImage, 0, 0);
+
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
 
-    // Build a displaced surface instead of a flat card: the same snow mask
-    // drives vertex height, so drifts read as soft 3D mounds under the lights.
-    const segX = this.lowTier ? 30 : 52;
-    const segY = this.lowTier ? 24 : 40;
-    const geometry = new THREE.PlaneGeometry(gift.box.width, gift.box.height, segX, segY);
+    const boxW = gift.box.width;
+    const boxH = gift.box.height;
     const image = ctx.getImageData(0, 0, size, size).data;
-    const position = geometry.getAttribute('position') as THREE.BufferAttribute;
-    const uv = geometry.getAttribute('uv') as THREE.BufferAttribute;
-    for (let i = 0; i < position.count; i += 1) {
-      const u = uv.getX(i);
-      const v = uv.getY(i);
+    const heightAt = (u: number, v: number): number => {
       const px = Math.max(0, Math.min(size - 1, Math.round(u * (size - 1))));
       const py = Math.max(0, Math.min(size - 1, Math.round((1 - v) * (size - 1))));
       const alpha = image[(py * size + px) * 4 + 3] / 255;
       const lump = 0.55 * fbm(u * 6.2 + 1.3, (1 - v) * 6.2 + 4.7, 3)
         + 0.45 * valueNoise(u * 13 + 5.1, (1 - v) * 13 + 2.9);
-      position.setZ(i, Math.pow(alpha, 1.12) * (0.018 + 0.044 * lump));
+      return Math.pow(alpha, 1.12) * (0.018 + 0.044 * lump);
+    };
+
+    // Build a displaced surface instead of a flat card: the same snow mask
+    // drives vertex height, so drifts read as soft 3D mounds under the lights.
+    const segX = this.lowTier ? 30 : 52;
+    const segY = this.lowTier ? 24 : 40;
+    const geometry = new THREE.PlaneGeometry(boxW, boxH, segX, segY);
+    const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const uv = geometry.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < position.count; i += 1) {
+      position.setZ(i, heightAt(uv.getX(i), uv.getY(i)));
     }
     position.needsUpdate = true;
     geometry.computeVertexNormals();
@@ -2284,7 +2492,7 @@ export class GameView {
     const material = new THREE.MeshStandardMaterial({
       map: texture,
       transparent: true,
-      alphaTest: 0.045,
+      alphaTest: 0.08,
       roughness: 0.72,
       metalness: 0,
       color: 0xffffff,
@@ -2292,23 +2500,109 @@ export class GameView {
       emissiveIntensity: 0.1,
       envMap: this.envMap,
       envMapIntensity: 0.55,
-      depthWrite: false,
+      depthWrite: true,
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(0, BOX_Y, 0.016);
     mesh.renderOrder = 4;
     this.stage.add(mesh);
 
+    // Solid snow slice along the wrapping boundary so the cut edge stays
+    // opaque white instead of showing a transparent plane cross-section.
+    const sidePositions: number[] = [];
+    const sideUvs: number[] = [];
+    const sideIndices: number[] = [];
+    const addWallSegment = (
+      x0: number, y0: number, h0: number,
+      x1: number, y1: number, h1: number,
+      u0: number, v0: number, u1: number, v1: number,
+    ): void => {
+      if (Math.max(h0, h1) < 0.006) return;
+      const base = sidePositions.length / 3;
+      const bottomZ = -0.012;
+      sidePositions.push(
+        x0, y0, bottomZ,
+        x1, y1, bottomZ,
+        x0, y0, Math.max(0.001, h0 - 0.001),
+        x1, y1, Math.max(0.001, h1 - 0.001),
+      );
+      sideUvs.push(u0, v0, u1, v1, u0, v0, u1, v1);
+      sideIndices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    };
+    for (let i = 0; i < segX; i += 1) {
+      const x0 = -boxW / 2 + (i / segX) * boxW;
+      const x1 = -boxW / 2 + ((i + 1) / segX) * boxW;
+      const u0 = x0 / boxW + 0.5;
+      const u1 = x1 / boxW + 0.5;
+      addWallSegment(
+        x0, -boxH / 2, heightAt(u0, 0),
+        x1, -boxH / 2, heightAt(u1, 0),
+        u0, 0, u1, 0,
+      );
+      addWallSegment(
+        x0, boxH / 2, heightAt(u0, 1),
+        x1, boxH / 2, heightAt(u1, 1),
+        u0, 1, u1, 1,
+      );
+    }
+    for (let i = 0; i < segY; i += 1) {
+      const y0 = -boxH / 2 + (i / segY) * boxH;
+      const y1 = -boxH / 2 + ((i + 1) / segY) * boxH;
+      const v0 = y0 / boxH + 0.5;
+      const v1 = y1 / boxH + 0.5;
+      addWallSegment(
+        -boxW / 2, y0, heightAt(0, v0),
+        -boxW / 2, y1, heightAt(0, v1),
+        0, v0, 0, v1,
+      );
+      addWallSegment(
+        boxW / 2, y0, heightAt(1, v0),
+        boxW / 2, y1, heightAt(1, v1),
+        1, v0, 1, v1,
+      );
+    }
+    if (sidePositions.length > 0) {
+      const sideGeometry = new THREE.BufferGeometry();
+      sideGeometry.setAttribute('position', new THREE.Float32BufferAttribute(sidePositions, 3));
+      sideGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(sideUvs, 2));
+      sideGeometry.setIndex(sideIndices);
+      sideGeometry.computeVertexNormals();
+      const sideMaterial = new THREE.MeshStandardMaterial({
+        map: texture,
+        color: 0xf0f6ff,
+        emissive: new THREE.Color(0xcfe2ff),
+        emissiveIntensity: 0.06,
+        roughness: 0.8,
+        metalness: 0,
+        envMap: this.envMap,
+        envMapIntensity: 0.35,
+        transparent: true,
+        opacity: 1,
+        alphaTest: 0.06,
+        side: THREE.DoubleSide,
+        depthWrite: true,
+      });
+      const sideMesh = new THREE.Mesh(sideGeometry, sideMaterial);
+      sideMesh.position.set(0, BOX_Y, 0.016);
+      sideMesh.renderOrder = 4;
+      this.stage.add(sideMesh);
+      this.snowSideMesh = sideMesh;
+      this.snowSideMaterial = sideMaterial;
+    }
+
     this.snowCanvas = canvas;
     this.snowCtx = ctx;
     this.snowTexture = texture;
     this.snowMesh = mesh;
-    this.snowBoxWidth = gift.box.width;
-    this.snowBoxHeight = gift.box.height;
+    this.snowBoxWidth = boxW;
+    this.snowBoxHeight = boxH;
     this.snowFadeActive = false;
     this.snowFadeTime = 0;
     this.snowRemaining = this.measureSnow(ctx, size);
     this.snowInitial = Math.max(0.05, this.snowRemaining);
+    for (let i = 0; i < this.snowSparkles.length; i += 1) {
+      this.spawnSnowSparkle(i, true);
+    }
   }
 
   private measureSnow(ctx: CanvasRenderingContext2D, size: number): number {
@@ -2341,8 +2635,8 @@ export class GameView {
     return this.snowCtx.getImageData(px, py, 1, 1).data[3] > 28;
   }
 
-  wipeSnowAt(x: number, y: number, radius = 0.2): void {
-    if (!this.hasSnow() || !this.snowCtx || !this.snowCanvas || !this.snowTexture) return;
+  private eraseSnowCluster(x: number, y: number, radius: number, simple = false): boolean {
+    if (!this.hasSnow() || !this.snowCtx || !this.snowCanvas) return false;
     const size = this.snowCanvas.width;
     const ctx = this.snowCtx;
     const rx = Math.max(5, (radius / this.snowBoxWidth) * size);
@@ -2365,8 +2659,9 @@ export class GameView {
       ctx.restore();
     };
 
-    // Organic hand swipe: a cluster of overlapping random blobs and crumbs
-    // instead of a clean circular radius.
+    // Organic swipe: a cluster of overlapping random blobs and crumbs instead
+    // of a clean circular radius. Simpler clusters are used for automatic
+    // clearing along wrapping tears.
     ctx.save();
     ctx.globalCompositeOperation = 'destination-out';
     eraseBlob(
@@ -2376,7 +2671,7 @@ export class GameView {
       ry * 0.48 * (0.82 + Math.random() * 0.35),
       1,
     );
-    const lobes = 5 + Math.floor(Math.random() * 3);
+    const lobes = simple ? 3 : 5 + Math.floor(Math.random() * 3);
     for (let i = 0; i < lobes; i += 1) {
       const angle = Math.random() * Math.PI * 2;
       const distance = 0.28 + Math.random() * 0.5;
@@ -2389,7 +2684,7 @@ export class GameView {
         0.95,
       );
     }
-    const crumbs = 3 + Math.floor(Math.random() * 3);
+    const crumbs = simple ? 1 : 3 + Math.floor(Math.random() * 3);
     for (let i = 0; i < crumbs; i += 1) {
       const angle = Math.random() * Math.PI * 2;
       const distance = 0.62 + Math.random() * 0.48;
@@ -2403,8 +2698,20 @@ export class GameView {
       );
     }
     ctx.restore();
+    // Anything cleared under a snow sparkle makes it pick a fresh spot.
+    for (const sparkle of this.snowSparkles) {
+      if (Math.hypot(sparkle.localX - x, sparkle.localY - y) <= radius * 1.35) {
+        sparkle.age = sparkle.life;
+      }
+    }
+    return true;
+  }
+
+  wipeSnowAt(x: number, y: number, radius = 0.2): void {
+    if (!this.hasSnow() || !this.snowCtx || !this.snowCanvas || !this.snowTexture) return;
+    if (!this.eraseSnowCluster(x, y, radius, false)) return;
     this.snowTexture.needsUpdate = true;
-    this.snowRemaining = this.measureSnow(ctx, size);
+    this.snowRemaining = this.measureSnow(this.snowCtx, this.snowCanvas.width);
     if (this.snowRemaining <= Math.max(0.03, this.snowInitial * 0.45)) {
       this.sweepAwaySnow();
     }
@@ -2427,8 +2734,9 @@ export class GameView {
     if (!this.snowFadeActive || !this.snowMesh) return;
     this.snowFadeTime += dt;
     const t = clamp01(this.snowFadeTime / 0.22);
-    const material = this.snowMesh.material as THREE.MeshStandardMaterial;
-    material.opacity = 1 - t;
+    const opacity = 1 - t;
+    (this.snowMesh.material as THREE.MeshStandardMaterial).opacity = opacity;
+    if (this.snowSideMaterial) this.snowSideMaterial.opacity = opacity;
     if (t >= 1) this.disposeSnow();
   }
 
@@ -2439,14 +2747,139 @@ export class GameView {
       const material = this.snowMesh.material as THREE.MeshStandardMaterial;
       material.dispose();
     }
+    if (this.snowSideMesh) {
+      this.stage.remove(this.snowSideMesh);
+      this.snowSideMesh.geometry.dispose();
+    }
+    this.snowSideMaterial?.dispose();
     if (this.snowTexture) this.snowTexture.dispose();
     this.snowMesh = null;
+    this.snowSideMesh = null;
+    this.snowSideMaterial = null;
     this.snowTexture = null;
     this.snowCanvas = null;
     this.snowCtx = null;
     this.snowRemaining = 0;
     this.snowFadeActive = false;
     this.snowFadeTime = 0;
+    for (const sparkle of this.snowSparkles) sparkle.sprite.visible = false;
+  }
+
+  private initSnowSparkles(): void {
+    for (let index = 0; index < 9; index += 1) {
+      const material = new THREE.SpriteMaterial({
+        map: this.shimmerSpriteTexture,
+        transparent: true,
+        opacity: 0,
+        color: 0xe8f4ff,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: false,
+        toneMapped: false,
+      });
+      const sprite = new THREE.Sprite(material);
+      sprite.renderOrder = 7;
+      sprite.visible = false;
+      this.shimmerScene.add(sprite);
+      this.snowSparkles.push({
+        sprite,
+        material,
+        age: 0,
+        life: 1.5,
+        size: 0.03,
+        strength: 0.7,
+        phase: 0,
+        rotation: 0,
+        spin: 0,
+        localX: 0,
+        localY: 0,
+        localZ: 0.05,
+      });
+      this.spawnSnowSparkle(index, true);
+    }
+  }
+
+  private spawnSnowSparkle(index: number, initial: boolean): void {
+    const sparkle = this.snowSparkles[index];
+    sparkle.life = 1.4 + Math.random() * 1.8;
+    sparkle.age = initial ? Math.random() * sparkle.life : 0;
+    sparkle.size = 0.026 + Math.random() * 0.032;
+    sparkle.strength = 0.55 + Math.random() * 0.45;
+    sparkle.phase = Math.random() * Math.PI * 2;
+    sparkle.rotation = Math.random() * Math.PI * 2;
+    sparkle.spin = (Math.random() - 0.5) * 0.3;
+    sparkle.localX = 0;
+    sparkle.localY = 0;
+    sparkle.localZ = 0.055;
+    sparkle.material.opacity = 0;
+    sparkle.sprite.visible = false;
+    const ctx = this.snowCtx;
+    const canvas = this.snowCanvas;
+    if (!ctx || !canvas) return;
+    const size = canvas.width;
+    for (let attempt = 0; attempt < 28; attempt += 1) {
+      const px = Math.floor(Math.random() * size);
+      const py = Math.floor(Math.random() * size);
+      const alpha = ctx.getImageData(px, py, 1, 1).data[3] / 255;
+      if (alpha > 0.18) {
+        const u = px / (size - 1);
+        const v = 1 - py / (size - 1);
+        const lump = 0.55 * fbm(u * 6.2 + 1.3, (1 - v) * 6.2 + 4.7, 3)
+          + 0.45 * valueNoise(u * 13 + 5.1, (1 - v) * 13 + 2.9);
+        const height = Math.pow(alpha, 1.12) * (0.018 + 0.044 * lump);
+        sparkle.localX = (px / size - 0.5) * this.snowBoxWidth;
+        sparkle.localY = (0.5 - py / size) * this.snowBoxHeight;
+        sparkle.localZ = 0.016 + height + 0.006;
+        return;
+      }
+    }
+  }
+
+  private updateSnowSparkles(dt: number): void {
+    if (
+      this.snowSparkles.length === 0
+      || !this.snowMesh
+      || !this.snowCanvas
+      || !this.snowCtx
+      || !this.hasSnow()
+    ) {
+      for (const sparkle of this.snowSparkles) sparkle.sprite.visible = false;
+      return;
+    }
+    this.camera.updateMatrixWorld();
+    this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
+    const aspect = this.camera.aspect;
+    const visibleHeight = 2
+      * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5))
+      * Math.max(1, this.cameraDistance);
+    for (let index = 0; index < this.snowSparkles.length; index += 1) {
+      const sparkle = this.snowSparkles[index];
+      sparkle.age += dt;
+      if (sparkle.age >= sparkle.life) this.spawnSnowSparkle(index, false);
+      const progress = sparkle.age / sparkle.life;
+      const envelope = Math.pow(Math.sin(Math.PI * clamp01(progress)), 1.4);
+      const flicker = 0.78 + 0.22 * Math.sin(sparkle.age * 12 + sparkle.phase);
+      const alpha = Math.min(1, envelope * flicker * sparkle.strength * 0.78);
+      if (alpha < 0.015) {
+        sparkle.sprite.visible = false;
+        continue;
+      }
+      this.shimmerWorld
+        .set(sparkle.localX, BOX_Y + sparkle.localY, sparkle.localZ)
+        .applyMatrix4(this.stage.matrixWorld);
+      this.shimmerProjected.copy(this.shimmerWorld).project(this.camera);
+      sparkle.sprite.position.set(
+        this.shimmerProjected.x * aspect * 0.5,
+        this.shimmerProjected.y * 0.5,
+        0,
+      );
+      const scale = (sparkle.size * (0.55 + 0.65 * Math.sin(Math.PI * clamp01(progress))))
+        / visibleHeight;
+      sparkle.sprite.scale.setScalar(scale);
+      sparkle.material.opacity = alpha;
+      sparkle.material.rotation = sparkle.rotation + sparkle.age * sparkle.spin;
+      sparkle.sprite.visible = true;
+    }
   }
 
   private addRibbonPiece(
@@ -3533,7 +3966,7 @@ export class GameView {
       const flicker = 0.76 + 0.24 * Math.sin(glint.age * 13 + glint.phase);
       const alpha = Math.min(
         1,
-        envelope * flicker * glint.strength * levelBoost * 0.4,
+        envelope * flicker * glint.strength * levelBoost * 0.74,
       ) * opacityScale;
       if (alpha < 0.015) {
         glint.sprite.visible = false;
