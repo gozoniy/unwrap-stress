@@ -450,7 +450,7 @@ view.canvas.addEventListener('pointerdown', (event) => {
       ribbonStartY = point.y;
       ribbonDx = 0;
       ribbonDy = 0;
-      view.setRibbonDrag(0, 0);
+      view.beginRibbonDrag(point.x, point.y);
       view.canvas.setPointerCapture(event.pointerId);
       setHint('', false);
       event.preventDefault();

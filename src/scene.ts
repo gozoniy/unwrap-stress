@@ -472,7 +472,16 @@ function createRibbonTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function createRibbonStripGeometry(
+interface RibbonLatticeData {
+  rows: number;
+  cols: number;
+  closed: boolean;
+  points: Float32Array;
+  uvs: Float32Array;
+  triangles: number[];
+}
+
+function createRibbonLattice(
   curve: THREE.Curve<THREE.Vector3>,
   width: number,
   segments: number,
@@ -480,23 +489,21 @@ function createRibbonStripGeometry(
     cup?: number;
     notch?: number;
     crossSegments?: number;
-    thickness?: number;
     closed?: boolean;
   } = {},
-): THREE.BufferGeometry {
+): RibbonLatticeData {
+  const closed = options.closed ?? false;
   const crossSegments = Math.max(2, options.crossSegments ?? 4);
   const cup = options.cup ?? 0;
   const notch = options.notch ?? 0;
-  const thickness = Math.max(0, options.thickness ?? 0);
-  const closed = options.closed ?? false;
-  const rows = segments + 1;
+  const rows = closed ? segments : segments + 1;
   const cols = crossSegments + 1;
-  const surface = new Float32Array(rows * cols * 3);
-  const uvSurface = new Float32Array(rows * cols * 2);
+  const points = new Float32Array(rows * cols * 3);
+  const uvs = new Float32Array(rows * cols * 2);
   const point = new THREE.Vector3();
   const tangent = new THREE.Vector3();
 
-  for (let i = 0; i <= segments; i += 1) {
+  for (let i = 0; i < rows; i += 1) {
     const t = i / segments;
     curve.getPointAt(Math.min(1, t), point);
     curve.getTangentAt(Math.min(1, t), tangent);
@@ -505,111 +512,80 @@ function createRibbonStripGeometry(
     const ty = tangent.y / planarLength;
     const nx = -ty;
     const ny = tx;
-    for (let j = 0; j <= crossSegments; j += 1) {
+    for (let j = 0; j < cols; j += 1) {
       const v = j / crossSegments;
       const cross = v - 0.5;
-      const notchShift = notch > 0 && i === segments
+      const notchShift = notch > 0 && !closed && i === rows - 1
         ? -notch * (1 - Math.abs(cross * 2))
         : 0;
       const x = point.x + nx * cross * width + tx * notchShift;
       const y = point.y + ny * cross * width + ty * notchShift;
       const z = point.z + cup * (1 - Math.pow(cross * 2, 2));
       const index = i * cols + j;
-      surface[index * 3] = x;
-      surface[index * 3 + 1] = y;
-      surface[index * 3 + 2] = z;
-      uvSurface[index * 2] = t;
-      uvSurface[index * 2 + 1] = v;
+      points[index * 3] = x;
+      points[index * 3 + 1] = y;
+      points[index * 3 + 2] = z;
+      uvs[index * 2] = t;
+      uvs[index * 2 + 1] = v;
     }
   }
 
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const vertexCount = rows * cols;
-
-  if (thickness <= 0) {
-    for (let i = 0; i < vertexCount; i += 1) {
-      positions.push(surface[i * 3], surface[i * 3 + 1], surface[i * 3 + 2]);
-      uvs.push(uvSurface[i * 2], uvSurface[i * 2 + 1]);
-    }
-    for (let i = 0; i < segments; i += 1) {
-      for (let j = 0; j < crossSegments; j += 1) {
-        const a = i * cols + j;
-        const b = a + 1;
-        const c = a + cols;
-        const d = c + 1;
-        indices.push(a, c, b, b, c, d);
-      }
-    }
-  } else {
-    // Front shell then back shell, each with its own vertices so the thin
-    // side walls get crisp normals and the ribbon reads as a solid object.
-    for (let shell = 0; shell < 2; shell += 1) {
-      const offset = shell === 0 ? thickness / 2 : -thickness / 2;
-      for (let i = 0; i < vertexCount; i += 1) {
-        positions.push(
-          surface[i * 3],
-          surface[i * 3 + 1],
-          surface[i * 3 + 2] + offset,
-        );
-        uvs.push(uvSurface[i * 2], uvSurface[i * 2 + 1]);
-      }
-    }
-    for (let i = 0; i < segments; i += 1) {
-      for (let j = 0; j < crossSegments; j += 1) {
-        const a = i * cols + j;
-        const b = a + 1;
-        const c = a + cols;
-        const d = c + 1;
-        indices.push(a, c, b, b, c, d);
-        const ba = a + vertexCount;
-        const bb = b + vertexCount;
-        const bc = c + vertexCount;
-        const bd = d + vertexCount;
-        indices.push(ba, bb, bc, bb, bd, bc);
-      }
-    }
-
-    // Side walls along the two long edges.
-    for (let i = 0; i < segments; i += 1) {
-      for (const j of [0, crossSegments]) {
-        const f0 = i * cols + j;
-        const f1 = (i + 1) * cols + j;
-        const b0 = f0 + vertexCount;
-        const b1 = f1 + vertexCount;
-        if (j === 0) {
-          indices.push(f0, b0, f1, f1, b0, b1);
-        } else {
-          indices.push(f0, f1, b0, f1, b1, b0);
-        }
-      }
-    }
-
-    // End caps for open strips (tails and straight bands).
-    if (!closed) {
-      for (const i of [0, segments]) {
-        for (let j = 0; j < crossSegments; j += 1) {
-          const f0 = i * cols + j;
-          const f1 = f0 + 1;
-          const b0 = f0 + vertexCount;
-          const b1 = f1 + vertexCount;
-          if (i === 0) {
-            indices.push(f0, b0, f1, f1, b0, b1);
-          } else {
-            indices.push(f0, f1, b0, f1, b1, b0);
-          }
-        }
-      }
+  const triangles: number[] = [];
+  const rowQuads = closed ? rows : rows - 1;
+  for (let i = 0; i < rowQuads; i += 1) {
+    const nextRow = closed ? (i + 1) % rows : i + 1;
+    for (let j = 0; j < crossSegments; j += 1) {
+      const a = i * cols + j;
+      const b = a + 1;
+      const c = nextRow * cols + j;
+      const d = c + 1;
+      triangles.push(a, c, b, b, c, d);
     }
   }
+  return { rows, cols, closed, points, uvs, triangles };
+}
 
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
+interface RibbonLink {
+  a: number;
+  b: number;
+  rest: number;
+  alive: boolean;
+  damage: number;
+}
+
+interface RibbonTriangle {
+  a: number;
+  b: number;
+  c: number;
+  ab: number;
+  bc: number;
+  ca: number;
+}
+
+interface RibbonPiece {
+  rows: number;
+  cols: number;
+  closed: boolean;
+  nodeCount: number;
+  restX: Float32Array;
+  restY: Float32Array;
+  restZ: Float32Array;
+  x: Float32Array;
+  y: Float32Array;
+  px: Float32Array;
+  py: Float32Array;
+  active: Uint8Array;
+  pinned: Uint8Array;
+  grabbed: Uint8Array;
+  grabOffsetX: Float32Array;
+  grabOffsetY: Float32Array;
+  links: RibbonLink[];
+  nodeLinks: number[][];
+  triangles: RibbonTriangle[];
+  geometry: THREE.BufferGeometry;
+  position: THREE.BufferAttribute;
+  mesh: THREE.Mesh;
+  indexDirty: boolean;
 }
 
 function roundedBoxGeometry(width: number, height: number, depth: number, radius = 0.04): THREE.BufferGeometry {
@@ -1005,6 +981,11 @@ export class GameView {
   private readonly ribbonOffset = new THREE.Vector2();
   private readonly ribbonFrom = new THREE.Vector2();
   private readonly ribbonDir = new THREE.Vector2();
+  private readonly ribbonPieces: RibbonPiece[] = [];
+  private ribbonDragStartX = 0;
+  private ribbonDragStartY = 0;
+  private ribbonDragDx = 0;
+  private ribbonDragDy = 0;
   private inspectYaw = 0;
   private inspectPitch = 0;
   private targetInspectYaw = 0;
@@ -2468,6 +2449,124 @@ export class GameView {
     this.snowFadeTime = 0;
   }
 
+  private addRibbonPiece(
+    group: THREE.Group,
+    material: THREE.MeshPhysicalMaterial,
+    curve: THREE.Curve<THREE.Vector3>,
+    width: number,
+    segments: number,
+    options: { cup?: number; notch?: number; crossSegments?: number; closed?: boolean },
+    pinPredicate: (row: number, col: number, rows: number, cols: number) => boolean,
+  ): void {
+    const lattice = createRibbonLattice(curve, width, segments, options);
+    const nodeCount = lattice.rows * lattice.cols;
+    const restX = new Float32Array(nodeCount);
+    const restY = new Float32Array(nodeCount);
+    const restZ = new Float32Array(nodeCount);
+    for (let i = 0; i < nodeCount; i += 1) {
+      restX[i] = lattice.points[i * 3];
+      restY[i] = lattice.points[i * 3 + 1];
+      restZ[i] = lattice.points[i * 3 + 2];
+    }
+    const x = restX.slice();
+    const y = restY.slice();
+    const px = restX.slice();
+    const py = restY.slice();
+    const pinned = new Uint8Array(nodeCount);
+    for (let row = 0; row < lattice.rows; row += 1) {
+      for (let col = 0; col < lattice.cols; col += 1) {
+        if (pinPredicate(row, col, lattice.rows, lattice.cols)) {
+          pinned[row * lattice.cols + col] = 1;
+        }
+      }
+    }
+
+    const links: RibbonLink[] = [];
+    const linkMap = new Map<number, number>();
+    const addLink = (a: number, b: number): number => {
+      const lo = Math.min(a, b);
+      const hi = Math.max(a, b);
+      const key = lo * nodeCount + hi;
+      const existing = linkMap.get(key);
+      if (existing !== undefined) return existing;
+      const index = links.length;
+      links.push({
+        a: lo,
+        b: hi,
+        rest: Math.hypot(restX[lo] - restX[hi], restY[lo] - restY[hi]),
+        alive: true,
+        damage: 0,
+      });
+      linkMap.set(key, index);
+      return index;
+    };
+    const triangles: RibbonTriangle[] = [];
+    for (let i = 0; i < lattice.triangles.length; i += 3) {
+      const a = lattice.triangles[i];
+      const b = lattice.triangles[i + 1];
+      const c = lattice.triangles[i + 2];
+      triangles.push({
+        a,
+        b,
+        c,
+        ab: addLink(a, b),
+        bc: addLink(b, c),
+        ca: addLink(c, a),
+      });
+    }
+    const nodeLinks: number[][] = Array.from({ length: nodeCount }, () => []);
+    for (let i = 0; i < links.length; i += 1) {
+      nodeLinks[links[i].a].push(i);
+      nodeLinks[links[i].b].push(i);
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(nodeCount * 3);
+    for (let i = 0; i < nodeCount; i += 1) {
+      positions[i * 3] = restX[i];
+      positions[i * 3 + 1] = restY[i];
+      positions[i * 3 + 2] = restZ[i];
+    }
+    const positionAttribute = new THREE.BufferAttribute(positions, 3);
+    positionAttribute.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position', positionAttribute);
+    geometry.setAttribute('uv', new THREE.BufferAttribute(lattice.uvs, 2));
+    geometry.setIndex(lattice.triangles.slice());
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 5;
+    group.add(mesh);
+
+    const piece: RibbonPiece = {
+      rows: lattice.rows,
+      cols: lattice.cols,
+      closed: lattice.closed,
+      nodeCount,
+      restX,
+      restY,
+      restZ,
+      x,
+      y,
+      px,
+      py,
+      active: new Uint8Array(nodeCount).fill(1),
+      pinned,
+      grabbed: new Uint8Array(nodeCount),
+      grabOffsetX: new Float32Array(nodeCount),
+      grabOffsetY: new Float32Array(nodeCount),
+      links,
+      nodeLinks,
+      triangles,
+      geometry,
+      position: positionAttribute,
+      mesh,
+      indexDirty: false,
+    };
+    this.recomputeRibbonActive(piece);
+    this.ribbonPieces.push(piece);
+  }
+
   private buildRibbon(): void {
     this.disposeRibbon();
     if (!this.gift) return;
@@ -2492,38 +2591,36 @@ export class GameView {
       side: THREE.DoubleSide,
     });
 
-    const addRibbonMesh = (geometry: THREE.BufferGeometry, z = 0): void => {
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(0, 0, z);
-      mesh.renderOrder = 5;
-      group.add(mesh);
-    };
-
-    // Two gently crowned ribbon bands crossing the face of the gift.
-    addRibbonMesh(createRibbonStripGeometry(
+    // Cross bands are anchored at the box edges and will stretch/tear like the film.
+    this.addRibbonPiece(
+      group,
+      material,
       new THREE.CatmullRomCurve3([
         new THREE.Vector3(-w / 2 - 0.02, 0, 0.052),
         new THREE.Vector3(0, 0, 0.052),
         new THREE.Vector3(w / 2 + 0.02, 0, 0.052),
       ]),
       0.132,
-      28,
-      { cup: 0.011, crossSegments: 4, thickness: 0.009 },
-    ));
-    addRibbonMesh(createRibbonStripGeometry(
+      26,
+      { cup: 0.011, crossSegments: 3 },
+      (row, _col, rows) => row === 0 || row === rows - 1,
+    );
+    this.addRibbonPiece(
+      group,
+      material,
       new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, -h / 2 - 0.02, 0.058),
         new THREE.Vector3(0, 0, 0.058),
         new THREE.Vector3(0, h / 2 + 0.02, 0.058),
       ]),
       0.132,
-      24,
-      { cup: 0.012, crossSegments: 4, thickness: 0.009 },
-    ));
+      22,
+      { cup: 0.012, crossSegments: 3 },
+      (row, _col, rows) => row === 0 || row === rows - 1,
+    );
 
-    // Bow loops are flat ribbon bands (not round torus tubes) curving up and
-    // twisting slightly around the knot, with real folds and sheen highlights.
-    const makeLoop = (sign: number): THREE.BufferGeometry => {
+    // Bow loops are closed ribbon lattices anchored near the knot.
+    const makeLoop = (sign: number): void => {
       const points: THREE.Vector3[] = [];
       const cx = sign * 0.125;
       const cy = 0.03;
@@ -2537,45 +2634,65 @@ export class GameView {
         const z = 0.074 + 0.024 * (1 - nearKnot) + sign * 0.006 * Math.sin(angle);
         points.push(new THREE.Vector3(x, y, z));
       }
-      return createRibbonStripGeometry(
+      const segments = 44;
+      const pinRow = sign < 0 ? 0 : Math.floor(segments / 2);
+      this.addRibbonPiece(
+        group,
+        material,
         new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5),
         0.084,
-        56,
-        { cup: 0.013, crossSegments: 4, thickness: 0.011, closed: true },
+        segments,
+        { cup: 0.013, crossSegments: 3, closed: true },
+        (row) => row === pinRow || row === (pinRow + 1) % segments,
       );
     };
-    addRibbonMesh(makeLoop(-1));
-    addRibbonMesh(makeLoop(1));
+    makeLoop(-1);
+    makeLoop(1);
 
-    // Tails drape down from under the knot with a swallow-tail notch.
-    const makeTail = (sign: number): THREE.BufferGeometry => createRibbonStripGeometry(
+    // Tails are anchored at the knot and have a swallow-tail cut.
+    const makeTail = (sign: number): void => {
+      this.addRibbonPiece(
+        group,
+        material,
+        new THREE.CatmullRomCurve3([
+          new THREE.Vector3(sign * 0.012, -0.008, 0.084),
+          new THREE.Vector3(sign * 0.058, -0.075, 0.082),
+          new THREE.Vector3(sign * 0.098, -0.175, 0.071),
+          new THREE.Vector3(sign * 0.132, -0.30, 0.058),
+        ], false, 'centripetal', 0.5),
+        0.084,
+        22,
+        { cup: 0.007, notch: 0.05, crossSegments: 3 },
+        (row) => row === 0,
+      );
+    };
+    makeTail(-1);
+    makeTail(1);
+
+    // Folded knot strip: the middle ring is anchored, the rest can stretch and break.
+    this.addRibbonPiece(
+      group,
+      material,
       new THREE.CatmullRomCurve3([
-        new THREE.Vector3(sign * 0.012, -0.008, 0.084),
-        new THREE.Vector3(sign * 0.058, -0.075, 0.082),
-        new THREE.Vector3(sign * 0.098, -0.175, 0.071),
-        new THREE.Vector3(sign * 0.132, -0.30, 0.058),
+        new THREE.Vector3(-0.005, 0.065, 0.086),
+        new THREE.Vector3(0, 0.032, 0.101),
+        new THREE.Vector3(0, 0, 0.106),
+        new THREE.Vector3(0, -0.032, 0.101),
+        new THREE.Vector3(0.005, -0.065, 0.088),
       ], false, 'centripetal', 0.5),
-      0.084,
-      24,
-      { cup: 0.007, notch: 0.05, crossSegments: 4, thickness: 0.01 },
+      0.088,
+      6,
+      { cup: 0.012, crossSegments: 3 },
+      (row) => row === 3,
     );
-    addRibbonMesh(makeTail(-1));
-    addRibbonMesh(makeTail(1));
-
-    // Soft folded knot wraps the crossing bands and pins the loops together.
-    const knot = new THREE.Mesh(roundedBoxGeometry(0.082, 0.1, 0.042, 0.024), material);
-    knot.position.set(0, 0.025, 0.096);
-    knot.rotation.z = 0.04;
-    knot.renderOrder = 5;
-    group.add(knot);
 
     this.stage.add(group);
     this.ribbonGroup = group;
     this.ribbonMaterial = material;
     this.ribbonMode = 'idle';
     this.ribbonOffset.set(0, 0);
+    this.ribbonFrom.set(0, 0);
     this.ribbonT = 0;
-    this.applyRibbonTransform();
   }
 
   hasRibbon(): boolean {
@@ -2593,18 +2710,67 @@ export class GameView {
       || Math.hypot(x, y) <= 0.2;
   }
 
-  setRibbonDrag(dx: number, dy: number): void {
-    if (!this.hasRibbon()) return;
+  beginRibbonDrag(x: number, y: number): void {
+    if (!this.ribbonGroup || this.ribbonMode === 'torn' || this.ribbonMode === 'gone') return;
     this.ribbonMode = 'dragging';
+    this.ribbonDragStartX = x;
+    this.ribbonDragStartY = y;
+    this.ribbonDragDx = 0;
+    this.ribbonDragDy = 0;
+    this.ribbonOffset.set(0, 0);
+    this.ribbonT = 0;
+    for (const piece of this.ribbonPieces) piece.grabbed.fill(0);
+
+    const grabRadius = 0.095;
+    let grabbedAny = false;
+    let nearest: { piece: RibbonPiece; index: number; distance: number } | null = null;
+    for (const piece of this.ribbonPieces) {
+      for (let i = 0; i < piece.nodeCount; i += 1) {
+        if (piece.pinned[i]) continue;
+        const distance = Math.hypot(piece.x[i] - x, piece.y[i] - y);
+        if (!nearest || distance < nearest.distance) {
+          nearest = { piece, index: i, distance };
+        }
+        if (distance <= grabRadius) {
+          piece.grabbed[i] = 1;
+          piece.grabOffsetX[i] = piece.x[i] - x;
+          piece.grabOffsetY[i] = piece.y[i] - y;
+          grabbedAny = true;
+        }
+      }
+    }
+    if (!grabbedAny && nearest && nearest.distance <= 0.32) {
+      const piece = nearest.piece;
+      piece.grabbed[nearest.index] = 1;
+      piece.grabOffsetX[nearest.index] = piece.x[nearest.index] - x;
+      piece.grabOffsetY[nearest.index] = piece.y[nearest.index] - y;
+    }
+  }
+
+  setRibbonDrag(dx: number, dy: number): void {
+    if (!this.ribbonGroup || this.ribbonMode === 'torn' || this.ribbonMode === 'gone') return;
+    this.ribbonMode = 'dragging';
+    this.ribbonDragDx = dx;
+    this.ribbonDragDy = dy;
     this.ribbonOffset.set(dx, dy);
-    this.applyRibbonTransform();
   }
 
   returnRibbon(): void {
     if (this.ribbonMode !== 'dragging') return;
     this.ribbonMode = 'returning';
-    this.ribbonFrom.copy(this.ribbonOffset);
     this.ribbonT = 0;
+    this.ribbonDragDx = 0;
+    this.ribbonDragDy = 0;
+    this.ribbonOffset.set(0, 0);
+    for (const piece of this.ribbonPieces) {
+      piece.grabbed.fill(0);
+      for (const link of piece.links) {
+        link.alive = true;
+        link.damage = 0;
+      }
+      piece.indexDirty = true;
+      this.recomputeRibbonActive(piece);
+    }
   }
 
   tearRibbon(): void {
@@ -2614,52 +2780,225 @@ export class GameView {
     this.ribbonMode = 'torn';
     this.ribbonT = 0;
     this.ribbonMaterial.opacity = 1;
+    const dirX = this.ribbonDir.x;
+    const dirY = this.ribbonDir.y;
+    for (const piece of this.ribbonPieces) {
+      piece.grabbed.fill(0);
+      piece.pinned.fill(0);
+      piece.active.fill(0);
+      for (let i = 0; i < piece.nodeCount; i += 1) {
+        const speed = 0.024 + Math.random() * 0.008;
+        piece.px[i] = piece.x[i] - dirX * speed - (Math.random() - 0.5) * 0.012;
+        piece.py[i] = piece.y[i] - dirY * speed - (Math.random() - 0.5) * 0.012;
+      }
+    }
     const color = this.gift?.palette.accent ?? 0xe6b04a;
     const world = this.worldPoint
       .set(this.ribbonOffset.x, BOX_Y + this.ribbonOffset.y, 0.12)
       .applyMatrix4(this.stage.matrixWorld);
-    this.particles.spawnScraps(world.x, world.y, world.z, color, this.lowTier ? 5 : 9, this.ribbonDir.x, this.ribbonDir.y);
+    this.particles.spawnScraps(world.x, world.y, world.z, color, this.lowTier ? 5 : 9, dirX, dirY);
   }
 
   removeRibbon(): void {
     if (this.ribbonGroup) this.tearRibbon();
   }
 
-  private applyRibbonTransform(): void {
-    if (!this.ribbonGroup) return;
-    const length = this.ribbonOffset.length();
-    this.ribbonGroup.position.set(
-      this.ribbonOffset.x,
-      BOX_Y + this.ribbonOffset.y,
-      Math.min(0.11, length * 0.16),
-    );
-    this.ribbonGroup.rotation.set(this.ribbonOffset.y * 0.24, 0, -this.ribbonOffset.x * 0.55);
+  private recomputeRibbonActive(piece: RibbonPiece): void {
+    const reachable = new Uint8Array(piece.nodeCount);
+    const queue: number[] = [];
+    for (let i = 0; i < piece.nodeCount; i += 1) {
+      if (piece.pinned[i] || piece.grabbed[i]) {
+        reachable[i] = 1;
+        queue.push(i);
+      }
+    }
+    let cursor = 0;
+    while (cursor < queue.length) {
+      const node = queue[cursor];
+      cursor += 1;
+      for (const linkId of piece.nodeLinks[node]) {
+        const link = piece.links[linkId];
+        if (!link.alive) continue;
+        const other = link.a === node ? link.b : link.a;
+        if (reachable[other] === 0) {
+          reachable[other] = 1;
+          queue.push(other);
+        }
+      }
+    }
+    piece.active.set(reachable);
+  }
+
+  private updateRibbonGeometry(piece: RibbonPiece): void {
+    for (let i = 0; i < piece.nodeCount; i += 1) {
+      piece.position.setXYZ(i, piece.x[i], piece.y[i], piece.restZ[i]);
+    }
+    piece.position.needsUpdate = true;
+    if (piece.indexDirty) {
+      const indices: number[] = [];
+      for (const triangle of piece.triangles) {
+        if (
+          piece.links[triangle.ab].alive
+          && piece.links[triangle.bc].alive
+          && piece.links[triangle.ca].alive
+        ) {
+          indices.push(triangle.a, triangle.b, triangle.c);
+        }
+      }
+      piece.geometry.setIndex(indices);
+      piece.mesh.visible = indices.length > 0;
+      piece.indexDirty = false;
+    }
+    piece.geometry.computeVertexNormals();
+  }
+
+  private resetRibbonRest(): void {
+    for (const piece of this.ribbonPieces) {
+      for (let i = 0; i < piece.nodeCount; i += 1) {
+        piece.x[i] = piece.restX[i];
+        piece.y[i] = piece.restY[i];
+        piece.px[i] = piece.x[i];
+        piece.py[i] = piece.y[i];
+        piece.grabbed[i] = 0;
+      }
+      for (const link of piece.links) {
+        link.alive = true;
+        link.damage = 0;
+      }
+      piece.active.fill(1);
+      piece.indexDirty = true;
+      piece.mesh.visible = true;
+      this.recomputeRibbonActive(piece);
+      this.updateRibbonGeometry(piece);
+    }
+  }
+
+  private stepRibbon(): void {
+    const damping = 0.9;
+    const iterations = 4;
+    const restore = this.ribbonMode === 'returning' ? 0.085 : 0.006;
+    const gravityStep = this.ribbonMode === 'torn' ? 0.0045 : 0.0012;
+
+    for (const piece of this.ribbonPieces) {
+      const { nodeCount, x, y, px, py, restX, restY, pinned, grabbed } = piece;
+      for (let i = 0; i < nodeCount; i += 1) {
+        if (pinned[i]) {
+          x[i] = restX[i];
+          y[i] = restY[i];
+          px[i] = x[i];
+          py[i] = y[i];
+          continue;
+        }
+        if (grabbed[i]) {
+          const tx = this.ribbonDragStartX + this.ribbonDragDx + piece.grabOffsetX[i];
+          const ty = this.ribbonDragStartY + this.ribbonDragDy + piece.grabOffsetY[i];
+          x[i] += (tx - x[i]) * 0.38;
+          y[i] += (ty - y[i]) * 0.38;
+          px[i] = x[i];
+          py[i] = y[i];
+          continue;
+        }
+        let vx = (x[i] - px[i]) * damping;
+        let vy = (y[i] - py[i]) * damping;
+        if (this.ribbonMode === 'torn' || piece.active[i] === 0) {
+          vy -= gravityStep * (this.ribbonMode === 'torn' ? 1.3 : 1);
+        }
+        if (this.ribbonMode !== 'torn' && (piece.active[i] === 1 || this.ribbonMode === 'returning')) {
+          vx += (restX[i] - x[i]) * restore;
+          vy += (restY[i] - y[i]) * restore;
+        }
+        px[i] = x[i];
+        py[i] = y[i];
+        x[i] += vx;
+        y[i] += vy;
+      }
+
+      for (let iteration = 0; iteration < iterations; iteration += 1) {
+        for (const link of piece.links) {
+          if (!link.alive) continue;
+          const a = link.a;
+          const b = link.b;
+          const weightA = pinned[a] || grabbed[a] ? 0 : 1;
+          const weightB = pinned[b] || grabbed[b] ? 0 : 1;
+          const weightSum = weightA + weightB;
+          if (weightSum === 0) continue;
+          const dx = x[b] - x[a];
+          const dy = y[b] - y[a];
+          const distance = Math.hypot(dx, dy);
+          if (distance < 1e-9) continue;
+          const correction = (distance - link.rest) / distance;
+          if (weightA > 0) {
+            const factor = (correction * weightA) / weightSum;
+            x[a] += dx * factor;
+            y[a] += dy * factor;
+          }
+          if (weightB > 0) {
+            const factor = (correction * weightB) / weightSum;
+            x[b] -= dx * factor;
+            y[b] -= dy * factor;
+          }
+        }
+      }
+
+      let broke = false;
+      if (this.ribbonMode !== 'returning') {
+        for (let linkId = 0; linkId < piece.links.length; linkId += 1) {
+          const link = piece.links[linkId];
+          if (!link.alive) continue;
+          const a = link.a;
+          const b = link.b;
+          const distance = Math.hypot(x[b] - x[a], y[b] - y[a]);
+          const strain = (distance - link.rest) / Math.max(1e-3, link.rest);
+          if (strain > 0.14) link.damage += (strain - 0.14) * 0.3;
+          if (strain > 0.68 || link.damage >= 1) {
+            link.alive = false;
+            broke = true;
+            piece.indexDirty = true;
+            for (const adjacentId of [...piece.nodeLinks[a], ...piece.nodeLinks[b]]) {
+              const adjacent = piece.links[adjacentId];
+              if (adjacent.alive) adjacent.damage += 0.14;
+            }
+          }
+        }
+      }
+      if (broke) {
+        this.recomputeRibbonActive(piece);
+      }
+      this.updateRibbonGeometry(piece);
+    }
   }
 
   private updateRibbon(dt: number): void {
     if (!this.ribbonGroup || !this.ribbonMaterial) return;
+    if (this.ribbonMode === 'idle' || this.ribbonMode === 'gone') return;
     if (this.ribbonMode === 'returning') {
       this.ribbonT += dt;
-      const k = easeOutCubic(this.ribbonT / 0.18);
-      this.ribbonOffset.set(lerp(this.ribbonFrom.x, 0, k), lerp(this.ribbonFrom.y, 0, k));
-      this.applyRibbonTransform();
-      if (k >= 1) {
+      this.stepRibbon();
+      let maxOffset = 0;
+      for (const piece of this.ribbonPieces) {
+        for (let i = 0; i < piece.nodeCount; i += 1) {
+          maxOffset = Math.max(
+            maxOffset,
+            Math.hypot(piece.x[i] - piece.restX[i], piece.y[i] - piece.restY[i]),
+          );
+        }
+      }
+      if ((this.ribbonT > 0.12 && maxOffset < 0.008) || this.ribbonT > 1.2) {
+        this.resetRibbonRest();
         this.ribbonMode = 'idle';
         this.ribbonOffset.set(0, 0);
-        this.applyRibbonTransform();
       }
-    } else if (this.ribbonMode === 'torn') {
+      return;
+    }
+    if (this.ribbonMode === 'dragging') {
+      this.stepRibbon();
+      return;
+    }
+    if (this.ribbonMode === 'torn') {
       this.ribbonT += dt;
-      const t = this.ribbonT;
-      const distance = 0.16 + 5.2 * t;
-      this.ribbonGroup.position.set(
-        this.ribbonDir.x * distance,
-        BOX_Y + this.ribbonDir.y * distance,
-        0.1 + t * 1.6,
-      );
-      this.ribbonGroup.rotation.set(this.ribbonDir.y * t * 7, 0, -this.ribbonDir.x * t * 9);
-      this.ribbonMaterial.opacity = 1 - clamp01((t - 0.1) / 0.34);
-      if (t >= 0.48) this.disposeRibbon();
+      this.stepRibbon();
+      this.ribbonMaterial.opacity = 1 - clamp01((this.ribbonT - 0.1) / 0.38);
+      if (this.ribbonT >= 0.5) this.disposeRibbon();
     }
   }
 
@@ -2670,6 +3009,7 @@ export class GameView {
     }
     this.ribbonGroup = null;
     this.ribbonMaterial = null;
+    this.ribbonPieces.length = 0;
     this.ribbonMode = 'gone';
     this.ribbonOffset.set(0, 0);
     this.ribbonT = 0;
@@ -2828,16 +3168,14 @@ export class GameView {
     const offsetY = (0.03 / height) * ch;
     ctx.save();
     if (typeof ctx.filter === 'string') {
-      // Mostly crisp contact silhouette with only a narrow soft penumbra.
-      ctx.filter = `blur(${Math.max(3, cw * 0.018).toFixed(1)}px)`;
-      ctx.globalAlpha = 0.1;
-      ctx.drawImage(mask, offsetX * 1.3, offsetY * 1.3);
-      ctx.filter = `blur(${Math.max(1.5, cw * 0.007).toFixed(1)}px)`;
-      ctx.globalAlpha = 0.3;
+      // Almost unblurred polygon silhouette: just enough edge softness to
+      // avoid a raw 1px stair-step, with no wide penumbra.
+      ctx.filter = `blur(${Math.max(0.6, cw * 0.002).toFixed(1)}px)`;
+      ctx.globalAlpha = 0.45;
       ctx.drawImage(mask, offsetX, offsetY);
-      ctx.filter = `blur(${Math.max(0.6, cw * 0.0022).toFixed(1)}px)`;
-      ctx.globalAlpha = 0.28;
-      ctx.drawImage(mask, offsetX, offsetY);
+      ctx.filter = `blur(${Math.max(1.2, cw * 0.0045).toFixed(1)}px)`;
+      ctx.globalAlpha = 0.18;
+      ctx.drawImage(mask, offsetX * 1.1, offsetY * 1.1);
     } else {
       // Fallback for browsers without canvas filters: stack offset soft copies.
       for (let i = 0; i < 6; i += 1) {
@@ -2858,8 +3196,8 @@ export class GameView {
     // Fade softly before the canvas edge so the shadow never spills outside
     // the packaging bounds and has no hard cut line.
     ctx.globalCompositeOperation = 'destination-in';
-    const fadeX = cw * 0.045;
-    const fadeY = ch * 0.055;
+    const fadeX = cw * 0.03;
+    const fadeY = ch * 0.035;
     const horizontal = ctx.createLinearGradient(0, 0, cw, 0);
     horizontal.addColorStop(0, 'rgba(0, 0, 0, 0)');
     horizontal.addColorStop(fadeX / cw, 'rgba(0, 0, 0, 1)');
@@ -3100,14 +3438,14 @@ export class GameView {
 
   private spawnShimmerGlint(index: number, initial: boolean): void {
     const glint = this.shimmerSprites[index];
-    const life = 0.55 + Math.random() * 1.05;
+    const life = 1.1 + Math.random() * 1.7;
     glint.life = life;
     glint.age = initial ? Math.random() * life : 0;
     glint.size = 0.055 + Math.random() * 0.105;
     glint.strength = 0.55 + Math.random() * 0.45;
     glint.phase = Math.random() * Math.PI * 2;
     glint.rotation = Math.random() * Math.PI * 2;
-    glint.spin = (Math.random() - 0.5) * 0.9;
+    glint.spin = (Math.random() - 0.5) * 0.32;
     glint.u = Math.random();
     glint.v = Math.random();
     glint.nodeIndex = -1;
@@ -3127,7 +3465,7 @@ export class GameView {
   }
 
   private initShimmerGlints(): void {
-    for (let index = 0; index < 34; index += 1) {
+    for (let index = 0; index < 11; index += 1) {
       const material = new THREE.SpriteMaterial({
         map: this.shimmerSpriteTexture,
         transparent: true,
@@ -3192,8 +3530,11 @@ export class GameView {
       if (glint.age >= glint.life) this.spawnShimmerGlint(index, false);
       const progress = glint.age / glint.life;
       const envelope = Math.pow(Math.sin(Math.PI * clamp01(progress)), 1.4);
-      const flicker = 0.72 + 0.28 * Math.sin(glint.age * 32 + glint.phase);
-      const alpha = Math.min(1, envelope * flicker * glint.strength * levelBoost) * opacityScale;
+      const flicker = 0.76 + 0.24 * Math.sin(glint.age * 13 + glint.phase);
+      const alpha = Math.min(
+        1,
+        envelope * flicker * glint.strength * levelBoost * 0.4,
+      ) * opacityScale;
       if (alpha < 0.015) {
         glint.sprite.visible = false;
         continue;
