@@ -802,6 +802,9 @@ interface WallCardState {
   cols: number;
   rowsHalf: number;
   nodeCount: number;
+  horizontal: boolean;
+  longSpan: number;
+  acrossSpan: number;
   restX: Float32Array;
   restY: Float32Array;
   restZ: Float32Array;
@@ -1656,11 +1659,14 @@ export class GameView {
     const rowCount = regionCount * rowsInRegion;
     const nodeCount = rowCount * cols;
 
-    const stripCenter = (Math.random() - 0.5) * h * 0.3;
+    const horizontal = w >= h;
+    const longSpan = horizontal ? w : h;
+    const acrossSpan = horizontal ? h : w;
+    const stripCenter = (Math.random() - 0.5) * acrossSpan * 0.3;
     const stripHeight = doubleLine ? 0.09 + Math.random() * 0.045 : 0;
     const bounds: number[] = doubleLine
-      ? [h / 2, stripCenter + stripHeight / 2, stripCenter - stripHeight / 2, -h / 2]
-      : [h / 2, stripCenter, -h / 2];
+      ? [acrossSpan / 2, stripCenter + stripHeight / 2, stripCenter - stripHeight / 2, -acrossSpan / 2]
+      : [acrossSpan / 2, stripCenter, -acrossSpan / 2];
 
     const restX = new Float32Array(nodeCount);
     const restY = new Float32Array(nodeCount);
@@ -1669,11 +1675,12 @@ export class GameView {
       const region = Math.floor(row / rowsInRegion);
       const localRow = row % rowsInRegion;
       const t = localRow / (rowsInRegion - 1);
-      const y = bounds[region] + (bounds[region + 1] - bounds[region]) * t;
+      const across = bounds[region] + (bounds[region + 1] - bounds[region]) * t;
       for (let col = 0; col < cols; col += 1) {
         const index = row * cols + col;
-        restX[index] = -w / 2 + (col / colsSeg) * w;
-        restY[index] = y;
+        const along = -longSpan / 2 + (col / colsSeg) * longSpan;
+        restX[index] = horizontal ? along : across;
+        restY[index] = horizontal ? across : along;
         restZ[index] = LID_Z;
       }
     }
@@ -1824,10 +1831,10 @@ export class GameView {
       for (let seg = 0; seg < colsSeg; seg += 1) {
         const base = (seam * colsSeg + seg) * 4;
         overlayIndices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-        const x0 = -w / 2 + (seg / colsSeg) * w;
-        const x1 = -w / 2 + ((seg + 1) / colsSeg) * w;
-        const u0 = x0 / 0.42;
-        const u1 = x1 / 0.42;
+        const along0 = -longSpan / 2 + (seg / colsSeg) * longSpan;
+        const along1 = -longSpan / 2 + ((seg + 1) / colsSeg) * longSpan;
+        const u0 = along0 / 0.42;
+        const u1 = along1 / 0.42;
         overlayUvs.set([u0, 0, u0, 1, u1, 0, u1, 1], base * 2);
       }
     }
@@ -1853,6 +1860,9 @@ export class GameView {
       cols,
       rowsHalf: rowsInRegion,
       nodeCount,
+      horizontal,
+      longSpan,
+      acrossSpan,
       restX,
       restY,
       restZ,
@@ -2138,8 +2148,11 @@ export class GameView {
     this.wallCardBreakTimer = 0;
     const card = this.wallCard;
     card.grabbed.fill(0);
-    const width = this.gift?.box.width ?? 1.2;
-    const colTarget = Math.max(0, Math.min(card.cols - 1, Math.round(((x + width / 2) / width) * (card.cols - 1))));
+    const alongPos = card.horizontal ? x : y;
+    const colTarget = Math.max(0, Math.min(
+      card.cols - 1,
+      Math.round(((alongPos + card.longSpan / 2) / card.longSpan) * (card.cols - 1)),
+    ));
     for (const front of card.fronts) {
       front.left = colTarget;
       front.right = colTarget;
@@ -2170,8 +2183,11 @@ export class GameView {
       // sides move together and the seam never opens.
       const seamLinks = card.seams[0];
       const anchorLink = card.links[seamLinks[colTarget]];
-      const seamY = (card.restY[anchorLink.a] + card.restY[anchorLink.b]) / 2;
-      const takeTopSide = y >= seamY;
+      const seamAcross = card.horizontal
+        ? (card.restY[anchorLink.a] + card.restY[anchorLink.b]) / 2
+        : (card.restX[anchorLink.a] + card.restX[anchorLink.b]) / 2;
+      const acrossPos = card.horizontal ? y : x;
+      const takeTopSide = acrossPos >= seamAcross;
       for (let col = Math.max(0, colTarget - 1); col <= Math.min(card.cols - 1, colTarget + 1); col += 1) {
         const link = card.links[seamLinks[col]];
         const nodeIndex = takeTopSide ? link.a : link.b;
@@ -2225,13 +2241,6 @@ export class GameView {
       }
     }
     const tearFraction = total > 0 ? broken / total : 0;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i < card.nodeCount; i += 1) {
-      minY = Math.min(minY, card.restY[i]);
-      maxY = Math.max(maxY, card.restY[i]);
-    }
-    const height = Math.max(0.001, maxY - minY);
     let displacement = 0;
     let count = 0;
     for (let i = 0; i < card.nodeCount; i += 1) {
@@ -2239,7 +2248,9 @@ export class GameView {
       displacement += Math.max(0, card.z[i] - card.restZ[i]);
       count += 1;
     }
-    const openGeo = count > 0 ? (displacement / count) / (height * 0.36) : 0;
+    const openGeo = count > 0
+      ? (displacement / count) / (Math.max(0.001, card.acrossSpan) * 0.36)
+      : 0;
     return clamp01(Math.min(tearFraction, openGeo));
   }
 

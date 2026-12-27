@@ -341,8 +341,8 @@ function makeInnerStage(
     box: { width, height, depth },
     boxColor: randomPastelColor(rng),
     ribbon: true,
-    snow: rng() < 0.5,
-    tearOpen: rng() < 0.3,
+    snow: false,
+    tearOpen: rng() < 0.5,
   };
   if (remaining > 1 && rng() < chainChance) {
     stage.inner = makeInnerStage(
@@ -398,7 +398,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const layers = makeLayers(layerCount, rng, lowTier, palette);
   const ribbon = true;
   const snow = rng() < 0.5;
-  const tearOpen = !boxless && rng() < 0.3;
+  const tearOpen = !boxless && rng() < 0.5;
 
   const wantsInnerRoll = rng();
   let inner: BoxStage | undefined;
