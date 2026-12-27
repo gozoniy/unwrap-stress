@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#dedbd5" />
+    <title>Собрать подарок</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <script type="module" crossorigin src="./assets/constructor-CYkdGOK6.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/shareGift-_pxx52-A.js">
+    <link rel="stylesheet" crossorigin href="./assets/constructor-BN_GJGlO.css">
+  </head>
+  <body class="builder-page">
+    <main class="builder">
+      <header class="builder__header">
+        <a class="builder__back" href="./">← К игре</a>
+        <h1>Собрать подарок</h1>
+        <p>Выбери, что внутри и как упаковано, добавь поздравление и получи ссылку, по которой подарок откроет кто угодно.</p>
+      </header>
+
+      <div class="builder__grid">
+        <section class="panel">
+          <h2>Подарок</h2>
+
+          <label class="field">
+            <span>Что внутри</span>
+            <select id="kind"></select>
+          </label>
+
+          <div id="frame-section" class="frame-section">
+            <label class="field">
+              <span>Фото для рамки из набора</span>
+              <select id="meme"></select>
+            </label>
+            <div class="meme-preview-wrap">
+              <img id="meme-preview" class="meme-preview" alt="Превью фото для рамки" />
+            </div>
+            <label class="field file-field">
+              <span>Или загрузи своё фото</span>
+              <input id="photo" type="file" accept="image/*" />
+            </label>
+            <div id="photo-row" class="photo-row" hidden>
+              <img id="photo-preview" class="photo-preview" alt="Загруженное фото" />
+              <button id="photo-clear" class="btn-secondary" type="button">Убрать фото</button>
+            </div>
+            <p class="help">Своё фото автоматически сжимается, чтобы ссылка оставалась рабочей.</p>
+          </div>
+
+          <label class="field">
+            <span>От кого</span>
+            <input id="from" type="text" maxlength="80" placeholder="Например, Аня" />
+          </label>
+
+          <label class="field">
+            <span>Поздравление</span>
+            <textarea id="msg" rows="4" maxlength="800" placeholder="С днём рождения!"></textarea>
+          </label>
+        </section>
+
+        <section class="panel">
+          <h2>Упаковка и коробки</h2>
+
+          <label class="field">
+            <span>Тип обёртки</span>
+            <select id="preset"></select>
+          </label>
+
+          <label class="field">
+            <span>Палитра</span>
+            <select id="palette"></select>
+          </label>
+
+          <label class="field">
+            <span>Узор</span>
+            <select id="pattern"></select>
+          </label>
+
+          <div class="row-two">
+            <label class="field field--color">
+              <span>Цвет коробки</span>
+              <input id="boxColor" type="color" value="#f1efea" />
+            </label>
+            <label class="field">
+              <span>Слоёв обёртки</span>
+              <select id="layers">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Коробок</span>
+              <select id="boxes">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="toggles">
+            <label class="check"><input id="ribbon" type="checkbox" checked /> <span>Лента и бант</span></label>
+            <label class="check"><input id="snow" type="checkbox" /> <span>Снег</span></label>
+            <label class="check"><input id="tearOpen" type="checkbox" /> <span>Отрывная перфорация</span></label>
+            <label id="boxless-row" class="check"><input id="boxless" type="checkbox" /> <span>Без коробки (только картина)</span></label>
+          </div>
+        </section>
+
+        <section class="panel panel--preview">
+          <h2>Превью и ссылка</h2>
+          <div id="gift-preview" class="gift-preview">
+            <div class="gift-preview__bow"></div>
+            <span id="gift-preview-label">Подарок</span>
+          </div>
+          <p id="summary" class="summary"></p>
+
+          <div class="link-row">
+            <input id="link" class="link-input" type="text" readonly aria-label="Ссылка на подарок" />
+            <button id="copy" class="btn-primary" type="button">Скопировать</button>
+          </div>
+          <p id="status" class="status" role="status"></p>
+          <a id="open-link" class="btn-secondary open-link" href="./">Открыть подарок</a>
+          <p class="help">Ссылка содержит все настройки подарка и фото — её можно отправить в мессенджер или соцсеть.</p>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
