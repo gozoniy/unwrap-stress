@@ -306,7 +306,9 @@ export class Solver2D {
     this.grabIndexInternal = index;
     this.grabTargetXInternal = node.x;
     this.grabTargetYInternal = node.y;
-    const radius = 0.24;
+    // Protect a compact patch around the fingertip so the grabbed piece tears
+    // out as a dense flap instead of unravelling into a long toothed trail.
+    const radius = 0.27;
     for (const link of this.links) {
       if (!link.alive) continue;
       const a = this.nodes[link.a];
@@ -399,7 +401,9 @@ export class Solver2D {
       if (positive > a.strain) a.strain = positive;
       if (positive > b.strain) b.strain = positive;
       if (link.shielded) {
-        if (strain >= cfg.snapStrain * 2.4) breaking.push(linkId);
+        // Shielded links still break when overstretched, but with a tighter cap
+        // so the grabbed flap keeps its density near the tension point.
+        if (strain >= Math.min(cfg.snapStrain * 1.25, 0.72)) breaking.push(linkId);
         continue;
       }
       if (strain > cfg.damageStrain) {
