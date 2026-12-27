@@ -581,3 +581,33 @@ body::before {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.webgl-fallback {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--ink);
+  text-align: center;
+  pointer-events: none;
+}
+
+.webgl-fallback h2 {
+  margin: 0;
+  color: var(--pine);
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.webgl-fallback p {
+  max-width: 420px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}

@@ -88,6 +88,9 @@ export class GiftPreview {
 
   private accumulator = 0;
   private lastFrame = performance.now();
+  private active = false;
+  private onScreen = true;
+  private rafId = 0;
 
   constructor(
     container: HTMLElement,
@@ -130,7 +133,38 @@ export class GiftPreview {
       observer.observe(container);
     }
 
-    requestAnimationFrame(this.frame);
+    const syncActivity = (): void => {
+      this.setActive(this.onScreen && document.visibilityState !== 'hidden');
+    };
+    if (typeof IntersectionObserver !== 'undefined') {
+      const observer = new IntersectionObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        this.onScreen = Boolean(entry?.isIntersecting);
+        syncActivity();
+      }, { rootMargin: '100px' });
+      observer.observe(container);
+    } else {
+      syncActivity();
+    }
+    document.addEventListener('visibilitychange', syncActivity);
+  }
+
+  private setActive(active: boolean): void {
+    if (this.active === active) return;
+    this.active = active;
+    if (active) {
+      this.lastFrame = performance.now();
+      this.accumulator = 0;
+      this.requestFrame();
+    } else if (this.rafId !== 0) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+  }
+
+  private requestFrame(): void {
+    if (!this.active || this.rafId !== 0) return;
+    this.rafId = requestAnimationFrame(this.frame);
   }
 
   setGift(gift: GiftSpec): void {
@@ -542,6 +576,8 @@ export class GiftPreview {
   };
 
   private readonly frame = (now: number): void => {
+    this.rafId = 0;
+    if (!this.active) return;
     const rawDt = (now - this.lastFrame) / 1000;
     this.lastFrame = now;
     const dt = Math.min(Math.max(rawDt, 0), 0.1);
@@ -604,6 +640,6 @@ export class GiftPreview {
       this.openGift();
     }
     this.view.render();
-    requestAnimationFrame(this.frame);
+    this.requestFrame();
   };
 }

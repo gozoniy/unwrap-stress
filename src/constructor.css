@@ -427,6 +427,21 @@ html, body {
   opacity: 0;
 }
 
+.preview-stage.is-unavailable {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.preview-fallback {
+  max-width: 420px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
+}
+
 .preview-panel__actions {
   display: flex;
   flex-wrap: wrap;

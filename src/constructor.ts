@@ -642,5 +642,18 @@ openLink.addEventListener('click', () => {
 fillSelects();
 renderBoxes();
 syncFrameSection();
-preview = new GiftPreview(previewStage, previewHint, previewReset, previewFinish);
+try {
+  preview = new GiftPreview(previewStage, previewHint, previewReset, previewFinish);
+} catch (error) {
+  console.error('Не удалось запустить 3D-превью', error);
+  previewStage.classList.add('is-unavailable');
+  previewStage.textContent = '';
+  previewStage.append(makeElement(
+    'div',
+    'preview-fallback',
+    '3D-превью недоступно на этом устройстве. Настройки и ссылку на подарок можно использовать как обычно.',
+  ));
+  previewReset.hidden = true;
+  previewFinish.hidden = true;
+}
 updateLink(true);

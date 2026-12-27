@@ -81,7 +81,22 @@ function detectLowTier(): boolean {
 }
 
 const quality = { low: detectLowTier() };
-const view = new GameView(app);
+let view: GameView;
+try {
+  view = new GameView(app);
+} catch (error) {
+  console.error('Не удалось запустить 3D-сцену', error);
+  app.textContent = '';
+  const fallback = document.createElement('div');
+  fallback.className = 'webgl-fallback';
+  const title = document.createElement('h2');
+  title.textContent = 'Не удалось запустить 3D';
+  const text = document.createElement('p');
+  text.textContent = 'Похоже, на этом устройстве недоступен WebGL. Попробуй открыть игру в другом браузере или включить аппаратное ускорение.';
+  fallback.append(title, text);
+  app.append(fallback);
+  throw error;
+}
 view.setQuality(quality.low);
 
 // iOS Safari can still rubber-band or scroll the page on swipes even with

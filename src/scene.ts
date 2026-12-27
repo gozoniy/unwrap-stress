@@ -12,6 +12,7 @@ const UNDERLAYER_Z = -0.0015;
 const LID_Z = -0.014;
 const LID_LIFT = 0.06;
 const INNER_INSET = 0.018;
+const BOXLESS_SHELL_DEPTH = 0.112;
 const FRINGE_SEGMENTS = 6;
 const FRINGE_RINGS = 3;
 const FRINGE_STYLES = 4;
@@ -2951,7 +2952,7 @@ export class GameView {
       // Boxless painting is wrapped into a thin parcel: the same wrap texture
       // also covers its side walls and bottom while the film is on.
       const shell = new THREE.Group();
-      const shellDepth = 0.112;
+      const shellDepth = BOXLESS_SHELL_DEPTH;
       const addShellWall = (
         geometry: THREE.BufferGeometry,
         x: number,
@@ -4305,10 +4306,13 @@ export class GameView {
     );
 
     // Thin ribbon bands continue down the four side walls of the gift.
+    // A boxless painting is wrapped in a thin parcel instead of the full box,
+    // so its side ribbons must use the parcel thickness rather than box.depth.
+    const sideDepth = this.gift.boxless ? BOXLESS_SHELL_DEPTH : d;
     const addSideBand = (
       bx: number, by: number, bw: number, bh: number, topZ: number,
     ): void => {
-      const depth = d + topZ;
+      const depth = sideDepth + topZ;
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, depth), material);
       mesh.position.set(bx, by, topZ - depth / 2);
       mesh.renderOrder = 5;
