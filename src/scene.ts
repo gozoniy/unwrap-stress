@@ -2699,7 +2699,7 @@ export class GameView {
       uniforms: {
         uTime: { value: this.holoTime },
         uOpacity: { value: 1 },
-        uStrength: { value: 0.82 },
+        uStrength: { value: 0.78 },
         uNormalOffset: { value: options.normalOffset },
       },
       vertexShader: `
@@ -2734,12 +2734,13 @@ export class GameView {
           vec3 rainbow = 0.5 + 0.5 * cos(
             6.2831853 * (vec3(0.0, 0.33, 0.67) + shift * 1.15 + facing * 0.35)
           );
-          // Muted pastel hologram instead of harsh saturated colors.
-          rainbow = clamp(mix(vec3(0.72), rainbow, 0.88), 0.0, 1.0);
-          vec3 tint = mix(vec3(0.62, 0.8, 0.95), vec3(0.85, 0.68, 0.96), band2);
-          vec3 color = mix(rainbow, tint, 0.42);
+          // Bright pastel hologram: never darker than the wrapper, so it
+          // tints/sheens instead of turning into muddy bald patches.
+          vec3 pastel = mix(vec3(0.93, 0.95, 1.0), rainbow, 0.34);
+          vec3 tint = mix(vec3(0.72, 0.92, 1.0), vec3(0.95, 0.8, 1.0), band2);
+          vec3 color = mix(pastel, tint, 0.35);
           float alpha = uStrength * uOpacity
-            * (0.055 + 0.28 * pow(band, 1.7))
+            * (0.075 + 0.27 * pow(band, 1.7))
             * (0.85 + 0.3 * (1.0 - facing));
           gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.7));
           #include <colorspace_fragment>
@@ -2802,6 +2803,7 @@ export class GameView {
     this.underlayerMaterial = material;
     const holo = this.createHoloOverlay(underlayerGeometry, {
       normalOffset: 0.0009,
+      depthTest: false,
       zOffset: UNDERLAYER_Z,
     });
     holo.mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
