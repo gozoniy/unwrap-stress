@@ -831,6 +831,8 @@ interface WallCardState {
   grabOffX: Float32Array;
   grabOffY: Float32Array;
   links: WallCardLink[];
+  seams: number[][];
+  fronts: Array<{ left: number; right: number }>;
   geometry: THREE.BufferGeometry;
   position: THREE.BufferAttribute;
   mesh: THREE.Mesh;
@@ -1162,6 +1164,7 @@ export class GameView {
   private wallDragDy = 0;
   private wallCardActive = false;
   private wallCardElapsed = 0;
+  private wallCardBreakTimer = 0;
 
   private wrapperMesh: THREE.Mesh | null = null;
   private wrapperGeometry: THREE.BufferGeometry | null = null;
@@ -1659,52 +1662,35 @@ export class GameView {
     const regionRows = rowsRegion * 3;
     const nodeCount = regionRows * cols;
 
-    // Random double perforation: a wavy 1-2 cm strip at a random height.
-    const stripCenter = (Math.random() - 0.5) * h * 0.34;
-    const stripHeight = 0.09 + Math.random() * 0.05;
-    const topY: number[] = [];
-    const bottomY: number[] = [];
-    const phase = Math.random() * Math.PI * 2;
-    const phase2 = Math.random() * Math.PI * 2;
-    for (let col = 0; col < cols; col += 1) {
-      const u = col / Math.max(1, colsSeg);
-      const waviness = 0.012 * Math.sin(u * Math.PI * 2 * 1.6 + phase)
-        + 0.007 * Math.sin(u * Math.PI * 2 * 3.4 + phase2)
-        + (Math.random() - 0.5) * 0.012;
-      const waviness2 = 0.011 * Math.sin(u * Math.PI * 2 * 1.3 + phase2)
-        + 0.007 * Math.sin(u * Math.PI * 2 * 3.1 + phase)
-        + (Math.random() - 0.5) * 0.012;
-      topY.push(stripCenter + stripHeight / 2 + waviness);
-      bottomY.push(Math.min(
-        topY[col] - 0.045,
-        stripCenter - stripHeight / 2 + waviness2,
-      ));
-    }
+    // Straight perforation; double only sometimes, with a wider 1-2 cm strip.
+    const doubleLine = Math.random() < 0.36;
+    const stripCenter = (Math.random() - 0.5) * h * 0.3;
+    const stripHeight = doubleLine ? 0.09 + Math.random() * 0.045 : 0.024;
+    const topSeamY = stripCenter + stripHeight / 2;
+    const bottomSeamY = stripCenter - stripHeight / 2;
 
     const restX = new Float32Array(nodeCount);
     const restY = new Float32Array(nodeCount);
     const restZ = new Float32Array(nodeCount).fill(LID_Z);
-    const rowBaseY = (row: number, col: number): number => {
-      const seamTop = topY[col];
-      const seamBottom = bottomY[col];
+    const rowBaseY = (row: number): number => {
       if (row < rowsRegion) {
         const t = row / (rowsRegion - 1);
-        return h / 2 + (seamTop - h / 2) * t;
+        return h / 2 + (topSeamY - h / 2) * t;
       }
       if (row < rowsRegion * 2) {
         const r = row - rowsRegion;
         const t = r / (rowsRegion - 1);
-        return seamTop + (seamBottom - seamTop) * t;
+        return topSeamY + (bottomSeamY - topSeamY) * t;
       }
       const r = row - rowsRegion * 2;
       const t = r / (rowsRegion - 1);
-      return seamBottom + (-h / 2 - seamBottom) * t;
+      return bottomSeamY + (-h / 2 - bottomSeamY) * t;
     };
     for (let row = 0; row < regionRows; row += 1) {
       for (let col = 0; col < cols; col += 1) {
         const index = row * cols + col;
         restX[index] = -w / 2 + (col / colsSeg) * w;
-        restY[index] = rowBaseY(row, col);
+        restY[index] = rowBaseY(row);
         restZ[index] = LID_Z;
       }
     }
@@ -1725,13 +1711,9 @@ export class GameView {
         const isBottom = row >= rowsRegion * 2;
         const onSide = col === 0 || col === colsSeg;
         const atHorizontalEdge = (isTop && row === 0) || (isBottom && row === regionRows - 1);
-        const atRegionInnerEdge = !isStripRow && !atHorizontalEdge
-          && ((isTop && row < rowsRegion - 1) || (isBottom && row > rowsRegion * 2));
-        if (atHorizontalEdge || (onSide && (isTop || isBottom) && atRegionInnerEdge)) {
+        if (atHorizontalEdge || (onSide && (isTop || isBottom))) {
           pinned[index] = 1;
         }
-        // Pin the side edge of fixed card regions up to the perforation seam.
-        if (onSide && (isTop || isBottom)) pinned[index] = 1;
       }
     }
 
@@ -1765,29 +1747,33 @@ export class GameView {
           }
         }
       }
-      // Long cross-links keep each cardboard piece stiff like cardboard.
-      const first = rowStart * cols;
-      const lastRow = (rowStart + rowsRegion - 1) * cols;
-      addInternal(first, lastRow + colsSeg);
-      addInternal(first + colsSeg, lastRow);
-      addInternal(first, lastRow);
-      addInternal(first + colsSeg, lastRow + colsSeg);
+      if (region !== 1) {
+        const first = rowStart * cols;
+        const lastRow = (rowStart + rowsRegion - 1) * cols;
+        addInternal(first, lastRow + colsSeg);
+        addInternal(first + colsSeg, lastRow);
+        addInternal(first, lastRow);
+        addInternal(first + colsSeg, lastRow + colsSeg);
+      }
     }
-    // Two weak perforated seams: top piece <-> strip and strip <-> bottom piece.
+    const seams: number[][] = [];
     for (const seamRow of [rowsRegion - 1, rowsRegion * 2 - 1]) {
+      const seamLinks: number[] = [];
       for (let col = 0; col < cols; col += 1) {
         const a = seamRow * cols + col;
         const b = (seamRow + 1) * cols + col;
+        seamLinks.push(links.length);
         links.push({
           a,
           b,
           rest: 0,
           alive: true,
           weak: true,
-          tearGap: 0.045 + Math.random() * 0.05,
+          tearGap: 0.16 + Math.random() * 0.08,
           damage: 0,
         });
       }
+      seams.push(seamLinks);
     }
 
     const positions = new Float32Array(nodeCount * 3);
@@ -1823,13 +1809,25 @@ export class GameView {
     geometry.addGroup(0, bodyIndices.length, 0);
     geometry.addGroup(bodyIndices.length, stripIndices.length, 1);
     const baseCanvas = this.surface.boxMap.image as HTMLCanvasElement;
-    const topPath: Array<[number, number]> = [];
-    const bottomPath: Array<[number, number]> = [];
-    for (let col = 0; col < colsSeg; col += 1) {
-      topPath.push([-w / 2 + (col / colsSeg) * w, topY[col]]);
-      bottomPath.push([-w / 2 + (col / colsSeg) * w, bottomY[col]]);
+    const seamPaths: Array<Array<[number, number]>> = [];
+    if (doubleLine) {
+      const topPath: Array<[number, number]> = [];
+      const bottomPath: Array<[number, number]> = [];
+      for (let col = 0; col < colsSeg; col += 1) {
+        const xCoord = -w / 2 + (col / colsSeg) * w;
+        topPath.push([xCoord, topSeamY]);
+        bottomPath.push([xCoord, bottomSeamY]);
+      }
+      seamPaths.push(topPath, bottomPath);
+    } else {
+      const path: Array<[number, number]> = [];
+      const centerY = (topSeamY + bottomSeamY) / 2;
+      for (let col = 0; col < colsSeg; col += 1) {
+        path.push([-w / 2 + (col / colsSeg) * w, centerY]);
+      }
+      seamPaths.push(path);
     }
-    const stripTexture = createPerforatedStripTexture(baseCanvas, [topPath, bottomPath]);
+    const stripTexture = createPerforatedStripTexture(baseCanvas, seamPaths);
     this.wallCardTexture = stripTexture;
     const bodyMaterial = new THREE.MeshStandardMaterial({
       color: boxColor,
@@ -1871,6 +1869,8 @@ export class GameView {
       grabOffX: new Float32Array(nodeCount),
       grabOffY: new Float32Array(nodeCount),
       links,
+      seams,
+      fronts: seams.map(() => ({ left: 0, right: 0 })),
       geometry,
       position,
       mesh,
@@ -1887,7 +1887,7 @@ export class GameView {
     card.geometry.computeVertexNormals();
   }
 
-  private stepWallCard(returning = false): void {
+  private stepWallCard(returning = false, dt = 1 / 60): void {
     const card = this.wallCard;
     if (!card) return;
     const damping = 0.91;
@@ -1966,6 +1966,42 @@ export class GameView {
     }
 
     if (!returning) {
+      this.wallCardBreakTimer = Math.max(0, this.wallCardBreakTimer - dt);
+      const clampedDt = Math.min(2.2, Math.max(0.35, dt * 60));
+      const candidates: Array<{ seamIndex: number; col: number; link: WallCardLink }> = [];
+      for (let seamIndex = 0; seamIndex < card.seams.length; seamIndex += 1) {
+        const front = card.fronts[seamIndex];
+        const cols = new Set<number>();
+        if (front.left >= 0 && front.left < card.cols) cols.add(front.left);
+        if (front.right >= 0 && front.right < card.cols) cols.add(front.right);
+        for (const col of cols) {
+          const link = card.links[card.seams[seamIndex][col]];
+          if (!link.alive) continue;
+          const a = link.a;
+          const b = link.b;
+          const gap = Math.hypot(card.x[b] - card.x[a], card.y[b] - card.y[a], card.z[b] - card.z[a]);
+          if (gap > 0.005) {
+            link.damage += Math.min(0.55, (gap - 0.005) * 7.0 * clampedDt);
+          }
+          if (gap > link.tearGap) link.damage = 1;
+          if (link.damage >= 1) candidates.push({ seamIndex, col, link });
+        }
+      }
+      if (this.wallCardBreakTimer <= 0 && candidates.length > 0) {
+        candidates.sort((a, b) => b.link.damage - a.link.damage);
+        const chosen = candidates[0];
+        chosen.link.alive = false;
+        this.wallCardBreakTimer = 0.04;
+        const front = card.fronts[chosen.seamIndex];
+        if (front.left === chosen.col && front.right === chosen.col) {
+          front.left = chosen.col - 1;
+          front.right = chosen.col + 1;
+        } else if (front.left === chosen.col) {
+          front.left = chosen.col - 1;
+        } else if (front.right === chosen.col) {
+          front.right = chosen.col + 1;
+        }
+      }
       for (const link of card.links) {
         if (!link.weak || !link.alive) continue;
         const a = link.a;
@@ -1974,17 +2010,6 @@ export class GameView {
         const dy = card.y[b] - card.y[a];
         const dz = card.z[b] - card.z[a];
         const gap = Math.hypot(dx, dy, dz);
-        if (gap > link.tearGap) {
-          link.alive = false;
-          continue;
-        }
-        if (gap > 0.009) {
-          link.damage += (gap - 0.009) * 7.2;
-          if (link.damage >= 1) {
-            link.alive = false;
-            continue;
-          }
-        }
         if (gap > 1e-6) {
           const aFree = !card.pinned[a];
           const bFree = !card.pinned[b];
@@ -2020,10 +2045,18 @@ export class GameView {
     this.wallDragDy = 0;
     this.wallCardActive = false;
     this.wallCardElapsed = 0;
+    this.wallCardBreakTimer = 0;
     const card = this.wallCard;
     card.grabbed.fill(0);
     const width = (this.gift?.box.width ?? 1.2);
-    const colTarget = Math.round(((x + width / 2) / width) * (card.cols - 1));
+    const colTarget = Math.max(0, Math.min(card.cols - 1, Math.round(((x + width / 2) / width) * (card.cols - 1))));
+    for (const front of card.fronts) {
+      front.left = colTarget;
+      front.right = colTarget;
+    }
+    for (const link of card.links) {
+      if (link.weak) link.damage = 0;
+    }
     const between = (col: number): boolean => Math.abs(col - colTarget) <= 1;
     let grabbedAny = false;
     for (let i = 0; i < card.nodeCount; i += 1) {
@@ -2102,6 +2135,7 @@ export class GameView {
     this.wallMode = 'opening';
     this.wallT = 0;
     this.wallCardElapsed = 0;
+    this.wallCardBreakTimer = 0;
     this.wallFrom.copy(this.wallOffset);
     const length = Math.hypot(dx, dy);
     let ux = 1;
@@ -2333,7 +2367,7 @@ export class GameView {
       const card = this.wallCard;
       if (this.wallMode === 'returning') {
         this.wallT += dt;
-        this.stepWallCard(true);
+        this.stepWallCard(true, dt);
         let maxOffset = 0;
         for (let i = 0; i < card.nodeCount; i += 1) {
           maxOffset = Math.max(
@@ -2366,13 +2400,13 @@ export class GameView {
         return;
       }
       if (this.wallMode === 'dragging') {
-        if (this.wallCardActive) this.stepWallCard(false);
+        if (this.wallCardActive) this.stepWallCard(false, dt);
         return;
       }
       if (this.wallMode === 'opening') {
         this.wallT += dt;
         this.wallCardElapsed += dt;
-        this.stepWallCard(false);
+        this.stepWallCard(false, dt);
         if (this.wallCardElapsed >= 2.2) {
           this.wallMode = 'idle';
         }
