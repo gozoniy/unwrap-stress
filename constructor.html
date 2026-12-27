@@ -7,10 +7,10 @@
     <meta name="description" content="Build a gift: choose a frame, wrapping, boxes and a message, then get a shareable link." data-i18n-content="meta.constructorDescription" />
     <title data-i18n="meta.constructorTitle">Build a gift</title>
     <link rel="preconnect" href="https://mc.yandex.ru" crossorigin />
-    <script type="module" crossorigin src="./assets/constructor-Dy51x8vy.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/i18n-B18GWhS3.js">
+    <script type="module" crossorigin src="./assets/constructor-BvGdbtSe.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/i18n-Ci1w94XK.js">
     <link rel="modulepreload" crossorigin href="./assets/audio-lV62gWnm.js">
-    <link rel="stylesheet" crossorigin href="./assets/constructor-DX6pKGbl.css">
+    <link rel="stylesheet" crossorigin href="./assets/constructor-Bhb48vJJ.css">
   </head>
   <body class="builder-page">
     <main class="builder">
@@ -40,15 +40,21 @@
             <div class="meme-preview-wrap">
               <img id="meme-preview" class="meme-preview" alt="Frame photo preview" data-i18n-alt="constructor.framePreviewAlt" />
             </div>
+            <label class="field">
+              <span data-i18n="constructor.photoUrlLabel">Or paste an image link</span>
+              <input id="photo-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/photo.jpg" data-i18n-placeholder="constructor.photoUrlPlaceholder" />
+            </label>
+            <p class="help" data-i18n="constructor.photoUrlHelp">Paste a direct link to an image (https://…). It is stored in the gift instead of the file, so the host must allow embedding (CORS).</p>
+            <p id="photo-status" class="help photo-status" role="status" hidden></p>
             <label class="field file-field">
-              <span data-i18n="constructor.uploadPhoto">Or upload your own photo</span>
+              <span data-i18n="constructor.uploadPhoto">Or upload your own photo (fallback)</span>
               <input id="photo" type="file" accept="image/*" />
             </label>
+            <p class="help" data-i18n="constructor.photoHelp">An uploaded file is compressed and encoded into the link as a fallback if you cannot use an image link.</p>
             <div id="photo-row" class="photo-row" hidden>
-              <img id="photo-preview" class="photo-preview" alt="Uploaded photo" data-i18n-alt="constructor.uploadedPhotoAlt" />
+              <img id="photo-preview" class="photo-preview" alt="Selected photo" data-i18n-alt="constructor.uploadedPhotoAlt" />
               <button id="photo-clear" class="btn-secondary" type="button" data-i18n="constructor.removePhoto">Remove photo</button>
             </div>
-            <p class="help" data-i18n="constructor.photoHelp">Your photo is compressed automatically so the link keeps working.</p>
           </div>
 
           <label class="field">
