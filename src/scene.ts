@@ -1527,6 +1527,7 @@ export class GameView {
   private itemGroup: THREE.Group | null = null;
   private itemTilt: THREE.Group | null = null;
   private itemIsPainting = false;
+  private itemRevealAllowed = false;
   private frontPanel: THREE.Mesh | null = null;
   private underlayerMesh: THREE.Mesh | null = null;
   private underlayerMaterial: THREE.MeshStandardMaterial | null = null;
@@ -1927,6 +1928,7 @@ export class GameView {
     this.itemGroup = null;
     this.itemTilt = null;
     this.itemIsPainting = false;
+    this.itemRevealAllowed = false;
     this.frontPanel = null;
     this.boxWallMaterial = null;
     this.boxUnwrapPending = false;
@@ -3130,6 +3132,7 @@ export class GameView {
       this.revealDelay = Math.max(0, this.revealDelay - dt);
       return;
     }
+    if (this.itemRevealAllowed) this.itemGroup.visible = true;
     this.revealTime += dt;
     const t = this.revealTime;
     const move = easeOutCubic(t / 0.72);
@@ -3543,7 +3546,10 @@ export class GameView {
     itemMount.scale.setScalar(this.itemStartScale);
     itemMount.add(itemTilt);
     // With a second box inside, the outer gift item must never be shown.
-    itemMount.visible = !gift.inner;
+    // Inside a normal box the item also stays hidden until the lid is gone,
+    // so its frame can never show through the closed box or its film.
+    this.itemRevealAllowed = !gift.inner;
+    itemMount.visible = boxless && !gift.inner;
     root.add(itemMount);
 
     // Show the wrapped nested box sitting inside the outer box as soon as the
@@ -5186,6 +5192,7 @@ export class GameView {
     this.itemGroup = null;
     this.itemTilt = null;
     this.itemIsPainting = false;
+    this.itemRevealAllowed = false;
     this.frontPanel = null;
     this.boxWallMaterial = null;
     this.boxlessShell = null;
