@@ -74,6 +74,7 @@ function finalStageGift(gift: GiftSpec): GiftSpec {
       ribbon: inner.ribbon,
       ribbonStyle: inner.ribbonStyle,
       ribbonColor: inner.ribbonColor,
+      ribbonAccentColor: inner.ribbonAccentColor,
       snow: inner.snow,
       boxless: false,
       tearOpen: inner.tearOpen,

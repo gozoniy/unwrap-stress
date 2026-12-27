@@ -17,6 +17,8 @@ export interface SharedGiftLayerConfig {
   preset: PresetId;
   palette: string;
   pattern: WrapperPattern;
+  /** Per-layer UV offset for printed patterns; optional for older v1/v2 links. */
+  shift?: [number, number];
 }
 
 export interface SharedGiftBoxConfig {
@@ -88,13 +90,25 @@ function sanitizePreset(value: unknown, fallback: PresetId = PRESET_IDS[0]): Pre
   return PRESET_IDS.includes(value as PresetId) ? value as PresetId : fallback;
 }
 
+function sanitizeShift(value: unknown): [number, number] | undefined {
+  if (!Array.isArray(value) || value.length < 2) return undefined;
+  const x = Number(value[0]);
+  const y = Number(value[1]);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  const wrap = (n: number): number => ((n % 1) + 1) % 1;
+  return [wrap(x), wrap(y)];
+}
+
 function sanitizeLayer(input: unknown): SharedGiftLayerConfig {
   const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {};
-  return {
+  const layer: SharedGiftLayerConfig = {
     preset: sanitizePreset(raw.preset),
     palette: sanitizePaletteName(raw.palette),
     pattern: sanitizePattern(raw.pattern),
   };
+  const shift = sanitizeShift(raw.shift);
+  if (shift) layer.shift = shift;
+  return layer;
 }
 
 function sanitizeBox(input: unknown): SharedGiftBoxConfig {
@@ -229,6 +243,7 @@ function makeLayers(box: SharedGiftBoxConfig): WrapperSpec[] {
     pins: 'perimeter',
     lowTier: false,
     pattern: layer.pattern,
+    patternShift: layer.shift,
   }));
 }
 
@@ -266,6 +281,7 @@ function buildInnerStage(
     ribbon: config.ribbon,
     ribbonStyle: ribbonLook.style,
     ribbonColor: ribbonLook.color,
+    ribbonAccentColor: ribbonLook.accent,
     snow: false,
     tearOpen: config.tearOpen,
   };
@@ -308,6 +324,7 @@ export function giftFromSharedConfig(config: SharedGiftConfig): GiftSpec {
     ribbon: config.ribbon,
     ribbonStyle: ribbonLook.style,
     ribbonColor: ribbonLook.color,
+    ribbonAccentColor: ribbonLook.accent,
     snow: config.snow,
     boxless,
     inner,

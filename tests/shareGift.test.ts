@@ -123,6 +123,20 @@ describe('shared gift links', () => {
     expect(gift.ribbonColor).toBeTypeOf('number');
   });
 
+  it('preserves per-layer pattern shifts and supplies deterministic ribbon looks', () => {
+    const decoded = sanitizeSharedGift({
+      ...v2Config,
+      boxes: [{
+        color: '#1f2225',
+        layers: [{ preset: 'mattePaper', palette: 'burgundy', pattern: 'stars', shift: [0.25, 0.75] }],
+      }],
+    })!;
+    expect(decoded.boxes[0].layers[0].shift).toEqual([0.25, 0.75]);
+    const gift = giftFromSharedConfig(decoded);
+    expect(gift.layers[0].patternShift).toEqual([0.25, 0.75]);
+    expect(gift.ribbonStyle).toBeTruthy();
+  });
+
   it('keeps boxless gifts single-stage without box depth flags', () => {
     const decoded = sanitizeSharedGift({
       ...v2Config,

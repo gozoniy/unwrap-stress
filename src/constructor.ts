@@ -132,6 +132,7 @@ function makeRandomLayer(
     preset,
     palette,
     pattern: pick(PATTERNS),
+    shift: [Math.random(), Math.random()],
   };
 }
 
@@ -149,7 +150,7 @@ function createRandomBox(avoidPalette?: string): SharedGiftBoxConfig {
 
 let boxConfigs: SharedGiftBoxConfig[] = [{
   color: '#f1efea',
-  layers: [{ preset: 'mirrorFoil', palette: 'ruby', pattern: 'plain' }],
+  layers: [{ preset: 'mirrorFoil', palette: 'ruby', pattern: 'plain', shift: [0.17, 0.36] }],
 }];
 let customPhotoDataUrl: string | null = null;
 let photoLoadToken = 0;
@@ -367,6 +368,7 @@ function readConfig(): SharedGiftConfig {
         preset: layer.preset,
         palette: layer.palette,
         pattern: layer.pattern,
+        ...(layer.shift ? { shift: [layer.shift[0], layer.shift[1]] as [number, number] } : {}),
       })),
     })),
     snow: snowInput.checked,

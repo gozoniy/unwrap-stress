@@ -204,6 +204,57 @@ function applyWorldUv(geometry: THREE.BufferGeometry): void {
   uv.needsUpdate = true;
 }
 
+function applyBoxWallUv(
+  geometry: THREE.BufferGeometry,
+  x: number,
+  y: number,
+  _z: number,
+  rx = 0,
+  ry = 0,
+): void {
+  const position = geometry.getAttribute('position');
+  const uv = geometry.getAttribute('uv');
+  if (!position || !uv) return;
+  const euler = new THREE.Euler(rx, ry, 0);
+  const vertex = new THREE.Vector3();
+  for (let i = 0; i < position.count; i += 1) {
+    vertex.set(position.getX(i), position.getY(i), position.getZ(i)).applyEuler(euler);
+    uv.setXY(
+      i,
+      0.5 + (vertex.x + x) / UV_SPAN_X,
+      0.5 + (vertex.y + y) / UV_SPAN_Y,
+    );
+  }
+  uv.needsUpdate = true;
+}
+
+/** Bakes a simple soft top-to-bottom shading gradient into wall vertex colors. */
+function applyBoxShadingGradient(
+  geometry: THREE.BufferGeometry,
+  _x: number,
+  _y: number,
+  z: number,
+  rx: number,
+  ry: number,
+  depthSpan: number,
+): void {
+  const position = geometry.getAttribute('position');
+  if (!position) return;
+  const colors = new Float32Array(position.count * 3);
+  const euler = new THREE.Euler(rx, ry, 0);
+  const vertex = new THREE.Vector3();
+  for (let i = 0; i < position.count; i += 1) {
+    vertex.set(position.getX(i), position.getY(i), position.getZ(i)).applyEuler(euler);
+    const localZ = vertex.z + z;
+    const t = clamp01(-localZ / Math.max(0.001, depthSpan));
+    const shade = 1 - 0.26 * Math.pow(t, 1.15);
+    colors[i * 3] = shade;
+    colors[i * 3 + 1] = shade;
+    colors[i * 3 + 2] = shade;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
 function applyBoxWorldUv(geometry: THREE.BufferGeometry): void {
   const position = geometry.getAttribute('position');
   const normal = geometry.getAttribute('normal');
@@ -722,6 +773,8 @@ function createPatternedMap(
   pattern: WrapperPattern,
   baseColor: number,
   darkInk = false,
+  shiftX = 0,
+  shiftY = 0,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = baseCanvas.width;
@@ -735,7 +788,23 @@ function createPatternedMap(
   ctx.fillStyle = `#${baseColor.toString(16).padStart(6, '0')}`;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.globalCompositeOperation = 'source-over';
-  drawWrapperPattern(ctx, canvas.width, pattern, darkInk);
+
+  // Draw the pattern in its logical 256x256 space, then tile it with a random
+  // per-sheet offset so identical patterns do not line up between layers.
+  const patternCanvas = document.createElement('canvas');
+  patternCanvas.width = 256;
+  patternCanvas.height = 256;
+  const patternCtx = patternCanvas.getContext('2d');
+  if (!patternCtx) throw new Error('2D context is unavailable');
+  drawWrapperPattern(patternCtx, 256, pattern, darkInk);
+  const size = canvas.width;
+  const ox = ((((shiftX % 1) + 1) % 1) * size);
+  const oy = ((((shiftY % 1) + 1) % 1) * size);
+  for (let ty = -1; ty <= 1; ty += 1) {
+    for (let tx = -1; tx <= 1; tx += 1) {
+      ctx.drawImage(patternCanvas, tx * size + ox, ty * size + oy, size, size);
+    }
+  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.ClampToEdgeWrapping;
@@ -834,6 +903,46 @@ function createPlaidRibbonTexture(color: number): THREE.CanvasTexture {
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(6, 1);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function createStripedRibbonTexture(color: number, accentColor: number): THREE.CanvasTexture {
+  const width = 128;
+  const height = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.scale(2, 2);
+  const toCss = (value: number): string => `#${value.toString(16).padStart(6, '0')}`;
+  ctx.fillStyle = toCss(accentColor);
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = toCss(color);
+  const stripe = 22;
+  const gap = 30;
+  for (let x = -height; x < width + height; x += gap) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + stripe, 0);
+    ctx.lineTo(x + stripe + height * 0.55, height);
+    ctx.lineTo(x + height * 0.55, height);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Soft silk highlight across the striped ribbon.
+  const highlight = ctx.createLinearGradient(0, 0, 0, height);
+  highlight.addColorStop(0, 'rgba(255, 255, 255, 0.26)');
+  highlight.addColorStop(0.45, 'rgba(255, 255, 255, 0.04)');
+  highlight.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+  ctx.fillStyle = highlight;
+  ctx.fillRect(0, 0, width, height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(5, 1);
   texture.anisotropy = 4;
   return texture;
 }
@@ -1446,6 +1555,9 @@ export class GameView {
   private snowLastGrabY: number | null = null;
   private ribbonGroup: THREE.Group | null = null;
   private ribbonMaterial: THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial | null = null;
+  private ribbonShadowGroup: THREE.Group | null = null;
+  private ribbonShadowMaterial: THREE.MeshBasicMaterial | null = null;
+  private ribbonShadowSoftMaterial: THREE.MeshBasicMaterial | null = null;
   private fringeMesh: THREE.Mesh | null = null;
   private fringeMaterial: THREE.MeshStandardMaterial | null = null;
   private fringeGeometry: THREE.BufferGeometry | null = null;
@@ -1491,6 +1603,7 @@ export class GameView {
   }> = [];
   private wrapperPreset: WrapperPreset | null = null;
   private wrapperPattern: WrapperPattern = 'plain';
+  private wrapperPatternShift: [number, number] = [0, 0];
   private ribbonMode: 'gone' | 'idle' | 'dragging' | 'returning' | 'torn' = 'gone';
   private ribbonT = 0;
   private readonly ribbonOffset = new THREE.Vector2();
@@ -1874,7 +1987,7 @@ export class GameView {
       transparent: true,
       vertexColors: true,
       side: THREE.DoubleSide,
-    }, spec.pattern);
+    }, spec.pattern, spec.patternShift);
     this.shimmerLevel = shimmerLevelForKind(preset.look.kind);
     const physical = material instanceof THREE.MeshPhysicalMaterial ? material : null;
     this.pbrDebug = {
@@ -1921,6 +2034,7 @@ export class GameView {
     this.wrapperPalette = palette;
     this.wrapperPreset = preset;
     this.wrapperPattern = spec.pattern;
+    this.wrapperPatternShift = spec.patternShift ?? [0, 0];
     this.wrapperSolver = solver;
     this.wrapperIndexVersion = solver.geometryVersion;
     this.fringeEdges = [];
@@ -2601,6 +2715,7 @@ export class GameView {
   openWall(dx: number, dy: number): void {
     if (!this.frontPanel || this.wallMode === 'opening') return;
     this.wallMode = 'opening';
+    if (this.innerPreview) this.innerPreview.visible = true;
     this.wallT = 0;
     this.wallCardElapsed = 0;
     this.wallCardBreakTimer = 0;
@@ -3214,9 +3329,9 @@ export class GameView {
     this.boxlessShell = null;
     coverMat = this.createCoverMaterial(preset, palette, {
       transparent: false,
-      vertexColors: false,
+      vertexColors: true,
       side: THREE.FrontSide,
-    }, outerSpec.pattern);
+    }, outerSpec.pattern, outerSpec.patternShift);
     const wrapMat = coverMat;
 
     if (boxless) {
@@ -3232,7 +3347,8 @@ export class GameView {
         rx = 0,
         ry = 0,
       ): void => {
-        applyWorldUv(geometry);
+        applyBoxWallUv(geometry, x, y, z, rx, ry);
+        applyBoxShadingGradient(geometry, x, y, z, rx, ry, shellDepth);
         const mesh = new THREE.Mesh(geometry, wrapMat);
         mesh.position.set(x, y, z);
         mesh.rotation.set(rx, ry, 0);
@@ -3274,7 +3390,12 @@ export class GameView {
         ry = 0,
         cast = true,
       ): THREE.Mesh => {
-        applyWorldUv(geometry);
+        if (material === wrapMat) {
+          applyBoxWallUv(geometry, x, y, z, rx, ry);
+          applyBoxShadingGradient(geometry, x, y, z, rx, ry, d);
+        } else {
+          applyWorldUv(geometry);
+        }
         const mesh = new THREE.Mesh(geometry, material);
         mesh.position.set(x, y, z);
         mesh.rotation.set(rx, ry, 0);
@@ -3289,6 +3410,22 @@ export class GameView {
       addPlane(new THREE.PlaneGeometry(d, h), wrapMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2);
       addPlane(new THREE.PlaneGeometry(d, h), wrapMat, w / 2, 0, -d / 2, 0, Math.PI / 2);
       addPlane(new THREE.PlaneGeometry(w, h), wrapMat, 0, 0, -d, 0, Math.PI);
+
+      // Permanent cardboard rim around the front opening: closes the wall
+      // thickness so an opened or torn lid never reveals a see-through gap,
+      // especially on the hinge side of the punch-open card.
+      const rimMat = new THREE.MeshStandardMaterial({
+        color: gift.boxColor,
+        map: this.surface.boxMap,
+        roughness: 0.7,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+      });
+      const rimZ = LID_Z - 0.0008;
+      addPlane(new THREE.PlaneGeometry(w, e), rimMat, 0, h / 2 - e / 2, rimZ);
+      addPlane(new THREE.PlaneGeometry(w, e), rimMat, 0, -h / 2 + e / 2, rimZ);
+      addPlane(new THREE.PlaneGeometry(e, h - 2 * e), rimMat, -w / 2 + e / 2, 0, rimZ);
+      addPlane(new THREE.PlaneGeometry(e, h - 2 * e), rimMat, w / 2 - e / 2, 0, rimZ);
 
       addPlane(new THREE.PlaneGeometry(w - 2 * e, h - 2 * e), innerMat, 0, 0, -d + e, 0, 0, false);
       addPlane(new THREE.PlaneGeometry(w - 2 * e, d - 2 * e), innerMat, 0, h / 2 - e, -d / 2, Math.PI / 2, 0, false);
@@ -3389,7 +3526,7 @@ export class GameView {
         transparent: false,
         vertexColors: false,
         side: THREE.FrontSide,
-      }, innerLayer.pattern);
+      }, innerLayer.pattern, innerLayer.patternShift);
       const preview = new THREE.Group();
       const innerDepth = Math.min(inner.box.depth, Math.max(0.1, d - 2 * e - 0.025));
       const previewCenterZ = (LID_Z - d + e) / 2;
@@ -3409,6 +3546,7 @@ export class GameView {
         const previewRibbonMaterial = this.createRibbonMaterial(
           inner.ribbonStyle ?? previewFallback.style,
           inner.ribbonColor ?? previewFallback.color,
+          inner.ribbonAccentColor ?? previewFallback.accent,
         );
         const previewBow = createStaticRibbonGroup(
           inner.box.width,
@@ -3422,8 +3560,10 @@ export class GameView {
         previewBow.scale.set(1, 1, bowZScale);
         preview.add(previewBow);
       }
-      // Centre the mini box in the depth of the outer cavity.
+      // Centre the mini box in the depth of the outer cavity, hidden until
+      // the outer lid starts opening so its contour can never peek through.
       preview.position.set(0, 0, previewCenterZ);
+      preview.visible = false;
       root.add(preview);
       this.innerPreview = preview;
     }
@@ -4404,6 +4544,19 @@ export class GameView {
     mesh.renderOrder = 5;
     group.add(mesh);
 
+    if (this.ribbonShadowGroup && this.ribbonShadowMaterial && this.ribbonShadowSoftMaterial) {
+      const offset = Math.max(0.72, this.ribbonWidthScale);
+      const shadowNear = new THREE.Mesh(geometry, this.ribbonShadowMaterial);
+      shadowNear.position.set(0.011 * offset, -0.011 * offset, -0.011);
+      shadowNear.frustumCulled = false;
+      shadowNear.renderOrder = 4;
+      const shadowFar = new THREE.Mesh(geometry, this.ribbonShadowSoftMaterial);
+      shadowFar.position.set(0.019 * offset, -0.017 * offset, -0.012);
+      shadowFar.frustumCulled = false;
+      shadowFar.renderOrder = 4;
+      this.ribbonShadowGroup.add(shadowNear, shadowFar);
+    }
+
     const piece: RibbonPiece = {
       rows: lattice.rows,
       cols: lattice.cols,
@@ -4448,8 +4601,29 @@ export class GameView {
     const fallbackLook = defaultRibbonLookFor(this.gift.boxColor, this.gift.palette);
     const ribbonStyle = this.gift.ribbonStyle ?? fallbackLook.style;
     const ribbonColor = this.gift.ribbonColor ?? fallbackLook.color;
+    const ribbonAccent = this.gift.ribbonAccentColor ?? fallbackLook.accent;
     this.ribbonWidthScale = ribbonStyle === 'twine' ? 0.55 : ribbonStyle === 'plaid' ? 0.94 : 1;
-    const material = this.createRibbonMaterial(ribbonStyle, ribbonColor);
+    const material = this.createRibbonMaterial(ribbonStyle, ribbonColor, ribbonAccent);
+
+    const shadowGroup = new THREE.Group();
+    shadowGroup.position.set(0, BOX_Y, 0);
+    const shadowMaterial = new THREE.MeshBasicMaterial({
+      color: 0x1a120c,
+      transparent: true,
+      opacity: 0.2,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const shadowSoftMaterial = shadowMaterial.clone();
+    shadowSoftMaterial.opacity = 0.1;
+    this.ribbonShadowGroup = shadowGroup;
+    this.ribbonShadowMaterial = shadowMaterial;
+    this.ribbonShadowSoftMaterial = shadowSoftMaterial;
+    this.stage.add(shadowGroup);
 
     // Cross bands are anchored at the box edges and will stretch/tear like the film.
     this.addRibbonPiece(
@@ -4660,6 +4834,8 @@ export class GameView {
     this.ribbonMode = 'torn';
     this.ribbonT = 0;
     this.ribbonMaterial.opacity = 1;
+    if (this.ribbonShadowMaterial) this.ribbonShadowMaterial.opacity = 0.2;
+    if (this.ribbonShadowSoftMaterial) this.ribbonShadowSoftMaterial.opacity = 0.1;
     const dirX = this.ribbonDir.x;
     const dirY = this.ribbonDir.y;
     for (const piece of this.ribbonPieces) {
@@ -4877,12 +5053,24 @@ export class GameView {
     if (this.ribbonMode === 'torn') {
       this.ribbonT += dt;
       this.stepRibbon();
-      this.ribbonMaterial.opacity = 1 - clamp01((this.ribbonT - 0.1) / 0.38);
+      const fade = 1 - clamp01((this.ribbonT - 0.1) / 0.38);
+      this.ribbonMaterial.opacity = fade;
+      if (this.ribbonShadowMaterial) this.ribbonShadowMaterial.opacity = 0.2 * fade;
+      if (this.ribbonShadowSoftMaterial) this.ribbonShadowSoftMaterial.opacity = 0.1 * fade;
       if (this.ribbonT >= 0.5) this.disposeRibbon();
     }
   }
 
   private disposeRibbon(): void {
+    if (this.ribbonShadowGroup) {
+      this.stage.remove(this.ribbonShadowGroup);
+      disposeObject(this.ribbonShadowGroup);
+      this.ribbonShadowGroup = null;
+    }
+    this.ribbonShadowMaterial?.dispose();
+    this.ribbonShadowSoftMaterial?.dispose();
+    this.ribbonShadowMaterial = null;
+    this.ribbonShadowSoftMaterial = null;
     if (this.ribbonGroup) {
       this.stage.remove(this.ribbonGroup);
       disposeObject(this.ribbonGroup);
@@ -5168,6 +5356,7 @@ export class GameView {
     preset: WrapperPreset,
     pattern: WrapperPattern,
     wrapColor: number,
+    patternShift: readonly [number, number] = [0, 0],
   ): THREE.CanvasTexture {
     const base = this.baseMapFor(preset);
     if (pattern === 'plain') return base;
@@ -5176,10 +5365,19 @@ export class GameView {
     const b = wrapColor & 0xff;
     const luminance = (r * 299 + g * 587 + b * 114) / 1000;
     const darkInk = preset.look.kind === 'kraft' || luminance > 158;
-    const key = `${preset.id}:${pattern}:${wrapColor}:${darkInk ? 'dark' : 'light'}`;
+    const shiftX = Math.round(patternShift[0] * 1000) / 1000;
+    const shiftY = Math.round(patternShift[1] * 1000) / 1000;
+    const key = `${preset.id}:${pattern}:${wrapColor}:${darkInk ? 'dark' : 'light'}:${shiftX}:${shiftY}`;
     const cached = this.wrapperMaps.get(key);
     if (cached) return cached;
-    const map = createPatternedMap(base.image as HTMLCanvasElement, pattern, wrapColor, darkInk);
+    const map = createPatternedMap(
+      base.image as HTMLCanvasElement,
+      pattern,
+      wrapColor,
+      darkInk,
+      shiftX,
+      shiftY,
+    );
     this.wrapperMaps.set(key, map);
     while (this.wrapperMaps.size > 24) {
       const oldestKey = this.wrapperMaps.keys().next().value;
@@ -5191,14 +5389,16 @@ export class GameView {
     return map;
   }
 
-  private getRibbonMap(style: RibbonStyle, color: number): THREE.CanvasTexture {
+  private getRibbonMap(style: RibbonStyle, color: number, accent?: number): THREE.CanvasTexture {
     if (style === 'satin' || style === 'foil') return this.ribbonTexture;
-    const key = `${style}:${color}`;
+    const effectiveAccent = accent ?? 0xf4ecd9;
+    const key = `${style}:${color}:${effectiveAccent}`;
     const cached = this.ribbonMaps.get(key);
     if (cached) return cached;
-    const map = style === 'twine'
-      ? createTwineRibbonTexture()
-      : createPlaidRibbonTexture(color);
+    let map: THREE.CanvasTexture;
+    if (style === 'twine') map = createTwineRibbonTexture();
+    else if (style === 'plaid') map = createPlaidRibbonTexture(color);
+    else map = createStripedRibbonTexture(color, effectiveAccent);
     this.ribbonMaps.set(key, map);
     return map;
   }
@@ -5206,12 +5406,31 @@ export class GameView {
   private createRibbonMaterial(
     style: RibbonStyle,
     color: number,
+    accent?: number,
   ): THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial {
     const base = new THREE.Color(color);
+    if (style === 'striped') {
+      return new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: this.getRibbonMap('striped', color, accent),
+        roughness: 0.32,
+        metalness: 0.12,
+        clearcoat: 0.32,
+        clearcoatRoughness: 0.3,
+        sheen: 0.86,
+        sheenRoughness: 0.28,
+        sheenColor: new THREE.Color(0xfff4e2),
+        envMap: this.envMap,
+        envMapIntensity: 0.8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 1,
+      });
+    }
     if (style === 'twine') {
       return new THREE.MeshStandardMaterial({
         color: base.clone().lerp(new THREE.Color(0xffffff), 0.05),
-        map: this.getRibbonMap('twine', color),
+        map: this.getRibbonMap('twine', color, accent),
         roughness: 0.94,
         metalness: 0,
         envMap: this.envMap,
@@ -5224,7 +5443,7 @@ export class GameView {
     if (style === 'plaid') {
       return new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        map: this.getRibbonMap('plaid', color),
+        map: this.getRibbonMap('plaid', color, accent),
         roughness: 0.82,
         metalness: 0.02,
         envMap: this.envMap,
@@ -5275,9 +5494,9 @@ export class GameView {
     const preset = PRESETS[spec.presetId];
     const wallMaterial = this.createCoverMaterial(preset, spec.palette, {
       transparent: false,
-      vertexColors: false,
+      vertexColors: true,
       side: THREE.FrontSide,
-    }, spec.pattern);
+    }, spec.pattern, spec.patternShift);
     const previous = this.boxWallMaterial;
     this.boxRoot.traverse((child) => {
       const mesh = child as THREE.Mesh;
@@ -5292,9 +5511,10 @@ export class GameView {
     palette: Palette,
     options: { transparent: boolean; vertexColors: boolean; side: THREE.Side },
     pattern: WrapperPattern = 'plain',
+    patternShift?: readonly [number, number],
   ): THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial {
     const baseColor = new THREE.Color(palette.wrap);
-    const map = this.getWrapperMap(preset, pattern, palette.wrap);
+    const map = this.getWrapperMap(preset, pattern, palette.wrap, patternShift);
     // Patterned maps already contain the palette tint; keep the material white
     // so the ink colour is not multiplied by the wrap colour a second time.
     const color = pattern === 'plain' ? baseColor : new THREE.Color(0xffffff);
@@ -5583,7 +5803,7 @@ export class GameView {
       transparent: true,
       vertexColors: true,
       side: THREE.DoubleSide,
-    }, this.wrapperPattern);
+    }, this.wrapperPattern, this.wrapperPatternShift);
     material.alphaMap = this.fringeAlphaTexture;
     material.alphaTest = 0.3;
     material.transparent = true;

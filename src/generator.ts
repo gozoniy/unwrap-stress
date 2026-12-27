@@ -275,11 +275,12 @@ export type WrapperPattern =
   | 'hearts'
   | 'gingham';
 
-export type RibbonStyle = 'satin' | 'foil' | 'twine' | 'plaid';
+export type RibbonStyle = 'satin' | 'foil' | 'twine' | 'plaid' | 'striped';
 
 export interface RibbonLook {
   style: RibbonStyle;
   color: number;
+  accent?: number;
 }
 
 export interface WrapperSpec {
@@ -288,6 +289,8 @@ export interface WrapperSpec {
   pins: PinPattern;
   lowTier: boolean;
   pattern: WrapperPattern;
+  /** Random per-sheet pattern translation in UV space (0..1). */
+  patternShift?: [number, number];
 }
 
 export interface BoxStage {
@@ -298,6 +301,7 @@ export interface BoxStage {
   ribbon: boolean;
   ribbonStyle?: RibbonStyle;
   ribbonColor?: number;
+  ribbonAccentColor?: number;
   snow: boolean;
   tearOpen?: boolean;
   inner?: BoxStage;
@@ -313,6 +317,7 @@ export interface GiftSpec {
   ribbon: boolean;
   ribbonStyle?: RibbonStyle;
   ribbonColor?: number;
+  ribbonAccentColor?: number;
   snow: boolean;
   /** A painting wrapped on its own, with no cardboard box around it. */
   boxless: boolean;
@@ -357,9 +362,9 @@ const RIBBON_BY_PALETTE: Record<string, RibbonLook> = {
   plum: { style: 'foil', color: RIBBON.gold },
   coral: { style: 'satin', color: RIBBON.ivory },
   lagoon: { style: 'twine', color: RIBBON.twine },
-  orchid: { style: 'satin', color: RIBBON.champagne },
+  orchid: { style: 'striped', color: RIBBON.champagne, accent: RIBBON.blush },
   sage: { style: 'plaid', color: RIBBON.forest },
-  berry: { style: 'satin', color: RIBBON.blush },
+  berry: { style: 'striped', color: RIBBON.burgundy, accent: RIBBON.blush },
   midnight: { style: 'foil', color: RIBBON.silver },
   terracotta: { style: 'twine', color: RIBBON.twine },
   burgundy: { style: 'foil', color: RIBBON.gold },
@@ -367,8 +372,8 @@ const RIBBON_BY_PALETTE: Record<string, RibbonLook> = {
   navy: { style: 'foil', color: RIBBON.silver },
   graphite: { style: 'satin', color: RIBBON.gold },
   champagne: { style: 'satin', color: RIBBON.burgundy },
-  olive: { style: 'satin', color: RIBBON.champagne },
-  dustyBlue: { style: 'satin', color: RIBBON.ivory },
+  olive: { style: 'striped', color: RIBBON.forest, accent: RIBBON.ivory },
+  dustyBlue: { style: 'striped', color: RIBBON.navy, accent: RIBBON.ivory },
   dustyRose: { style: 'satin', color: RIBBON.burgundy },
   cocoa: { style: 'twine', color: RIBBON.twine },
   kraft: { style: 'twine', color: RIBBON.twine },
@@ -386,7 +391,7 @@ export function defaultRibbonLookFor(boxColor: number, palette: Palette): Ribbon
   if (luminance < 80 && look.color === RIBBON.red) {
     return { style: look.style === 'foil' ? 'foil' : 'satin', color: RIBBON.gold };
   }
-  if (luminance < 80 && look.color === RIBBON.burgundy) {
+  if (luminance < 80 && look.color === RIBBON.burgundy && look.style !== 'striped') {
     return { style: look.style === 'foil' ? 'foil' : 'satin', color: RIBBON.gold };
   }
   return look;
@@ -397,6 +402,7 @@ interface GiftTheme {
   boxColor: number;
   ribbonStyle: RibbonStyle;
   ribbonColor: number;
+  ribbonAccent?: number;
   palettes: string[];
 }
 
@@ -420,6 +426,11 @@ const GIFT_THEMES: GiftTheme[] = [
   { weight: 7, boxColor: 0xf1ede4, ribbonStyle: 'foil', ribbonColor: RIBBON.gold, palettes: ['champagne', 'ivory', 'olive', 'dustyRose'] },
   { weight: 7, boxColor: 0x8fa2b5, ribbonStyle: 'satin', ribbonColor: RIBBON.ivory, palettes: ['dustyBlue', 'sapphire', 'midnight', 'ivory'] },
   { weight: 7, boxColor: 0x5f6470, ribbonStyle: 'satin', ribbonColor: RIBBON.burgundy, palettes: ['slate', 'burgundy', 'plum', 'graphite'] },
+  { weight: 7, boxColor: 0xf1ede4, ribbonStyle: 'striped', ribbonColor: RIBBON.red, ribbonAccent: RIBBON.ivory, palettes: ['ruby', 'ivory', 'kraft', 'graphite'] },
+  { weight: 6, boxColor: 0x1f2225, ribbonStyle: 'striped', ribbonColor: RIBBON.gold, ribbonAccent: RIBBON.black, palettes: ['graphite', 'midnight', 'champagne', 'burgundy'] },
+  { weight: 6, boxColor: 0x1e4a37, ribbonStyle: 'striped', ribbonColor: RIBBON.forest, ribbonAccent: RIBBON.ivory, palettes: ['forest', 'emerald', 'olive', 'champagne'] },
+  { weight: 6, boxColor: 0xc19a6c, ribbonStyle: 'striped', ribbonColor: RIBBON.red, ribbonAccent: RIBBON.ivory, palettes: ['kraft', 'ruby', 'forest', 'ivory'] },
+  { weight: 6, boxColor: 0x2b2e33, ribbonStyle: 'striped', ribbonColor: RIBBON.gold, ribbonAccent: RIBBON.ivory, palettes: ['graphite', 'slate', 'midnight', 'champagne'] },
 ];
 
 const KRAFT_PALETTE = PALETTES.find((entry) => entry.name === 'kraft') ?? PALETTES[0];
@@ -500,7 +511,7 @@ function makeLayers(count: number, rng: Rng, lowTier: boolean, outerPalette: Pal
       palette = pickFrom(PALETTES.filter((candidate) => candidate.name !== previousPalette?.name), rng);
     }
     const pattern = pickWeighted(PATTERN_WEIGHTS, rng);
-    layers.push({ presetId, palette, pins: 'perimeter', lowTier, pattern });
+    layers.push({ presetId, palette, pins: 'perimeter', lowTier, pattern, patternShift: [rng(), rng()] });
     previousPreset = presetId;
     previousPalette = palette;
   }
@@ -561,6 +572,7 @@ function makeInnerStage(
     ribbon: true,
     ribbonStyle: theme.ribbonStyle,
     ribbonColor: theme.ribbonColor,
+    ribbonAccentColor: theme.ribbonAccent,
     snow: false,
     tearOpen: rng() < 0.5,
   };
@@ -596,6 +608,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
         pins: 'perimeter',
         lowTier,
         pattern: 'snowflakes',
+        patternShift: [rng(), rng()],
       }],
       palette,
       box,
@@ -605,6 +618,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
       ribbon: true,
       ribbonStyle: theme.ribbonStyle,
       ribbonColor: theme.ribbonColor,
+      ribbonAccentColor: theme.ribbonAccent,
       snow: false,
       boxless: false,
       tearOpen: false,
@@ -649,6 +663,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
     ribbon,
     ribbonStyle: theme.ribbonStyle,
     ribbonColor: theme.ribbonColor,
+    ribbonAccentColor: theme.ribbonAccent,
     snow,
     boxless,
     inner,
@@ -670,6 +685,7 @@ export function innerBoxGift(gift: GiftSpec): GiftSpec | null {
     ribbon: inner.ribbon,
     ribbonStyle: inner.ribbonStyle,
     ribbonColor: inner.ribbonColor,
+    ribbonAccentColor: inner.ribbonAccentColor,
     snow: inner.snow,
     boxless: false,
     inner: inner.inner,
