@@ -79,12 +79,24 @@
           </div>
         </section>
 
-        <section class="panel panel--preview">
-          <h2>Превью и ссылка</h2>
-          <div id="gift-preview" class="gift-preview">
-            <div class="gift-preview__bow"></div>
-            <span id="gift-preview-label">Подарок</span>
+        <section class="panel preview-panel">
+          <div class="preview-panel__head">
+            <div>
+              <h2>Превью подарка</h2>
+              <p class="help">Это та же 3D-модель, что откроется по ссылке. Потяни за ленточку или плёнку, чтобы сразу начать вскрытие.</p>
+            </div>
           </div>
+          <div id="preview-stage" class="preview-stage">
+            <div id="preview-hint" class="preview-hint">Потяни и порви плёнку</div>
+          </div>
+          <div class="preview-panel__actions">
+            <button id="preview-reset" class="btn-primary" type="button">Сбросить подарок</button>
+            <button id="preview-finish" class="btn-secondary" type="button" hidden>Сорвать остаток</button>
+          </div>
+        </section>
+
+        <section class="panel panel--preview">
+          <h2>Ссылка на подарок</h2>
           <p id="summary" class="summary"></p>
 
           <div class="link-row">

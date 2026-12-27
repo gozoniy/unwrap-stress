@@ -262,16 +262,10 @@ const PATTERN_WEIGHTS: Array<[WrapperPattern, number]> = [
   ['chevron', 0.12],
 ];
 
-// Three tickets out of nine: the painting still drops with 1/3 probability
-// now that the joke models were removed.
-const PAINTING_WEIGHT = 3;
-
-function pickItem(rng: Rng): ItemDef {
-  const entries = Object.values(ITEMS).map((def): [ItemDef, number] => [
-    def,
-    def.kind === 'painting' ? PAINTING_WEIGHT : 1,
-  ]);
-  return pickWeighted(entries, rng);
+function pickItem(): ItemDef {
+  // Only framed pictures drop from the random gift pool; the 3D models remain
+  // available for custom gifts but are no longer spawned randomly.
+  return ITEMS.painting;
 }
 
 function makeLayers(count: number, rng: Rng, lowTier: boolean, outerPalette: Palette): WrapperSpec[] {
@@ -362,7 +356,7 @@ function makeInnerStage(
 export function generateGift(openedCount: number, rng: Rng = Math.random, lowTier = false): GiftSpec {
   const giftNumber = openedCount + 1;
   const palette = pickFrom(PALETTES, rng);
-  const picked = pickItem(rng);
+  const picked = pickItem();
   const item: ItemSpec = picked.kind === 'painting'
     ? { kind: picked.kind, name: picked.name, photos: [drawMeme(rng)] }
     : picked;

@@ -1097,6 +1097,7 @@ export class GameView {
   private readonly desiredFocus = new THREE.Vector3(0, -0.28, 0.05);
   private cameraDistance = 6;
   private desiredDistance = 6;
+  private readonly container: HTMLElement;
   private readonly stage = new THREE.Group();
   private readonly stageInverse = new THREE.Matrix4();
   private readonly worldPoint = new THREE.Vector3();
@@ -1278,20 +1279,27 @@ export class GameView {
   private inspectLastY = 0;
 
   constructor(container: HTMLElement) {
+    this.container = container;
+    const initialSize = this.viewportSize();
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(1);
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.setSize(initialSize.width, initialSize.height, false);
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.5, 60);
+    this.camera = new THREE.PerspectiveCamera(
+      30,
+      initialSize.width / Math.max(1, initialSize.height),
+      0.5,
+      60,
+    );
     this.stage.rotation.x = -Math.PI / 2;
     this.stage.updateMatrixWorld(true);
     this.stageInverse.copy(this.stage.matrixWorld).invert();
@@ -1337,7 +1345,7 @@ export class GameView {
     this.fringeAlphaTexture = createFringeAlphaTexture();
 
     this.shimmerScene = new THREE.Scene();
-    const initialAspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const initialAspect = initialSize.width / Math.max(1, initialSize.height);
     this.shimmerCamera = new THREE.OrthographicCamera(
       -initialAspect / 2,
       initialAspect / 2,
@@ -1375,16 +1383,23 @@ export class GameView {
     return this.pbrDebug;
   }
 
+  private viewportSize(): { width: number; height: number } {
+    const width = Math.max(1, Math.round(this.container.clientWidth || window.innerWidth));
+    const height = Math.max(1, Math.round(this.container.clientHeight || window.innerHeight));
+    return { width, height };
+  }
+
   setQuality(low: boolean): void {
     this.lowTier = low;
     const ratio = low ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    const { width, height } = this.viewportSize();
+    this.renderer.setSize(width, height, false);
+    this.resize();
   }
 
   resize(instant = false): void {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+    const { width, height } = this.viewportSize();
     this.renderer.setSize(width, height, false);
     const aspect = width / Math.max(1, height);
     this.camera.aspect = aspect;

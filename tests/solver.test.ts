@@ -196,15 +196,15 @@ describe('gift generator', () => {
     expect(generateGift(0, () => 0.1).boxColor).not.toBe(gift.boxColor);
   });
 
-  it('matches every gift box to its item kind and varies items', () => {
+  it('only spawns framed paintings in the random gift pool', () => {
     const first = generateGift(1, () => 0.05);
     const last = generateGift(1, () => 0.99);
     for (const gift of [first, last]) {
-      const def = ITEMS[gift.item.kind];
+      const def = ITEMS.painting;
+      expect(gift.item.kind).toBe('painting');
+      expect(gift.item.photos).toHaveLength(1);
       expect(gift.box).toEqual({ width: def.boxWidth, height: def.boxHeight, depth: def.boxDepth });
     }
-    expect(first.item.kind).not.toBe(last.item.kind);
-    expect(first.box).not.toEqual(last.box);
   });
 
   it('adds a rare second layer on the eighth gift', () => {

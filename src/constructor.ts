@@ -8,10 +8,12 @@ import { PRESET_IDS, type PresetId } from './presets.ts';
 import { MEME_COUNT, memeAssetUrl } from './memes.ts';
 import {
   encodeSharedGift,
+  giftFromSharedConfig,
   type SharedGiftBoxConfig,
   type SharedGiftConfig,
   type SharedGiftLayerConfig,
 } from './shareGift.ts';
+import { GiftPreview } from './preview.ts';
 import './constructor.css';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -37,8 +39,10 @@ const photoInput = $<HTMLInputElement>('photo');
 const photoRow = $<HTMLDivElement>('photo-row');
 const photoPreview = $<HTMLImageElement>('photo-preview');
 const photoClear = $<HTMLButtonElement>('photo-clear');
-const giftPreview = $<HTMLDivElement>('gift-preview');
-const giftPreviewLabel = $<HTMLSpanElement>('gift-preview-label');
+const previewStage = $<HTMLDivElement>('preview-stage');
+const previewHint = $<HTMLDivElement>('preview-hint');
+const previewReset = $<HTMLButtonElement>('preview-reset');
+const previewFinish = $<HTMLButtonElement>('preview-finish');
 const summary = $<HTMLElement>('summary');
 const linkInput = $<HTMLInputElement>('link');
 const copyButton = $<HTMLButtonElement>('copy');
@@ -153,6 +157,9 @@ let boxConfigs: SharedGiftBoxConfig[] = [{
 }];
 let customPhotoDataUrl: string | null = null;
 let photoLoadToken = 0;
+let preview: GiftPreview | null = null;
+let lastPreviewKey = '';
+let previewUpdateTimer: number | null = null;
 
 function makeElement<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -163,6 +170,10 @@ function makeElement<K extends keyof HTMLElementTagNameMap>(
   if (className) element.className = className;
   if (text !== undefined) element.textContent = text;
   return element;
+}
+
+function hexColor(value: number): string {
+  return `#${value.toString(16).padStart(6, '0')}`;
 }
 
 function addOptions<T extends string>(
@@ -247,12 +258,6 @@ function renderBoxes(): void {
         layer.preset,
         { box: boxIndex, layer: layerIndex, field: 'layerPreset' },
       );
-      const paletteSelect = makeSelect(
-        PALETTE_NAMES,
-        (palette) => PALETTE_LABELS[palette] ?? palette,
-        layer.palette,
-        { box: boxIndex, layer: layerIndex, field: 'layerPalette' },
-      );
       const patternSelect = makeSelect(
         PATTERNS,
         (pattern) => PATTERN_LABELS[pattern],
@@ -260,10 +265,35 @@ function renderBoxes(): void {
         { box: boxIndex, layer: layerIndex, field: 'layerPattern' },
       );
 
+      const palettePicker = makeElement('div', 'palette-picker');
+      palettePicker.setAttribute('role', 'group');
+      palettePicker.setAttribute('aria-label', `Цвет плёнки, слой ${layerIndex + 1}`);
+      for (const palette of PALETTES) {
+        const swatch = makeElement('button', 'palette-swatch');
+        swatch.type = 'button';
+        swatch.dataset.box = String(boxIndex);
+        swatch.dataset.layer = String(layerIndex);
+        swatch.dataset.field = 'layerPalette';
+        swatch.dataset.value = palette.name;
+        swatch.style.setProperty('--swatch-color', hexColor(palette.wrap));
+        const label = PALETTE_LABELS[palette.name] ?? palette.name;
+        swatch.title = label;
+        swatch.setAttribute('aria-label', label);
+        const selected = layer.palette === palette.name;
+        swatch.setAttribute('aria-pressed', String(selected));
+        swatch.classList.toggle('is-selected', selected);
+        palettePicker.append(swatch);
+      }
+      const paletteField = makeElement('div', 'compact-field compact-field--palette');
+      paletteField.append(
+        makeElement('span', undefined, 'Цвет плёнки'),
+        palettePicker,
+      );
+
       row.append(
         makeElement('div', 'layer-row__title', `Слой ${layerIndex + 1}`),
         makeField('Тип плёнки', presetSelect, 'compact-field'),
-        makeField('Цвет плёнки', paletteSelect, 'compact-field'),
+        paletteField,
         makeField('Узор', patternSelect, 'compact-field'),
       );
       layers.append(row);
@@ -340,17 +370,6 @@ function readConfig(): SharedGiftConfig {
 }
 
 function renderPreview(config: SharedGiftConfig): void {
-  const outerBox = config.boxes[0];
-  const firstLayer = outerBox?.layers[0];
-  const palette = PALETTES.find((entry) => entry.name === firstLayer?.palette) ?? PALETTES[0];
-  const wrapHex = `#${palette.wrap.toString(16).padStart(6, '0')}`;
-  const accentHex = `#${palette.accent.toString(16).padStart(6, '0')}`;
-  giftPreview.style.setProperty('--preview-wrap', wrapHex);
-  giftPreview.style.setProperty('--preview-accent', accentHex);
-  const firstPreset = firstLayer ? PRESET_LABELS[firstLayer.preset] : PRESET_LABELS.mirrorFoil;
-  const boxCountLabel = config.boxes.length > 1 ? ` · коробок: ${config.boxes.length}` : '';
-  giftPreviewLabel.textContent = `${KIND_LABELS[config.kind]} · ${firstPreset}${boxCountLabel}`;
-
   const details: string[] = [`Внутри: ${KIND_LABELS[config.kind]}`];
   const layerTotal = config.boxes.reduce((sum, box) => sum + box.layers.length, 0);
   details.push(`Коробок: ${config.boxes.length} · Слоёв обёртки всего: ${layerTotal}`);
@@ -375,13 +394,46 @@ function renderPreview(config: SharedGiftConfig): void {
   summary.style.whiteSpace = 'pre-line';
 }
 
-function updateLink(): void {
+function makePreviewKey(config: SharedGiftConfig): string {
+  return JSON.stringify({
+    kind: config.kind,
+    boxes: config.boxes,
+    snow: config.snow,
+    ribbon: config.ribbon,
+    tearOpen: config.tearOpen,
+    boxless: config.boxless,
+    meme: config.meme,
+    photo: config.photo
+      ? `${config.photo.length}:${config.photo.slice(0, 48)}:${config.photo.slice(-48)}`
+      : '',
+  });
+}
+
+function schedulePreviewUpdate(config: SharedGiftConfig, immediate = false): void {
+  const key = makePreviewKey(config);
+  if (key === lastPreviewKey) return;
+  lastPreviewKey = key;
+  if (!preview) return;
+  const apply = (): void => {
+    previewUpdateTimer = null;
+    preview?.setGift(giftFromSharedConfig(config));
+  };
+  if (previewUpdateTimer !== null) {
+    window.clearTimeout(previewUpdateTimer);
+    previewUpdateTimer = null;
+  }
+  if (immediate) apply();
+  else previewUpdateTimer = window.setTimeout(apply, 120);
+}
+
+function updateLink(immediatePreview = false): void {
   const config = readConfig();
   const link = new URL('./index.html', window.location.href);
   link.hash = `gift=${encodeSharedGift(config)}`;
   linkInput.value = link.href;
   openLink.href = link.href;
   renderPreview(config);
+  schedulePreviewUpdate(config, immediatePreview);
   statusElement.textContent = '';
   statusElement.classList.remove('is-warn');
   if (link.href.length > 45000) {
@@ -448,6 +500,29 @@ function syncPhotoRow(): void {
   const hasPhoto = Boolean(customPhotoDataUrl);
   photoRow.hidden = !hasPhoto;
   if (customPhotoDataUrl) photoPreview.src = customPhotoDataUrl;
+}
+
+function handlePaletteClick(event: MouseEvent): void {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const swatch = target.closest<HTMLButtonElement>('.palette-swatch');
+  if (!swatch) return;
+  const field = swatch.dataset.field;
+  if (field !== 'layerPalette') return;
+  const boxIndex = Number.parseInt(swatch.dataset.box ?? '', 10);
+  const layerIndex = Number.parseInt(swatch.dataset.layer ?? '', 10);
+  const paletteName = swatch.dataset.value;
+  const box = boxConfigs[boxIndex];
+  const layer = box?.layers[layerIndex];
+  if (!box || !layer || !paletteName || !PALETTE_NAMES.includes(paletteName)) return;
+  layer.palette = paletteName;
+  const picker = swatch.closest('.palette-picker');
+  picker?.querySelectorAll<HTMLButtonElement>('.palette-swatch').forEach((button) => {
+    const selected = button === swatch;
+    button.classList.toggle('is-selected', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+  updateLink();
 }
 
 function handleBoxConfigEvent(event: Event): void {
@@ -527,6 +602,7 @@ memeSelect.addEventListener('change', () => {
 
 boxesConfigElement.addEventListener('input', handleBoxConfigEvent);
 boxesConfigElement.addEventListener('change', handleBoxConfigEvent);
+boxesConfigElement.addEventListener('click', handlePaletteClick);
 
 for (const element of [
   kindSelect, boxesSelect, ribbonInput, snowInput, tearOpenInput, boxlessInput,
@@ -566,4 +642,5 @@ openLink.addEventListener('click', () => {
 fillSelects();
 renderBoxes();
 syncFrameSection();
-updateLink();
+preview = new GiftPreview(previewStage, previewHint, previewReset, previewFinish);
+updateLink(true);
