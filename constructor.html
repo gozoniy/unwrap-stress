@@ -60,43 +60,16 @@
           <h2>Упаковка и коробки</h2>
 
           <label class="field">
-            <span>Тип обёртки</span>
-            <select id="preset"></select>
+            <span>Сколько коробок (вложенных друг в друга)</span>
+            <select id="boxes">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+            </select>
           </label>
 
-          <label class="field">
-            <span>Палитра</span>
-            <select id="palette"></select>
-          </label>
-
-          <label class="field">
-            <span>Узор</span>
-            <select id="pattern"></select>
-          </label>
-
-          <div class="row-two">
-            <label class="field field--color">
-              <span>Цвет коробки</span>
-              <input id="boxColor" type="color" value="#f1efea" />
-            </label>
-            <label class="field">
-              <span>Слоёв обёртки</span>
-              <select id="layers">
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Коробок</span>
-              <select id="boxes">
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-                <option value="4">4</option>
-              </select>
-            </label>
-          </div>
+          <div id="boxes-config" class="boxes-config"></div>
 
           <div class="toggles">
             <label class="check"><input id="ribbon" type="checkbox" checked /> <span>Лента и бант</span></label>

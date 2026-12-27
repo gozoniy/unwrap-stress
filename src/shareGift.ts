@@ -12,17 +12,23 @@ import {
 } from './generator.ts';
 import { PRESET_IDS, type PresetId } from './presets.ts';
 
-export interface SharedGiftConfig {
-  v: 1;
-  from: string;
-  msg: string;
-  kind: ItemKind;
+export interface SharedGiftLayerConfig {
   preset: PresetId;
   palette: string;
   pattern: WrapperPattern;
-  boxColor: string;
-  layers: number;
-  boxes: number;
+}
+
+export interface SharedGiftBoxConfig {
+  color: string;
+  layers: SharedGiftLayerConfig[];
+}
+
+export interface SharedGiftConfig {
+  v: 2;
+  from: string;
+  msg: string;
+  kind: ItemKind;
+  boxes: SharedGiftBoxConfig[];
   snow: boolean;
   ribbon: boolean;
   tearOpen: boolean;
@@ -69,20 +75,65 @@ export function encodeSharedGift(config: SharedGiftConfig): string {
   return bytesToBase64Url(bytes);
 }
 
+function sanitizePattern(value: unknown): WrapperPattern {
+  return PATTERNS.includes(value as WrapperPattern) ? value as WrapperPattern : 'plain';
+}
+
+function sanitizePaletteName(value: unknown): string {
+  return PALETTES.find((entry) => entry.name === value)?.name ?? PALETTES[0].name;
+}
+
+function sanitizePreset(value: unknown, fallback: PresetId = PRESET_IDS[0]): PresetId {
+  return PRESET_IDS.includes(value as PresetId) ? value as PresetId : fallback;
+}
+
+function sanitizeLayer(input: unknown): SharedGiftLayerConfig {
+  const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {};
+  return {
+    preset: sanitizePreset(raw.preset),
+    palette: sanitizePaletteName(raw.palette),
+    pattern: sanitizePattern(raw.pattern),
+  };
+}
+
+function sanitizeBox(input: unknown): SharedGiftBoxConfig {
+  const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {};
+  const rawLayers = Array.isArray(raw.layers) ? raw.layers : [];
+  const layers = rawLayers.slice(0, 3).map(sanitizeLayer);
+  if (layers.length === 0) layers.push(sanitizeLayer({}));
+  return {
+    color: typeof raw.color === 'string' && HEX_COLOR.test(raw.color) ? raw.color : '#f1efea',
+    layers,
+  };
+}
+
 export function sanitizeSharedGift(input: unknown): SharedGiftConfig | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Record<string, unknown>;
   const kind = KINDS.includes(raw.kind as ItemKind) ? raw.kind as ItemKind : null;
   if (!kind) return null;
-  const preset = PRESET_IDS.includes(raw.preset as PresetId) ? raw.preset as PresetId : null;
-  if (!preset) return null;
-  const palette = PALETTES.find((entry) => entry.name === raw.palette)?.name ?? PALETTES[0].name;
-  const pattern = PATTERNS.includes(raw.pattern as WrapperPattern)
-    ? raw.pattern as WrapperPattern
-    : 'plain';
-  const boxColor = typeof raw.boxColor === 'string' && HEX_COLOR.test(raw.boxColor)
-    ? raw.boxColor
-    : '#f1efea';
+
+  // Backward compatibility with v1 links: one global style for all layers/boxes.
+  let rawBoxes: unknown[];
+  if (Array.isArray(raw.boxes)) {
+    rawBoxes = raw.boxes;
+  } else {
+    const layerTemplate = {
+      preset: raw.preset,
+      palette: raw.palette,
+      pattern: raw.pattern,
+      color: raw.boxColor,
+    };
+    const layerCount = clampInt(raw.layers, 1, 3, 1);
+    const boxCount = clampInt(raw.boxes, 1, 4, 1);
+    rawBoxes = Array.from({ length: boxCount }, () => ({
+      color: layerTemplate.color,
+      layers: Array.from({ length: layerCount }, () => layerTemplate),
+    }));
+  }
+  if (rawBoxes.length === 0) rawBoxes = [{}];
+  const boxes = rawBoxes.slice(0, 4).map(sanitizeBox);
+
   const from = typeof raw.from === 'string' ? raw.from.trim().slice(0, 80) : '';
   const msg = typeof raw.msg === 'string' ? raw.msg.trim().slice(0, 800) : '';
   const photo = typeof raw.photo === 'string'
@@ -91,16 +142,11 @@ export function sanitizeSharedGift(input: unknown): SharedGiftConfig | null {
     ? raw.photo
     : undefined;
   const config: SharedGiftConfig = {
-    v: 1,
+    v: 2,
     from,
     msg,
     kind,
-    preset,
-    palette,
-    pattern,
-    boxColor,
-    layers: clampInt(raw.layers, 1, 3, 1),
-    boxes: clampInt(raw.boxes, 1, 4, 1),
+    boxes,
     snow: Boolean(raw.snow),
     ribbon: raw.ribbon === undefined ? true : Boolean(raw.ribbon),
     tearOpen: Boolean(raw.tearOpen),
@@ -136,26 +182,29 @@ function hexToNumber(hex: string): number {
   return Number.parseInt(clean, 16);
 }
 
-function makeLayers(count: number, config: SharedGiftConfig, palette: Palette): WrapperSpec[] {
-  const layers: WrapperSpec[] = [];
-  for (let i = 0; i < count; i += 1) {
-    layers.push({
-      presetId: config.preset,
-      palette,
-      pins: 'perimeter',
-      lowTier: false,
-      pattern: config.pattern,
-    });
-  }
-  return layers;
+function paletteByName(name: string): Palette {
+  return PALETTES.find((entry) => entry.name === name) ?? PALETTES[0];
+}
+
+function makeLayers(box: SharedGiftBoxConfig): WrapperSpec[] {
+  return box.layers.map((layer) => ({
+    presetId: layer.preset,
+    palette: paletteByName(layer.palette),
+    pins: 'perimeter',
+    lowTier: false,
+    pattern: layer.pattern,
+  }));
 }
 
 function buildInnerStage(
   parentBox: BoxSpec,
-  remaining: number,
+  boxIndex: number,
   config: SharedGiftConfig,
-  palette: Palette,
 ): BoxStage {
+  const boxConf = config.boxes[boxIndex] ?? config.boxes[config.boxes.length - 1] ?? {
+    color: '#f1efea',
+    layers: [{ preset: 'mattePaper', palette: 'sage', pattern: 'plain' }],
+  };
   const width = Math.max(0.34, Math.min(
     parentBox.width - 0.08,
     Math.round(parentBox.width * 0.72 * 100) / 100,
@@ -169,17 +218,19 @@ function buildInnerStage(
     Math.round(parentBox.depth * 0.8 * 100) / 100,
   ));
   const box: BoxSpec = { width, height, depth };
+  const layers = makeLayers(boxConf);
+  const palette = layers[0]?.palette ?? PALETTES[0];
   const stage: BoxStage = {
-    layers: makeLayers(config.layers, config, palette),
+    layers,
     palette,
     box,
-    boxColor: hexToNumber(config.boxColor),
+    boxColor: hexToNumber(boxConf.color),
     ribbon: config.ribbon,
     snow: false,
     tearOpen: config.tearOpen,
   };
-  if (remaining > 1) {
-    stage.inner = buildInnerStage(box, remaining - 1, config, palette);
+  if (boxIndex + 1 < config.boxes.length) {
+    stage.inner = buildInnerStage(box, boxIndex + 1, config);
   }
   return stage;
 }
@@ -188,8 +239,12 @@ export function giftFromSharedConfig(config: SharedGiftConfig): GiftSpec {
   const kind = config.kind;
   const def = ITEMS[kind];
   const box: BoxSpec = { width: def.boxWidth, height: def.boxHeight, depth: def.boxDepth };
-  const palette = PALETTES.find((entry) => entry.name === config.palette) ?? PALETTES[0];
-  const layers = makeLayers(config.layers, config, palette);
+  const outerBox = config.boxes[0] ?? {
+    color: '#f1efea',
+    layers: [{ preset: 'mattePaper', palette: 'sage', pattern: 'plain' }],
+  };
+  const layers = makeLayers(outerBox);
+  const palette = layers[0]?.palette ?? PALETTES[0];
   const boxless = config.boxless && kind === 'painting';
   const item: ItemSpec = kind === 'painting'
     ? {
@@ -198,14 +253,14 @@ export function giftFromSharedConfig(config: SharedGiftConfig): GiftSpec {
       ...(config.photo ? { customPhoto: config.photo } : { photos: [config.meme] }),
     }
     : { kind, name: def.name };
-  const inner = !boxless && config.boxes > 1
-    ? buildInnerStage(box, config.boxes - 1, config, palette)
+  const inner = !boxless && config.boxes.length > 1
+    ? buildInnerStage(box, 1, config)
     : undefined;
   return {
     layers,
     palette,
     box,
-    boxColor: hexToNumber(config.boxColor),
+    boxColor: hexToNumber(outerBox.color),
     item,
     rare: layers.length > 1 || Boolean(inner),
     ribbon: config.ribbon,

@@ -464,6 +464,12 @@ body::before {
     font-size: 12px;
   }
 
+  .builder-link {
+    min-height: 30px;
+    padding: 0 11px;
+    font-size: 11px;
+  }
+
   .sound,
   .debug {
     top: calc(13px + env(safe-area-inset-top));
@@ -505,30 +511,33 @@ body::before {
   .btn,
   .hint,
   .sound,
-  .debug summary {
+  .debug summary,
+  .builder-link {
     transition: none;
   }
 }
 
 .builder-link {
-  position: fixed;
-  top: calc(16px + env(safe-area-inset-top));
-  right: 62px;
-  z-index: 5;
   display: inline-flex;
   align-items: center;
-  min-height: 38px;
-  padding: 0 15px;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--paper);
   backdrop-filter: blur(12px);
-  box-shadow: 0 6px 18px rgba(70, 60, 45, 0.1);
+  box-shadow: 0 8px 24px rgba(70, 60, 45, 0.1);
   color: var(--pine);
   font-size: 12px;
   font-weight: 700;
+  line-height: 1;
   text-decoration: none;
   white-space: nowrap;
+  pointer-events: auto;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background 150ms ease, transform 120ms ease;
 }
 
 .builder-link:active {

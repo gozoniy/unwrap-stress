@@ -6,7 +6,12 @@ import {
 } from './generator.ts';
 import { PRESET_IDS, type PresetId } from './presets.ts';
 import { MEME_COUNT, memeAssetUrl } from './memes.ts';
-import { encodeSharedGift, type SharedGiftConfig } from './shareGift.ts';
+import {
+  encodeSharedGift,
+  type SharedGiftBoxConfig,
+  type SharedGiftConfig,
+  type SharedGiftLayerConfig,
+} from './shareGift.ts';
 import './constructor.css';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -16,12 +21,8 @@ const $ = <T extends HTMLElement>(id: string): T => {
 };
 
 const kindSelect = $<HTMLSelectElement>('kind');
-const presetSelect = $<HTMLSelectElement>('preset');
-const paletteSelect = $<HTMLSelectElement>('palette');
-const patternSelect = $<HTMLSelectElement>('pattern');
-const boxColorInput = $<HTMLInputElement>('boxColor');
-const layersSelect = $<HTMLSelectElement>('layers');
 const boxesSelect = $<HTMLSelectElement>('boxes');
+const boxesConfigElement = $<HTMLDivElement>('boxes-config');
 const ribbonInput = $<HTMLInputElement>('ribbon');
 const snowInput = $<HTMLInputElement>('snow');
 const tearOpenInput = $<HTMLInputElement>('tearOpen');
@@ -70,6 +71,8 @@ const PATTERN_LABELS: Record<WrapperPattern, string> = {
   chevron: 'Зигзаг',
 };
 
+const PATTERNS = Object.keys(PATTERN_LABELS) as WrapperPattern[];
+
 const PALETTE_LABELS: Record<string, string> = {
   ruby: 'Рубиновая',
   emerald: 'Изумрудная',
@@ -85,8 +88,82 @@ const PALETTE_LABELS: Record<string, string> = {
   terracotta: 'Терракотовая',
 };
 
+const PALETTE_NAMES = PALETTES.map((palette) => palette.name);
+
+function pick<T>(values: readonly T[]): T {
+  return values[Math.min(values.length - 1, Math.floor(Math.random() * values.length))];
+}
+
+function hueToChannel(p: number, q: number, t: number): number {
+  let value = t;
+  if (value < 0) value += 1;
+  if (value > 1) value -= 1;
+  if (value < 1 / 6) return p + (q - p) * 6 * value;
+  if (value < 1 / 2) return q;
+  if (value < 2 / 3) return p + (q - p) * (2 / 3 - value) * 6;
+  return p;
+}
+
+/** Mirrors generator's procedural pale pastel box palette. */
+function randomPastelBoxColor(): string {
+  const hue = (Math.random() * 360) / 360;
+  const saturation = 0.3 + Math.random() * 0.13;
+  const lightness = 0.83 + Math.random() * 0.05;
+  const q = lightness < 0.5
+    ? lightness * (1 + saturation)
+    : lightness + saturation - lightness * saturation;
+  const p = 2 * lightness - q;
+  const channel = (offset: number): string => {
+    const value = Math.round(hueToChannel(p, q, hue + offset) * 255);
+    return value.toString(16).padStart(2, '0');
+  };
+  return `#${channel(1 / 3)}${channel(0)}${channel(-1 / 3)}`;
+}
+
+function makeRandomLayer(
+  exclude?: SharedGiftLayerConfig,
+  avoidPalette?: string,
+): SharedGiftLayerConfig {
+  const presetOptions = PRESET_IDS.filter((preset) => preset !== exclude?.preset);
+  const paletteOptions = PALETTE_NAMES.filter(
+    (palette) => palette !== exclude?.palette && palette !== avoidPalette,
+  );
+  return {
+    preset: pick(presetOptions.length > 0 ? presetOptions : PRESET_IDS),
+    palette: pick(paletteOptions.length > 0 ? paletteOptions : PALETTE_NAMES),
+    pattern: pick(PATTERNS),
+  };
+}
+
+function createRandomBox(avoidPalette?: string): SharedGiftBoxConfig {
+  const layerCount = Math.random() < 0.55 ? 1 : 2;
+  const layers: SharedGiftLayerConfig[] = [];
+  let previous: SharedGiftLayerConfig | undefined;
+  for (let index = 0; index < layerCount; index += 1) {
+    const layer = makeRandomLayer(previous, index === 0 ? avoidPalette : undefined);
+    layers.push(layer);
+    previous = layer;
+  }
+  return { color: randomPastelBoxColor(), layers };
+}
+
+let boxConfigs: SharedGiftBoxConfig[] = [{
+  color: '#f1efea',
+  layers: [{ preset: 'mirrorFoil', palette: 'ruby', pattern: 'plain' }],
+}];
 let customPhotoDataUrl: string | null = null;
 let photoLoadToken = 0;
+
+function makeElement<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
 
 function addOptions<T extends string>(
   select: HTMLSelectElement,
@@ -102,11 +179,129 @@ function addOptions<T extends string>(
   }
 }
 
+function makeSelect<T extends string>(
+  options: readonly T[],
+  labelFor: (value: T) => string,
+  value: T,
+  dataset: { box: number; layer?: number; field: string },
+): HTMLSelectElement {
+  const select = document.createElement('select');
+  addOptions(select, options, labelFor);
+  select.value = value;
+  select.dataset.box = String(dataset.box);
+  select.dataset.field = dataset.field;
+  if (dataset.layer !== undefined) select.dataset.layer = String(dataset.layer);
+  return select;
+}
+
+function makeField(labelText: string, control: HTMLElement, className: string): HTMLLabelElement {
+  const field = makeElement('label', className);
+  const span = makeElement('span', undefined, labelText);
+  field.append(span, control);
+  return field;
+}
+
+function renderBoxes(): void {
+  boxesConfigElement.textContent = '';
+  boxConfigs.forEach((box, boxIndex) => {
+    const card = makeElement('div', 'box-card');
+
+    const head = makeElement('div', 'box-card__head');
+    const title = makeElement('div', 'box-card__title');
+    title.append(
+      makeElement('span', undefined, `Коробка ${boxIndex + 1}`),
+      makeElement('span', 'box-card__badge', boxIndex === 0 ? 'внешняя' : 'вложенная'),
+    );
+
+    const controls = makeElement('div', 'box-card__controls');
+
+    const colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.value = box.color;
+    colorInput.dataset.box = String(boxIndex);
+    colorInput.dataset.field = 'boxColor';
+    colorInput.setAttribute('aria-label', `Цвет коробки ${boxIndex + 1}`);
+
+    const layerCountSelect = makeSelect(
+      ['1', '2', '3'],
+      (value) => value,
+      String(box.layers.length),
+      { box: boxIndex, field: 'layerCount' },
+    );
+    layerCountSelect.setAttribute('aria-label', `Слоёв обёртки у коробки ${boxIndex + 1}`);
+
+    controls.append(
+      makeField('Цвет коробки', colorInput, 'compact-field'),
+      makeField('Слоёв', layerCountSelect, 'compact-field'),
+    );
+    head.append(title, controls);
+    card.append(head);
+
+    const layers = makeElement('div', 'box-card__layers');
+    box.layers.forEach((layer, layerIndex) => {
+      const row = makeElement('div', 'layer-row');
+
+      const presetSelect = makeSelect(
+        PRESET_IDS,
+        (preset) => PRESET_LABELS[preset],
+        layer.preset,
+        { box: boxIndex, layer: layerIndex, field: 'layerPreset' },
+      );
+      const paletteSelect = makeSelect(
+        PALETTE_NAMES,
+        (palette) => PALETTE_LABELS[palette] ?? palette,
+        layer.palette,
+        { box: boxIndex, layer: layerIndex, field: 'layerPalette' },
+      );
+      const patternSelect = makeSelect(
+        PATTERNS,
+        (pattern) => PATTERN_LABELS[pattern],
+        layer.pattern,
+        { box: boxIndex, layer: layerIndex, field: 'layerPattern' },
+      );
+
+      row.append(
+        makeElement('div', 'layer-row__title', `Слой ${layerIndex + 1}`),
+        makeField('Тип плёнки', presetSelect, 'compact-field'),
+        makeField('Цвет плёнки', paletteSelect, 'compact-field'),
+        makeField('Узор', patternSelect, 'compact-field'),
+      );
+      layers.append(row);
+    });
+    card.append(layers);
+    boxesConfigElement.append(card);
+  });
+}
+
+function resizeBoxLayers(box: SharedGiftBoxConfig, count: number): void {
+  const target = Math.max(1, Math.min(3, count));
+  if (box.layers.length === target) return;
+  if (box.layers.length > target) {
+    box.layers.length = target;
+    return;
+  }
+  while (box.layers.length < target) {
+    box.layers.push(makeRandomLayer(box.layers[box.layers.length - 1]));
+  }
+}
+
+function syncBoxCount(): void {
+  const count = Math.max(1, Math.min(4, Number.parseInt(boxesSelect.value, 10) || 1));
+  if (boxConfigs.length === count) return;
+  if (boxConfigs.length > count) {
+    boxConfigs.length = count;
+  } else {
+    while (boxConfigs.length < count) {
+      const parent = boxConfigs[boxConfigs.length - 1];
+      boxConfigs.push(createRandomBox(parent?.layers[0]?.palette));
+    }
+  }
+  renderBoxes();
+  updateLink();
+}
+
 function fillSelects(): void {
   addOptions(kindSelect, Object.keys(ITEMS) as ItemKind[], (kind) => KIND_LABELS[kind]);
-  addOptions(presetSelect, PRESET_IDS, (preset) => PRESET_LABELS[preset]);
-  addOptions(paletteSelect, PALETTES.map((palette) => palette.name), (name) => PALETTE_LABELS[name] ?? name);
-  addOptions(patternSelect, Object.keys(PATTERN_LABELS) as WrapperPattern[], (pattern) => PATTERN_LABELS[pattern]);
 
   memeSelect.textContent = '';
   for (let index = 0; index < MEME_COUNT; index += 1) {
@@ -116,27 +311,24 @@ function fillSelects(): void {
     memeSelect.appendChild(option);
   }
   kindSelect.value = 'painting';
-  presetSelect.value = 'mirrorFoil';
-  paletteSelect.value = 'ruby';
-  patternSelect.value = 'plain';
   memeSelect.value = '0';
 }
 
 function readConfig(): SharedGiftConfig {
   const kind = kindSelect.value as ItemKind;
-  const layers = Math.max(1, Math.min(3, Number.parseInt(layersSelect.value, 10) || 1));
-  const boxes = Math.max(1, Math.min(4, Number.parseInt(boxesSelect.value, 10) || 1));
   const config: SharedGiftConfig = {
-    v: 1,
+    v: 2,
     from: fromInput.value.trim(),
     msg: msgInput.value.trim(),
     kind,
-    preset: presetSelect.value as PresetId,
-    palette: paletteSelect.value,
-    pattern: patternSelect.value as WrapperPattern,
-    boxColor: boxColorInput.value,
-    layers,
-    boxes,
+    boxes: boxConfigs.map((box) => ({
+      color: box.color,
+      layers: box.layers.map((layer) => ({
+        preset: layer.preset,
+        palette: layer.palette,
+        pattern: layer.pattern,
+      })),
+    })),
     snow: snowInput.checked,
     ribbon: ribbonInput.checked,
     tearOpen: tearOpenInput.checked,
@@ -148,18 +340,28 @@ function readConfig(): SharedGiftConfig {
 }
 
 function renderPreview(config: SharedGiftConfig): void {
-  const palette = PALETTES.find((entry) => entry.name === config.palette) ?? PALETTES[0];
+  const outerBox = config.boxes[0];
+  const firstLayer = outerBox?.layers[0];
+  const palette = PALETTES.find((entry) => entry.name === firstLayer?.palette) ?? PALETTES[0];
   const wrapHex = `#${palette.wrap.toString(16).padStart(6, '0')}`;
   const accentHex = `#${palette.accent.toString(16).padStart(6, '0')}`;
   giftPreview.style.setProperty('--preview-wrap', wrapHex);
   giftPreview.style.setProperty('--preview-accent', accentHex);
-  giftPreviewLabel.textContent = `${KIND_LABELS[config.kind]} · ${PRESET_LABELS[config.preset]}`;
+  const firstPreset = firstLayer ? PRESET_LABELS[firstLayer.preset] : PRESET_LABELS.mirrorFoil;
+  const boxCountLabel = config.boxes.length > 1 ? ` · коробок: ${config.boxes.length}` : '';
+  giftPreviewLabel.textContent = `${KIND_LABELS[config.kind]} · ${firstPreset}${boxCountLabel}`;
 
-  const details: string[] = [
-    `Внутри: ${KIND_LABELS[config.kind]}`,
-    `Обёртка: ${PRESET_LABELS[config.preset]}, ${PALETTE_LABELS[config.palette] ?? config.palette}, узор «${PATTERN_LABELS[config.pattern]}»`,
-    `Слоёв обёртки: ${config.layers} · Коробок: ${config.boxes}`,
-  ];
+  const details: string[] = [`Внутри: ${KIND_LABELS[config.kind]}`];
+  const layerTotal = config.boxes.reduce((sum, box) => sum + box.layers.length, 0);
+  details.push(`Коробок: ${config.boxes.length} · Слоёв обёртки всего: ${layerTotal}`);
+  config.boxes.forEach((box, boxIndex) => {
+    const boxLabel = `Коробка ${boxIndex + 1}${boxIndex === 0 ? ' (внешняя)' : ''}`;
+    const layers = box.layers.map((layer, layerIndex) => (
+      `слой ${layerIndex + 1}: ${PRESET_LABELS[layer.preset]} · ${PALETTE_LABELS[layer.palette] ?? layer.palette} · ${PATTERN_LABELS[layer.pattern]}`
+    )).join('; ');
+    details.push(`${boxLabel} [${box.color}]: ${layers}`);
+  });
+
   const extras: string[] = [];
   if (config.ribbon) extras.push('лента с бантом');
   if (config.snow) extras.push('снег');
@@ -248,6 +450,48 @@ function syncPhotoRow(): void {
   if (customPhotoDataUrl) photoPreview.src = customPhotoDataUrl;
 }
 
+function handleBoxConfigEvent(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+  const field = target.dataset.field;
+  const boxIndex = Number.parseInt(target.dataset.box ?? '', 10);
+  const box = boxConfigs[boxIndex];
+  if (!field || !box) return;
+
+  if (field === 'boxColor') {
+    if (box.color === target.value) return;
+    box.color = target.value;
+    updateLink();
+    return;
+  }
+
+  if (field === 'layerCount') {
+    const count = Math.max(1, Math.min(3, Number.parseInt(target.value, 10) || 1));
+    if (box.layers.length === count) return;
+    resizeBoxLayers(box, count);
+    renderBoxes();
+    updateLink();
+    return;
+  }
+
+  const layerIndex = Number.parseInt(target.dataset.layer ?? '', 10);
+  const layer = box.layers[layerIndex];
+  if (!layer) return;
+  if (field === 'layerPreset') {
+    if (!PRESET_IDS.includes(target.value as PresetId)) return;
+    layer.preset = target.value as PresetId;
+  } else if (field === 'layerPalette') {
+    if (!PALETTE_NAMES.includes(target.value)) return;
+    layer.palette = target.value;
+  } else if (field === 'layerPattern') {
+    if (!PATTERNS.includes(target.value as WrapperPattern)) return;
+    layer.pattern = target.value as WrapperPattern;
+  } else {
+    return;
+  }
+  updateLink();
+}
+
 photoInput.addEventListener('change', () => {
   const file = photoInput.files?.[0];
   if (!file) return;
@@ -281,19 +525,23 @@ memeSelect.addEventListener('change', () => {
   updateLink();
 });
 
+boxesConfigElement.addEventListener('input', handleBoxConfigEvent);
+boxesConfigElement.addEventListener('change', handleBoxConfigEvent);
+
 for (const element of [
-  kindSelect, presetSelect, paletteSelect, patternSelect, boxColorInput,
-  layersSelect, boxesSelect, ribbonInput, snowInput, tearOpenInput, boxlessInput,
+  kindSelect, boxesSelect, ribbonInput, snowInput, tearOpenInput, boxlessInput,
   fromInput, msgInput,
 ]) {
-  element.addEventListener('input', () => {
+  const handleChange = (): void => {
     if (element === kindSelect || element === boxlessInput) syncFrameSection();
+    if (element === boxesSelect) {
+      syncBoxCount();
+      return;
+    }
     updateLink();
-  });
-  element.addEventListener('change', () => {
-    if (element === kindSelect || element === boxlessInput) syncFrameSection();
-    updateLink();
-  });
+  };
+  element.addEventListener('input', handleChange);
+  element.addEventListener('change', handleChange);
 }
 
 copyButton.addEventListener('click', async () => {
@@ -316,5 +564,6 @@ openLink.addEventListener('click', () => {
 });
 
 fillSelects();
+renderBoxes();
 syncFrameSection();
 updateLink();
