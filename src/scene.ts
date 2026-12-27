@@ -1955,8 +1955,8 @@ export class GameView {
   private stepWallCard(returning = false, dt = 1 / 60): void {
     const card = this.wallCard;
     if (!card) return;
-    const damping = 0.92;
-    const gravity = 0.0024;
+    const damping = 0.93;
+    const gravity = 0.0048;
     const iterations = 14;
     const dragMagnitude = Math.hypot(this.wallDragDx, this.wallDragDy);
     const targetZ = LID_Z + 0.02 + Math.min(0.12, dragMagnitude * 0.28);
@@ -1986,9 +1986,9 @@ export class GameView {
       if (grabbing && card.grabbed[i]) {
         const tx = this.wallDragStartX + this.wallDragDx + card.grabOffX[i];
         const ty = this.wallDragStartY + this.wallDragDy + card.grabOffY[i];
-        card.x[i] += (tx - card.x[i]) * 0.34;
-        card.y[i] += (ty - card.y[i]) * 0.34;
-        card.z[i] += (targetZ - card.z[i]) * 0.28;
+        card.x[i] += (tx - card.x[i]) * 0.29;
+        card.y[i] += (ty - card.y[i]) * 0.29;
+        card.z[i] += (targetZ - card.z[i]) * 0.25;
         card.px[i] = card.x[i];
         card.py[i] = card.y[i];
         card.pz[i] = card.z[i];
@@ -1998,7 +1998,7 @@ export class GameView {
       let vy = (card.y[i] - card.py[i]) * damping;
       let vz = (card.z[i] - card.pz[i]) * damping;
       if (!returning) {
-        vy -= gravity * (this.wallMode === 'opening' ? 1.2 : 0.45);
+        vy -= gravity * (this.wallMode === 'opening' ? 1.5 : 0.65);
         if (!card.strip[i]) vz += openingAccel;
       }
       if (returning) {
