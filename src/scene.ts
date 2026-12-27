@@ -158,16 +158,23 @@ function pickRibbonColor(): number {
   return RIBBON_COLORS[Math.floor(Math.random() * RIBBON_COLORS.length)];
 }
 
-function createPerforationTexture(): THREE.CanvasTexture {
+function createPerforatedCardTexture(baseCanvas: HTMLCanvasElement): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 16;
+  canvas.width = baseCanvas.width;
+  canvas.height = baseCanvas.height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D context is unavailable');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = 'rgba(46, 36, 28, 0.72)';
-  for (let x = 4; x < canvas.width; x += 16) {
-    ctx.fillRect(x, 5.5, 8, 4.5);
+  ctx.drawImage(baseCanvas, 0, 0);
+  // Dotted perforation baked into the cardboard surface itself so it moves,
+  // tears and disappears together with the torn base.
+  const y = canvas.height / 2;
+  ctx.fillStyle = 'rgba(46, 36, 28, 0.62)';
+  for (let x = 6; x < canvas.width; x += 17) {
+    ctx.fillRect(x, y - 2.4, 8, 4.8);
+  }
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  for (let x = 6; x < canvas.width; x += 17) {
+    ctx.fillRect(x, y - 3.8, 8, 1.2);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -733,6 +740,38 @@ interface RibbonPiece {
   indexDirty: boolean;
 }
 
+interface WallCardLink {
+  a: number;
+  b: number;
+  rest: number;
+  alive: boolean;
+  weak: boolean;
+  tearGap: number;
+}
+
+interface WallCardState {
+  cols: number;
+  rowsHalf: number;
+  nodeCount: number;
+  restX: Float32Array;
+  restY: Float32Array;
+  restZ: Float32Array;
+  x: Float32Array;
+  y: Float32Array;
+  z: Float32Array;
+  px: Float32Array;
+  py: Float32Array;
+  pz: Float32Array;
+  grabbed: Uint8Array;
+  grabOffX: Float32Array;
+  grabOffY: Float32Array;
+  links: WallCardLink[];
+  geometry: THREE.BufferGeometry;
+  position: THREE.BufferAttribute;
+  mesh: THREE.Mesh;
+  material: THREE.MeshStandardMaterial;
+}
+
 function roundedBoxGeometry(width: number, height: number, depth: number, radius = 0.04): THREE.BufferGeometry {
   const r = Math.min(radius, width / 2, height / 2);
   const x = -width / 2;
@@ -1050,8 +1089,13 @@ export class GameView {
   private readonly wallFrom = new THREE.Vector2();
   private readonly wallTarget = new THREE.Vector2();
   private wallTearOpen = false;
-  private tearPanels: Array<{ mesh: THREE.Mesh; baseY: number; side: number }> = [];
-  private tearExtras: THREE.Object3D[] = [];
+  private wallCard: WallCardState | null = null;
+  private wallDragStartX = 0;
+  private wallDragStartY = 0;
+  private wallDragDx = 0;
+  private wallDragDy = 0;
+  private wallCardActive = false;
+  private wallCardElapsed = 0;
 
   private wrapperMesh: THREE.Mesh | null = null;
   private wrapperGeometry: THREE.BufferGeometry | null = null;
@@ -1095,6 +1139,7 @@ export class GameView {
   private snowSideMaterial: THREE.MeshStandardMaterial | null = null;
   private snowGroundMesh: THREE.Mesh | null = null;
   private snowGroundMaterial: THREE.MeshStandardMaterial | null = null;
+  private snowGroundTexture: THREE.CanvasTexture | null = null;
   private snowEraseVersion = -1;
   private snowLastGrabX: number | null = null;
   private snowLastGrabY: number | null = null;
@@ -1220,7 +1265,9 @@ export class GameView {
 
     this.surface = createSurfaceTextures();
     this.ribbonTexture = createRibbonTexture();
-    this.perforationTexture = createPerforationTexture();
+    this.perforationTexture = createPerforatedCardTexture(
+      this.surface.boxMap.image as HTMLCanvasElement,
+    );
     this.fringeAlphaTexture = createFringeAlphaTexture();
 
     this.shimmerScene = new THREE.Scene();
@@ -1341,8 +1388,8 @@ export class GameView {
     this.wallMode = 'idle';
     this.wallT = 0;
     this.wallTearOpen = false;
-    this.tearPanels = [];
-    this.tearExtras = [];
+    this.wallCard = null;
+    this.wallCardActive = false;
     this.wallOffset.set(0, 0);
 
     if (!root) return;
@@ -1539,22 +1586,292 @@ export class GameView {
     this.wrapperFadeDuration = Math.max(0.02, duration);
   }
 
+  private createWallCard(
+    w: number,
+    h: number,
+    material: THREE.MeshStandardMaterial,
+  ): WallCardState {
+    const colsSeg = this.lowTier ? 6 : 10;
+    const rowsHalf = 3;
+    const cols = colsSeg + 1;
+    const nodeCount = cols * rowsHalf * 2;
+    const restX = new Float32Array(nodeCount);
+    const restY = new Float32Array(nodeCount);
+    const restZ = new Float32Array(nodeCount);
+    for (let half = 0; half < 2; half += 1) {
+      for (let row = 0; row < rowsHalf; row += 1) {
+        for (let col = 0; col < cols; col += 1) {
+          const index = half * rowsHalf * cols + row * cols + col;
+          restX[index] = -w / 2 + (col / colsSeg) * w;
+          const t = row / (rowsHalf - 1);
+          restY[index] = half === 0 ? h / 2 - t * (h / 2) : -(t * h) / 2;
+          restZ[index] = LID_Z;
+        }
+      }
+    }
+    const x = restX.slice();
+    const y = restY.slice();
+    const z = restZ.slice();
+    const px = restX.slice();
+    const py = restY.slice();
+    const pz = restZ.slice();
+    const links: WallCardLink[] = [];
+    const linkMap = new Map<number, number>();
+    const addInternal = (a: number, b: number): void => {
+      const lo = Math.min(a, b);
+      const hi = Math.max(a, b);
+      const key = lo * nodeCount + hi;
+      if (linkMap.has(key)) return;
+      linkMap.set(key, links.length);
+      links.push({
+        a: lo,
+        b: hi,
+        rest: Math.hypot(restX[lo] - restX[hi], restY[lo] - restY[hi], restZ[lo] - restZ[hi]),
+        alive: true,
+        weak: false,
+        tearGap: 0,
+      });
+    };
+    for (let half = 0; half < 2; half += 1) {
+      const base = half * rowsHalf * cols;
+      for (let row = 0; row < rowsHalf; row += 1) {
+        for (let col = 0; col < cols; col += 1) {
+          const node = base + row * cols + col;
+          if (col < colsSeg) addInternal(node, node + 1);
+          if (row < rowsHalf - 1) {
+            addInternal(node, node + cols);
+            if (col < colsSeg) addInternal(node, node + cols + 1);
+          }
+        }
+      }
+      // Long cross-links keep the card stiff like cardboard instead of cloth.
+      addInternal(base, base + (rowsHalf - 1) * cols + colsSeg);
+      addInternal(base + colsSeg, base + (rowsHalf - 1) * cols);
+      addInternal(base, base + (rowsHalf - 1) * cols);
+      addInternal(base + colsSeg, base + (rowsHalf - 1) * cols + colsSeg);
+    }
+    // Perforated seam: weak breakable links connect duplicated y = 0 rows.
+    const upperBase = (rowsHalf - 1) * cols;
+    const lowerBase = rowsHalf * cols;
+    for (let col = 0; col < cols; col += 1) {
+      links.push({
+        a: upperBase + col,
+        b: lowerBase + col,
+        rest: 0,
+        alive: true,
+        weak: true,
+        tearGap: 0.032 + Math.random() * 0.045,
+      });
+    }
+
+    const positions = new Float32Array(nodeCount * 3);
+    const uvs = new Float32Array(nodeCount * 2);
+    for (let i = 0; i < nodeCount; i += 1) {
+      positions[i * 3] = restX[i];
+      positions[i * 3 + 1] = restY[i];
+      positions[i * 3 + 2] = restZ[i];
+      uvs[i * 2] = 0.5 + restX[i] / UV_SPAN_X;
+      uvs[i * 2 + 1] = 0.5 + restY[i] / UV_SPAN_Y;
+    }
+    const indices: number[] = [];
+    for (let half = 0; half < 2; half += 1) {
+      const base = half * rowsHalf * cols;
+      for (let row = 0; row < rowsHalf - 1; row += 1) {
+        for (let col = 0; col < colsSeg; col += 1) {
+          const a = base + row * cols + col;
+          const b = a + 1;
+          const c = a + cols;
+          const d = c + 1;
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    const position = new THREE.BufferAttribute(positions, 3);
+    position.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position', position);
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 2;
+    return {
+      cols,
+      rowsHalf,
+      nodeCount,
+      restX,
+      restY,
+      restZ,
+      x,
+      y,
+      z,
+      px,
+      py,
+      pz,
+      grabbed: new Uint8Array(nodeCount),
+      grabOffX: new Float32Array(nodeCount),
+      grabOffY: new Float32Array(nodeCount),
+      links,
+      geometry,
+      position,
+      mesh,
+      material,
+    };
+  }
+
+  private updateWallCardGeometry(card: WallCardState): void {
+    for (let i = 0; i < card.nodeCount; i += 1) {
+      card.position.setXYZ(i, card.x[i], card.y[i], card.z[i]);
+    }
+    card.position.needsUpdate = true;
+    card.geometry.computeVertexNormals();
+  }
+
+  private stepWallCard(returning = false): void {
+    const card = this.wallCard;
+    if (!card) return;
+    const damping = 0.91;
+    const gravity = 0.0024;
+    const iterations = 8;
+    const dragMagnitude = Math.hypot(this.wallDragDx, this.wallDragDy);
+    const targetZ = LID_Z + 0.02 + Math.min(0.12, dragMagnitude * 0.28);
+    const grabbing = this.wallMode === 'dragging';
+
+    for (let i = 0; i < card.nodeCount; i += 1) {
+      if (grabbing && card.grabbed[i]) {
+        const tx = this.wallDragStartX + this.wallDragDx + card.grabOffX[i];
+        const ty = this.wallDragStartY + this.wallDragDy + card.grabOffY[i];
+        card.x[i] += (tx - card.x[i]) * 0.34;
+        card.y[i] += (ty - card.y[i]) * 0.34;
+        card.z[i] += (targetZ - card.z[i]) * 0.28;
+        card.px[i] = card.x[i];
+        card.py[i] = card.y[i];
+        card.pz[i] = card.z[i];
+        continue;
+      }
+      let vx = (card.x[i] - card.px[i]) * damping;
+      let vy = (card.y[i] - card.py[i]) * damping;
+      let vz = (card.z[i] - card.pz[i]) * damping;
+      if (!returning) vy -= gravity * (this.wallMode === 'opening' ? 1.2 : 0.45);
+      if (returning) {
+        vx += (card.restX[i] - card.x[i]) * 0.16;
+        vy += (card.restY[i] - card.y[i]) * 0.16;
+        vz += (card.restZ[i] - card.z[i]) * 0.16;
+      }
+      card.px[i] = card.x[i];
+      card.py[i] = card.y[i];
+      card.pz[i] = card.z[i];
+      card.x[i] += vx;
+      card.y[i] += vy;
+      card.z[i] += vz;
+    }
+
+    for (let iter = 0; iter < iterations; iter += 1) {
+      for (const link of card.links) {
+        if (!link.alive || link.weak) continue;
+        const a = link.a;
+        const b = link.b;
+        const weightA = grabbing && card.grabbed[a] ? 0 : 1;
+        const weightB = grabbing && card.grabbed[b] ? 0 : 1;
+        const weightSum = weightA + weightB;
+        if (weightSum === 0) continue;
+        const dx = card.x[b] - card.x[a];
+        const dy = card.y[b] - card.y[a];
+        const dz = card.z[b] - card.z[a];
+        const distance = Math.hypot(dx, dy, dz);
+        if (distance < 1e-9) continue;
+        const correction = (distance - link.rest) / distance;
+        if (weightA > 0) {
+          const f = (correction * weightA) / weightSum;
+          card.x[a] += dx * f;
+          card.y[a] += dy * f;
+          card.z[a] += dz * f;
+        }
+        if (weightB > 0) {
+          const f = (correction * weightB) / weightSum;
+          card.x[b] -= dx * f;
+          card.y[b] -= dy * f;
+          card.z[b] -= dz * f;
+        }
+      }
+    }
+
+    if (!returning) {
+      for (const link of card.links) {
+        if (!link.weak || !link.alive) continue;
+        const a = link.a;
+        const b = link.b;
+        const dx = card.x[b] - card.x[a];
+        const dy = card.y[b] - card.y[a];
+        const dz = card.z[b] - card.z[a];
+        const gap = Math.hypot(dx, dy, dz);
+        if (gap > link.tearGap) {
+          link.alive = false;
+          continue;
+        }
+        if (gap > 1e-6) {
+          const f = 0.4;
+          card.x[a] += dx * f;
+          card.y[a] += dy * f;
+          card.z[a] += dz * f;
+          card.x[b] -= dx * f;
+          card.y[b] -= dy * f;
+          card.z[b] -= dz * f;
+        }
+      }
+    }
+    this.updateWallCardGeometry(card);
+  }
+
+  beginWallDrag(x: number, y: number): void {
+    if (!this.frontPanel) return;
+    if (!this.wallTearOpen || !this.wallCard) {
+      this.setWallDrag(0, 0);
+      return;
+    }
+    this.wallMode = 'dragging';
+    this.wallOffset.set(0, 0);
+    this.wallDragStartX = x;
+    this.wallDragStartY = y;
+    this.wallDragDx = 0;
+    this.wallDragDy = 0;
+    this.wallCardActive = false;
+    this.wallCardElapsed = 0;
+    const card = this.wallCard;
+    card.grabbed.fill(0);
+    let grabbedAny = false;
+    let nearest = -1;
+    let nearestDistance = Infinity;
+    for (let i = 0; i < card.nodeCount; i += 1) {
+      const distance = Math.hypot(card.x[i] - x, card.y[i] - y);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = i;
+      }
+      if (distance <= 0.11) {
+        card.grabbed[i] = 1;
+        card.grabOffX[i] = card.x[i] - x;
+        card.grabOffY[i] = card.y[i] - y;
+        grabbedAny = true;
+      }
+    }
+    if (!grabbedAny && nearest >= 0) {
+      card.grabbed[nearest] = 1;
+      card.grabOffX[nearest] = card.x[nearest] - x;
+      card.grabOffY[nearest] = card.y[nearest] - y;
+    }
+  }
+
   setWallDrag(dx: number, dy: number): void {
     if (!this.frontPanel) return;
     if (this.wallMode === 'opening' || this.wallMode === 'returning') return;
     this.wallMode = 'dragging';
     this.wallOffset.set(dx, dy);
-    if (this.wallTearOpen && this.tearPanels.length === 2) {
-      const magnitude = Math.hypot(dx, dy);
-      const separation = Math.min(0.16, magnitude * 0.3);
-      for (const entry of this.tearPanels) {
-        entry.mesh.position.set(
-          dx * 0.04,
-          entry.baseY + entry.side * separation,
-          LID_Z + Math.min(0.025, magnitude * 0.025),
-        );
-        entry.mesh.rotation.z = entry.side * Math.min(0.06, magnitude * 0.06);
-      }
+    if (this.wallTearOpen && this.wallCard) {
+      this.wallDragDx = dx;
+      this.wallDragDy = dy;
+      if (Math.hypot(dx, dy) > 0.012) this.wallCardActive = true;
       return;
     }
     this.frontPanel.position.set(dx, dy, LID_Z + LID_LIFT);
@@ -1565,6 +1882,13 @@ export class GameView {
     this.wallMode = 'returning';
     this.wallFrom.copy(this.wallOffset);
     this.wallT = 0;
+    if (this.wallTearOpen && this.wallCard) {
+      this.wallCard.grabbed.fill(0);
+      for (const link of this.wallCard.links) {
+        if (link.weak) link.alive = true;
+      }
+      this.wallCardActive = false;
+    }
   }
 
   beginBoxlessReveal(): void {
@@ -1583,10 +1907,8 @@ export class GameView {
     if (!this.frontPanel || this.wallMode === 'opening') return;
     this.wallMode = 'opening';
     this.wallT = 0;
+    this.wallCardElapsed = 0;
     this.wallFrom.copy(this.wallOffset);
-    if (this.wallTearOpen) {
-      for (const extra of this.tearExtras) extra.visible = false;
-    }
     const length = Math.hypot(dx, dy);
     let ux = 1;
     let uy = 0;
@@ -1595,6 +1917,21 @@ export class GameView {
       uy = dy / length;
     }
     this.wallTarget.set(ux * 3.9, uy * 3.9);
+    if (this.wallTearOpen && this.wallCard) {
+      const card = this.wallCard;
+      card.grabbed.fill(0);
+      this.wallCardActive = true;
+      for (let i = 0; i < card.nodeCount; i += 1) {
+        const rx = card.restX[i] / Math.max(0.2, (this.gift?.box.width ?? 1.2) / 2);
+        const ry = card.restY[i] / Math.max(0.2, (this.gift?.box.height ?? 1.0) / 2);
+        const vx = ux * 0.018 + (-ry) * 0.01;
+        const vy = uy * 0.018 - 0.009 + rx * 0.024;
+        const vz = 0.018 + Math.abs(rx) * 0.02 + (Math.random() - 0.5) * 0.014;
+        card.px[i] = card.x[i] - vx;
+        card.py[i] = card.y[i] - vy;
+        card.pz[i] = card.z[i] - vz;
+      }
+    }
 
     this.revealActive = true;
     this.revealTime = 0;
@@ -1796,42 +2133,50 @@ export class GameView {
   private updateWall(dt: number): void {
     if (!this.frontPanel) return;
 
-    if (this.wallTearOpen && this.tearPanels.length === 2) {
+    if (this.wallTearOpen && this.wallCard) {
+      const card = this.wallCard;
       if (this.wallMode === 'returning') {
         this.wallT += dt;
-        const k = easeOutCubic(this.wallT / 0.18);
-        const x = lerp(this.wallFrom.x, 0, k);
-        const magnitude = Math.hypot(this.wallFrom.x, this.wallFrom.y) * (1 - k);
-        const separation = Math.min(0.16, magnitude * 0.3);
-        for (const entry of this.tearPanels) {
-          entry.mesh.position.set(x * 0.04, entry.baseY + entry.side * separation, LID_Z);
-          entry.mesh.rotation.z = entry.side * Math.min(0.06, magnitude * 0.06);
+        this.stepWallCard(true);
+        let maxOffset = 0;
+        for (let i = 0; i < card.nodeCount; i += 1) {
+          maxOffset = Math.max(
+            maxOffset,
+            Math.hypot(
+              card.x[i] - card.restX[i],
+              card.y[i] - card.restY[i],
+              card.z[i] - card.restZ[i],
+            ),
+          );
         }
-        this.wallOffset.set(x, lerp(this.wallFrom.y, 0, k));
-        if (k >= 1) {
+        if (this.wallT >= 0.32 || maxOffset < 0.006) {
+          for (let i = 0; i < card.nodeCount; i += 1) {
+            card.x[i] = card.restX[i];
+            card.y[i] = card.restY[i];
+            card.z[i] = card.restZ[i];
+            card.px[i] = card.x[i];
+            card.py[i] = card.y[i];
+            card.pz[i] = card.z[i];
+          }
+          for (const link of card.links) link.alive = true;
+          this.updateWallCardGeometry(card);
           this.wallMode = 'idle';
+          this.wallT = 0;
           this.wallOffset.set(0, 0);
         }
         return;
       }
+      if (this.wallMode === 'dragging') {
+        if (this.wallCardActive) this.stepWallCard(false);
+        return;
+      }
       if (this.wallMode === 'opening') {
         this.wallT += dt;
-        const raw = clamp01(this.wallT / 0.4);
-        const k = raw * raw;
-        const dirX = this.wallTarget.x / 3.9;
-        for (const entry of this.tearPanels) {
-          entry.mesh.position.set(
-            dirX * 0.52 * k,
-            entry.baseY + entry.side * 0.52 * k,
-            LID_Z + 0.22 * k,
-          );
-          entry.mesh.rotation.z = entry.side * 0.24 * k;
-        }
-        if (this.frontPanelMaterial) {
-          this.frontPanelMaterial.opacity = 1 - clamp01((raw - 0.55) / 0.45);
-        }
-        if (raw >= 1) {
-          for (const entry of this.tearPanels) entry.mesh.visible = false;
+        this.wallCardElapsed += dt;
+        this.stepWallCard(false);
+        card.material.opacity = 1 - clamp01((this.wallCardElapsed - 0.45) / 0.45);
+        if (this.wallCardElapsed >= 0.95) {
+          card.mesh.visible = false;
           this.wallMode = 'idle';
         }
         return;
@@ -2030,8 +2375,9 @@ export class GameView {
     const e = INNER_INSET;
     const boxless = gift.boxless;
     this.wallTearOpen = false;
-    this.tearPanels = [];
-    this.tearExtras = [];
+    this.wallCard = null;
+    this.wallCardActive = false;
+    this.wallT = 0;
     let coverMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial | null = null;
     let panel: THREE.Mesh | null = null;
     let frontMat: THREE.MeshStandardMaterial | null = null;
@@ -2122,56 +2468,23 @@ export class GameView {
       addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2, false);
 
       this.wallTearOpen = Boolean(gift.tearOpen);
-      this.tearPanels = [];
-      this.tearExtras = [];
       if (this.wallTearOpen) {
-        // Perforated tear-open card: two halves split along a dotted seam.
-        const halfH = h / 2;
-        const makeHalf = (yCenter: number, side: number): THREE.Mesh => {
-          const halfGeometry = new THREE.PlaneGeometry(w, halfH);
-          applyWorldUv(halfGeometry);
-          const halfUv = halfGeometry.getAttribute('uv') as THREE.BufferAttribute;
-          for (let i = 0; i < halfUv.count; i += 1) {
-            halfUv.setY(i, halfUv.getY(i) + yCenter / UV_SPAN_Y);
-          }
-          halfUv.needsUpdate = true;
-          const mesh = new THREE.Mesh(halfGeometry, frontMat as THREE.Material);
-          mesh.position.set(0, yCenter, LID_Z);
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          root.add(mesh);
-          this.tearPanels.push({ mesh, baseY: yCenter, side });
-          return mesh;
-        };
-        const upper = makeHalf(halfH / 2, 1);
-        makeHalf(-halfH / 2, -1);
-        panel = upper;
-
-        const perfGeometry = new THREE.PlaneGeometry(w - 0.045, 0.045);
-        const perfMaterial = new THREE.MeshBasicMaterial({
+        // Perforated tear-open card: a simulated cardboard sheet split into
+        // two halves joined along the dotted line by weak breakable links.
+        const cardMaterial = new THREE.MeshStandardMaterial({
+          color: gift.boxColor,
           map: this.perforationTexture,
-          transparent: true,
-          depthWrite: false,
-          toneMapped: false,
-        });
-        const perfMesh = new THREE.Mesh(perfGeometry, perfMaterial);
-        perfMesh.position.set(0, 0, LID_Z + 0.0012);
-        perfMesh.renderOrder = 1;
-        root.add(perfMesh);
-        this.tearExtras.push(perfMesh);
-
-        const tabMaterial = new THREE.MeshStandardMaterial({
-          color: new THREE.Color(gift.boxColor).multiplyScalar(0.82),
-          roughness: 0.72,
-          metalness: 0.02,
+          roughness: 0.68,
+          metalness: 0.03,
           side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 1,
         });
-        const tabMesh = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.048, 0.012), tabMaterial);
-        tabMesh.position.set(w / 2 + 0.022, 0, LID_Z + 0.004);
-        tabMesh.rotation.z = -0.1;
-        tabMesh.castShadow = true;
-        root.add(tabMesh);
-        this.tearExtras.push(tabMesh);
+        frontMat = cardMaterial;
+        const card = this.createWallCard(w, h, cardMaterial);
+        root.add(card.mesh);
+        this.wallCard = card;
+        panel = card.mesh as unknown as THREE.Mesh;
       } else {
         const panelGeometry = new THREE.PlaneGeometry(w, h);
         applyWorldUv(panelGeometry);
@@ -2771,30 +3084,108 @@ export class GameView {
       this.snowSideMaterial = sideMaterial;
     }
 
-    // A larger, dimmer snow patch on the surface around the gift continues the
-    // top pattern a short distance past the box silhouette.
-    const groundMaterial = new THREE.MeshStandardMaterial({
-      map: texture,
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.82,
-      alphaTest: 0.06,
-      roughness: 0.86,
-      metalness: 0,
-      emissive: new THREE.Color(0xdfeeff),
-      emissiveIntensity: 0.05,
-      envMap: this.envMap,
-      envMapIntensity: 0.35,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const groundGeometry = new THREE.PlaneGeometry(boxW + 0.3, boxH + 0.3);
-    const groundMesh = new THREE.Mesh(groundGeometry, groundMaterial);
-    groundMesh.position.set(0, BOX_Y, -gift.box.depth - 0.045);
-    groundMesh.renderOrder = 3;
-    this.stage.add(groundMesh);
+    // A larger snow patch on the surface around the gift continues the top
+    // pattern, but only as separate rounded clumps that fade out before the
+    // texture boundary (no clipped scraps at the plane edge).
+    const groundCanvas = document.createElement('canvas');
+    groundCanvas.width = 256;
+    groundCanvas.height = 256;
+    const groundCtx = groundCanvas.getContext('2d');
+    const groundTexture = new THREE.CanvasTexture(groundCanvas);
+    groundTexture.colorSpace = THREE.SRGBColorSpace;
+    groundTexture.anisotropy = 4;
+    let groundMaterial: THREE.MeshStandardMaterial | null = null;
+    let groundMesh: THREE.Mesh | null = null;
+    if (groundCtx) {
+      const gs = 256;
+      const groundMargin = 0.22;
+      const groundW = boxW + groundMargin * 2;
+      const groundH = boxH + groundMargin * 2;
+      const marginPxX = (groundMargin / groundW) * gs;
+      const marginPxY = (groundMargin / groundH) * gs;
+      const groundBlob = (cx: number, cy: number, rx: number, ry: number, alpha: number): void => {
+        groundCtx.save();
+        groundCtx.translate(cx, cy);
+        groundCtx.scale(rx, ry);
+        const gradient = groundCtx.createRadialGradient(0, 0, 0.08, 0, 0, 1);
+        gradient.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+        gradient.addColorStop(0.66, `rgba(244, 250, 255, ${alpha * 0.94})`);
+        gradient.addColorStop(0.86, `rgba(232, 244, 255, ${alpha * 0.56})`);
+        gradient.addColorStop(1, 'rgba(220, 235, 255, 0)');
+        groundCtx.fillStyle = gradient;
+        groundCtx.beginPath();
+        groundCtx.arc(0, 0, 1, Math.PI * 2, 0, true);
+        groundCtx.fill();
+        groundCtx.restore();
+      };
+      for (let i = 0; i < 34; i += 1) {
+        const side = i % 4;
+        const rx = 8 + Math.random() * 9;
+        const ry = 7 + Math.random() * 8;
+        const horizontal = side < 2;
+        const edgeMargin = horizontal ? marginPxY : marginPxX;
+        const alongMargin = horizontal ? marginPxX : marginPxY;
+        const maxOut = Math.max(0, edgeMargin - (horizontal ? ry : rx) - 1.5);
+        const out = Math.random() * maxOut;
+        let cx = 0;
+        let cy = 0;
+        if (side === 0) {
+          cx = marginPxX + Math.random() * (gs - marginPxX * 2);
+          cy = marginPxY - out;
+        } else if (side === 1) {
+          cx = marginPxX + Math.random() * (gs - marginPxX * 2);
+          cy = gs - marginPxY + out;
+        } else if (side === 2) {
+          cx = marginPxX - out;
+          cy = marginPxY + Math.random() * (gs - marginPxY * 2);
+        } else {
+          cx = gs - marginPxX + out;
+          cy = marginPxY + Math.random() * (gs - marginPxY * 2);
+        }
+        const alongMin = alongMargin + rx + 1;
+        const alongMax = gs - alongMargin - rx - 1;
+        if (horizontal) cx = Math.max(alongMin, Math.min(alongMax, cx));
+        else cy = Math.max(alongMin, Math.min(alongMax, cy));
+        groundBlob(cx, cy, rx, ry, 0.82 + Math.random() * 0.16);
+      }
+      for (let i = 0; i < 18; i += 1) {
+        groundCtx.fillStyle = `rgba(255, 255, 255, ${0.35 + Math.random() * 0.35})`;
+        groundCtx.beginPath();
+        groundCtx.arc(
+          marginPxX + Math.random() * (gs - marginPxX * 2),
+          marginPxY + Math.random() * (gs - marginPxY * 2),
+          0.8 + Math.random() * 1.4,
+          0,
+          Math.PI * 2,
+        );
+        groundCtx.fill();
+      }
+      groundTexture.needsUpdate = true;
+
+      groundMaterial = new THREE.MeshStandardMaterial({
+        map: groundTexture,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.82,
+        alphaTest: 0.06,
+        roughness: 0.86,
+        metalness: 0,
+        emissive: new THREE.Color(0xdfeeff),
+        emissiveIntensity: 0.05,
+        envMap: this.envMap,
+        envMapIntensity: 0.35,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const groundGeometry = new THREE.PlaneGeometry(groundW, groundH);
+      groundMesh = new THREE.Mesh(groundGeometry, groundMaterial);
+      groundMesh.position.set(0, BOX_Y, -gift.box.depth - 0.045);
+      groundMesh.renderOrder = 3;
+      this.stage.add(groundMesh);
+    }
     this.snowGroundMesh = groundMesh;
     this.snowGroundMaterial = groundMaterial;
+    this.snowGroundTexture = groundTexture;
 
     this.snowCanvas = canvas;
     this.snowCtx = ctx;
@@ -2967,12 +3358,14 @@ export class GameView {
       this.snowGroundMesh.geometry.dispose();
     }
     this.snowGroundMaterial?.dispose();
+    this.snowGroundTexture?.dispose();
     if (this.snowTexture) this.snowTexture.dispose();
     this.snowMesh = null;
     this.snowSideMesh = null;
     this.snowSideMaterial = null;
     this.snowGroundMesh = null;
     this.snowGroundMaterial = null;
+    this.snowGroundTexture = null;
     this.snowTexture = null;
     this.snowCanvas = null;
     this.snowCtx = null;
@@ -3744,8 +4137,8 @@ export class GameView {
     this.wallMode = 'idle';
     this.wallT = 0;
     this.wallTearOpen = false;
-    this.tearPanels = [];
-    this.tearExtras = [];
+    this.wallCard = null;
+    this.wallCardActive = false;
     this.wallOffset.set(0, 0);
   }
 

@@ -38,6 +38,7 @@ interface PlayOptions {
   offset?: number;
   duration?: number;
   pan?: number;
+  highpass?: number;
 }
 
 export class SoundEngine {
@@ -45,7 +46,8 @@ export class SoundEngine {
   private master: GainNode | null = null;
   private muted = false;
   private lastTear = 0;
-  private readonly volume = 0.85;
+  private readonly volume = 0.45;
+  private readonly lastTearName: Partial<Record<SoundMaterial, SampleName>> = {};
   private readonly rawBuffers = new Map<SampleName, Promise<ArrayBuffer | null>>();
   private readonly buffers = new Map<SampleName, AudioBuffer>();
   private decodeTask: Promise<void> | null = null;
@@ -85,44 +87,34 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (now - this.lastTear < 0.035) return;
+    if (now - this.lastTear < 0.22) return;
     this.lastTear = now;
-    const grains = Math.min(3, 1 + Math.floor(count / 4));
+    const grains = count >= 8 ? 2 : 1;
     const names = TEAR_SAMPLES[kind];
-    const baseGain = kind === 'foil' ? 0.5 : kind === 'satin' ? 0.46 : 0.5;
+    const baseGain = kind === 'foil' ? 0.34 : kind === 'satin' ? 0.27 : 0.36;
+    const last = this.lastTearName[kind];
 
     for (let i = 0; i < grains; i += 1) {
-      const name = names[Math.floor(Math.random() * names.length)];
+      let name = names[Math.floor(Math.random() * names.length)];
+      for (let attempt = 0; attempt < 3 && name === last; attempt += 1) {
+        name = names[Math.floor(Math.random() * names.length)];
+      }
+      if (i === 0) this.lastTearName[kind] = name;
       const buffer = this.buffers.get(name);
-      const maxDuration = kind === 'satin' ? 0.42 : 0.3;
+      const maxDuration = kind === 'satin' ? 0.26 : 0.22;
       const duration = Math.min(
         buffer?.duration ?? maxDuration,
-        (i === 0 ? 0.16 : 0.1) + Math.random() * maxDuration,
+        (i === 0 ? 0.11 : 0.08) + Math.random() * maxDuration,
       );
       const maxOffset = buffer ? Math.max(0, buffer.duration - duration - 0.02) : 0;
       this.playSample(name, {
-        gain: baseGain * (i === 0 ? 1 : 0.55 + Math.random() * 0.25),
-        rate: 0.94 + Math.random() * 0.14,
-        delay: i === 0 ? 0.004 : Math.random() * 0.03,
-        offset: i === 0 ? Math.random() * Math.min(maxOffset, 0.1) : Math.random() * maxOffset,
+        gain: baseGain * (i === 0 ? 1 : 0.35),
+        rate: 0.98 + Math.random() * 0.07,
+        delay: i === 0 ? 0.003 : 0.025 + Math.random() * 0.02,
+        offset: Math.random() * Math.min(maxOffset, 0.18),
         duration,
-        pan: (Math.random() - 0.5) * 0.45,
-      });
-    }
-
-    if (count >= 5) {
-      const longName: SampleName = kind === 'foil'
-        ? 'candy_wrapper'
-        : kind === 'satin'
-          ? 'fabric_tear_1'
-          : 'wrapping_tear_long';
-      const buffer = this.buffers.get(longName);
-      this.playSample(longName, {
-        gain: 0.22,
-        rate: 0.92 + Math.random() * 0.12,
-        delay: 0.01,
-        offset: buffer ? Math.random() * Math.max(0, buffer.duration - 0.5) : 0,
-        duration: 0.3 + Math.random() * 0.18,
+        pan: (Math.random() - 0.5) * 0.3,
+        highpass: kind === 'satin' ? 260 : 150,
       });
     }
   }
@@ -132,30 +124,30 @@ export class SoundEngine {
     if (!ctx) return;
     if (kind === 'foil') {
       this.playSample('foil_unwrap', {
-        gain: 0.62,
+        gain: 0.28,
         rate: 0.95 + Math.random() * 0.1,
         offset: 0.04,
         duration: 0.62,
         pan: -0.12,
       });
       this.playSample('candy_wrapper', {
-        gain: 0.25,
+        gain: 0.08,
         rate: 1.02,
         delay: 0.04,
         offset: 0.18,
-        duration: 0.5,
+        duration: 0.36,
         pan: 0.18,
       });
     } else if (kind === 'satin') {
       this.playSample('fabric_unwrap', {
-        gain: 0.52,
+        gain: 0.23,
         rate: 0.92 + Math.random() * 0.08,
         offset: 0.12,
         duration: 0.56,
         pan: 0.1,
       });
       this.playSample('fabric_tear_2', {
-        gain: 0.22,
+        gain: 0.07,
         rate: 0.94,
         delay: 0.05,
         offset: 0.22,
@@ -164,14 +156,14 @@ export class SoundEngine {
       });
     } else {
       this.playSample('paper_unwrap', {
-        gain: 1.05,
+        gain: 0.72,
         rate: 0.96 + Math.random() * 0.08,
         offset: 0.45,
         duration: 0.58,
         pan: -0.08,
       });
       this.playSample('paper_tear_2', {
-        gain: 0.28,
+        gain: 0.1,
         rate: 0.9,
         delay: 0.03,
         offset: 0.08,
@@ -185,7 +177,7 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx) return;
     this.playSample('box_open', {
-      gain: 0.58,
+      gain: 0.27,
       rate: 0.94 + Math.random() * 0.1,
       duration: 0.38,
     });
@@ -195,7 +187,7 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx) return;
     this.playSample('cardboard_slide', {
-      gain: 0.45,
+      gain: 0.18,
       rate: 0.95 + Math.random() * 0.1,
       offset: 0.12,
       duration: 0.52,
@@ -207,17 +199,17 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx) return;
     this.playSample('reveal_chime', {
-      gain: 0.62,
+      gain: 0.19,
       rate: 1,
-      delay: 0.04,
-      duration: 1.35,
+      delay: 0.05,
+      duration: 1.1,
     });
     this.playSample('shine_chime', {
-      gain: 0.24,
+      gain: 0.045,
       rate: 1,
-      delay: 0.12,
-      duration: 1.05,
-      pan: 0.15,
+      delay: 0.14,
+      duration: 0.85,
+      pan: 0.12,
     });
   }
 
@@ -225,12 +217,12 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx) return;
     this.playSample('slide_short', {
-      gain: 0.36,
+      gain: 0.15,
       rate: 1.02,
       duration: 0.3,
     });
     this.playSample('paper_slide', {
-      gain: 0.24,
+      gain: 0.08,
       rate: 1.05,
       delay: 0.02,
       offset: 0.25,
@@ -242,7 +234,7 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx) return;
     this.playSample('click', {
-      gain: 0.35,
+      gain: 0.13,
       rate: 0.96 + Math.random() * 0.08,
       duration: 0.055,
     });
@@ -319,6 +311,16 @@ export class SoundEngine {
     const gain = ctx.createGain();
     gain.gain.value = options.gain ?? 1;
 
+    let head: AudioNode = source;
+    if (options.highpass !== undefined) {
+      const highpass = ctx.createBiquadFilter();
+      highpass.type = 'highpass';
+      highpass.frequency.value = options.highpass;
+      highpass.Q.value = 0.7;
+      source.connect(highpass);
+      head = highpass;
+    }
+
     let tail: AudioNode = gain;
     if (options.pan !== undefined && typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
@@ -326,7 +328,7 @@ export class SoundEngine {
       gain.connect(panner);
       tail = panner;
     }
-    source.connect(gain);
+    head.connect(gain);
     tail.connect(this.master);
 
     const when = ctx.currentTime + Math.max(0, options.delay ?? 0);

@@ -356,7 +356,7 @@ function enterWall(): void {
   wallDy = 0;
   hideButtons();
   setHint(
-    gift?.tearOpen ? 'Потяни за хлястик и оторви по пунктиру' : 'Потяни стенку и открой подарок',
+    gift?.tearOpen ? 'Потяни и оторви картон по пунктиру' : 'Потяни стенку и открой подарок',
     true,
   );
 }
@@ -488,7 +488,7 @@ view.canvas.addEventListener('pointerdown', (event) => {
     wallDx = 0;
     wallDy = 0;
     audio.playLidLift();
-    view.setWallDrag(0, 0);
+    view.beginWallDrag(point.x, point.y);
     view.canvas.setPointerCapture(event.pointerId);
     event.preventDefault();
   }
