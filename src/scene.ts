@@ -94,7 +94,7 @@ const FRINGE_STYLES = 4;
 // every box size instead of stretching with the box dimensions.
 const UV_SPAN_X = 2.2;
 const UV_SPAN_Y = 1.6;
-const CONTACT_SHADOW_OPACITY = 0.68;
+const CONTACT_SHADOW_OPACITY = 0.84;
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -269,7 +269,7 @@ function applyBoxShadingGradient(
     vertex.set(position.getX(i), position.getY(i), position.getZ(i)).applyEuler(euler);
     const localZ = vertex.z + z;
     const t = clamp01(-localZ / Math.max(0.001, depthSpan));
-    const shade = 1 - 0.26 * Math.pow(t, 1.15);
+    const shade = 1 - 0.34 * Math.pow(t, 1.15);
     colors[i * 3] = shade;
     colors[i * 3 + 1] = shade;
     colors[i * 3 + 2] = shade;
@@ -339,11 +339,11 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   const radius = rectSize * 0.05;
   const layers: Array<[number, number, number, number]> = [
     // dx, dy, blur, alpha (all relative to canvas size)
-    [0.060, 0.074, 0.040, 0.075],
-    [0.041, 0.052, 0.026, 0.115],
-    [0.022, 0.028, 0.015, 0.155],
-    [0.006, 0.008, 0.009, 0.185],
-    [0, 0, 0.005, 0.150],
+    [0.060, 0.074, 0.040, 0.110],
+    [0.041, 0.052, 0.026, 0.170],
+    [0.022, 0.028, 0.015, 0.230],
+    [0.006, 0.008, 0.009, 0.275],
+    [0, 0, 0.005, 0.220],
   ];
   ctx.clearRect(0, 0, size, size);
   for (const [dx, dy, blur, alpha] of layers) {
@@ -1605,6 +1605,7 @@ export class GameView {
 
   private revealActive = false;
   private revealTime = 0;
+  private revealDelay = 0;
   private kickTime = 1;
   private kickAmp = 0;
   private kickAngle = 0;
@@ -1881,6 +1882,7 @@ export class GameView {
     this.particles.clear();
     this.revealActive = false;
     this.revealTime = 0;
+    this.revealDelay = 0;
     this.resetInspect();
     this.gift = gift;
     this.buildBox(gift);
@@ -1901,6 +1903,7 @@ export class GameView {
     this.particles.clear();
     this.revealActive = false;
     this.revealTime = 0;
+    this.revealDelay = 0;
     this.resetInspect();
     this.gift = gift;
     this.buildBox(gift);
@@ -2777,6 +2780,7 @@ export class GameView {
     this.wallMode = 'idle';
     this.revealActive = true;
     this.revealTime = 0;
+    this.revealDelay = 0;
     if (this.gift) {
       const colors = [...this.gift.palette.confetti, this.gift.palette.accent, this.gift.palette.item];
       const origin = this.worldPoint.set(0, BOX_Y, 0.55).applyMatrix4(this.stage.matrixWorld);
@@ -2788,9 +2792,7 @@ export class GameView {
   openWall(dx: number, dy: number): void {
     if (!this.frontPanel || this.wallMode === 'opening') return;
     this.wallMode = 'opening';
-    if (this.innerPreview) this.innerPreview.visible = true;
-    // The lid stays fully opaque while it slides off, so the painting behind
-    // it can never show through a fading cardboard face.
+    // The nested box is already present in the cavity before the lid opens.
     this.wallT = 0;
     this.wallCardElapsed = 0;
     this.wallCardBreakTimer = 0;
@@ -2833,6 +2835,9 @@ export class GameView {
 
     this.revealActive = true;
     this.revealTime = 0;
+    // Keep the item inside the box until the lid has slid away; otherwise a
+    // painting rises through the still-closing lid and visibly pokes out of it.
+    this.revealDelay = this.wallTearOpen ? 0.32 : 0.44;
     if (this.gift) {
       const colors = [...this.gift.palette.confetti, this.gift.palette.accent, this.gift.palette.item];
       const origin = this.worldPoint.set(0, BOX_Y, 0.55).applyMatrix4(this.stage.matrixWorld);
@@ -3121,6 +3126,10 @@ export class GameView {
 
   private updateItemReveal(dt: number): void {
     if (!this.revealActive || !this.itemGroup) return;
+    if (this.revealDelay > 0) {
+      this.revealDelay = Math.max(0, this.revealDelay - dt);
+      return;
+    }
     this.revealTime += dt;
     const t = this.revealTime;
     const move = easeOutCubic(t / 0.72);
@@ -3578,10 +3587,11 @@ export class GameView {
         previewBow.scale.set(1, 1, bowZScale);
         preview.add(previewBow);
       }
-      // Centre the mini box in the depth of the outer cavity, hidden until
-      // the outer lid starts opening so its contour can never peek through.
+      // Centre the mini box in the depth of the outer cavity. It exists from
+      // the start so dragging/opening the lid reveals a real box already in
+      // place instead of spawning one once the opening threshold is reached.
       preview.position.set(0, 0, previewCenterZ);
-      preview.visible = false;
+      preview.visible = true;
       root.add(preview);
       this.innerPreview = preview;
     }
