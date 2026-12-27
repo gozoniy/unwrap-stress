@@ -9,6 +9,8 @@ const PLACEHOLDER_INK = '#c7bcaa';
 
 const textures = new Map<number, THREE.CanvasTexture>();
 const customTextures = new Map<string, THREE.CanvasTexture>();
+const memeReady = new Map<number, Promise<void>>();
+const customReady = new Map<string, Promise<void>>();
 
 function fillPaper(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = PAPER_COLOR;
@@ -80,14 +82,23 @@ export function getMemeTexture(index: number): THREE.CanvasTexture {
   texture.wrapT = THREE.ClampToEdgeWrapping;
   textures.set(normalized, texture);
 
-  const image = new Image();
-  image.decoding = 'async';
-  image.onload = () => {
-    drawMeme(ctx, image);
-    texture.needsUpdate = true;
-  };
-  image.src = memeAssetUrl(normalized);
+  memeReady.set(normalized, new Promise<void>((resolve) => {
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => {
+      drawMeme(ctx, image);
+      texture.needsUpdate = true;
+      resolve();
+    };
+    image.onerror = () => resolve();
+    image.src = memeAssetUrl(normalized);
+  }));
   return texture;
+}
+
+export function whenMemeTextureReady(index: number): Promise<void> {
+  const normalized = ((Math.trunc(index) % MEME_COUNT) + MEME_COUNT) % MEME_COUNT;
+  return memeReady.get(normalized) ?? Promise.resolve();
 }
 
 export function getCustomPhotoTexture(dataUrl: string): THREE.CanvasTexture {
@@ -99,6 +110,7 @@ export function getCustomPhotoTexture(dataUrl: string): THREE.CanvasTexture {
       const oldest = customTextures.get(oldestKey);
       oldest?.dispose();
       customTextures.delete(oldestKey);
+      customReady.delete(oldestKey);
     }
   }
   const canvas = document.createElement('canvas');
@@ -113,14 +125,22 @@ export function getCustomPhotoTexture(dataUrl: string): THREE.CanvasTexture {
   texture.wrapS = THREE.ClampToEdgeWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
   customTextures.set(dataUrl, texture);
-  const image = new Image();
-  image.decoding = 'async';
-  image.onload = () => {
-    if (image.naturalWidth > 0 && image.naturalHeight > 0) {
-      drawMeme(ctx, image);
-      texture.needsUpdate = true;
-    }
-  };
-  image.src = dataUrl;
+  customReady.set(dataUrl, new Promise<void>((resolve) => {
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => {
+      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+        drawMeme(ctx, image);
+        texture.needsUpdate = true;
+      }
+      resolve();
+    };
+    image.onerror = () => resolve();
+    image.src = dataUrl;
+  }));
   return texture;
+}
+
+export function whenCustomPhotoTextureReady(dataUrl: string): Promise<void> {
+  return customReady.get(dataUrl) ?? Promise.resolve();
 }

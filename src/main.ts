@@ -13,7 +13,7 @@ import {
 import { GameView } from './scene.ts';
 import { applyFilmStrength, PRESETS } from './presets.ts';
 import { SoundEngine, type SoundMaterial } from './audio.ts';
-import { giftFromSharedConfig, readSharedGiftFromLocation, type SharedGiftConfig } from './shareGift.ts';
+import { encodeSharedGift, giftFromSharedConfig, readSharedGiftStateFromLocation, type SharedGiftConfig } from './shareGift.ts';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -32,8 +32,14 @@ const strengthValue = document.querySelector<HTMLSpanElement>('#strength-value')
 const pbrDebugElement = document.querySelector<HTMLDivElement>('#pbr-debug');
 const soundButton = document.querySelector<HTMLButtonElement>('#sound');
 const giftNoteElement = document.querySelector<HTMLDivElement>('#gift-note');
+const giftNoteScrollElement = document.querySelector<HTMLDivElement>('#gift-note-scroll');
 const giftNoteFromElement = document.querySelector<HTMLDivElement>('#gift-note-from');
 const giftNoteTextElement = document.querySelector<HTMLDivElement>('#gift-note-text');
+const giftNoteActionsElement = document.querySelector<HTMLDivElement>('#gift-note-actions');
+const giftNoteStatusElement = document.querySelector<HTMLParagraphElement>('#gift-note-status');
+const shareSnapshotButton = document.querySelector<HTMLButtonElement>('#share-snapshot');
+const linkErrorElement = document.querySelector<HTMLDivElement>('#link-error');
+const linkErrorHomeButton = document.querySelector<HTMLButtonElement>('#link-error-home');
 
 const STORAGE_KEY = 'unwrap-stress-count';
 const SCORE_KEY = 'unwrap-stress-score';
@@ -180,32 +186,113 @@ let perfSamples = 0;
 let perfSum = 0;
 let filmStrength = 2;
 let baseSolverConfig: SolverConfig | null = null;
-let pendingSharedGift: SharedGiftConfig | null = readSharedGiftFromLocation();
+const initialSharedState = readSharedGiftStateFromLocation();
+let pendingSharedGift: SharedGiftConfig | null = initialSharedState.status === 'ok'
+  ? initialSharedState.config
+  : null;
+let currentSharedConfig: SharedGiftConfig | null = null;
+let brokenSharedGift = initialSharedState.status === 'invalid';
 let giftNote: { from: string; msg: string } | null = null;
 
 function hideGiftNote(): void {
   if (giftNoteElement) giftNoteElement.hidden = true;
+  if (giftNoteStatusElement) {
+    giftNoteStatusElement.hidden = true;
+    giftNoteStatusElement.textContent = '';
+  }
 }
 
 function showGiftNote(): void {
-  if (!giftNote || !giftNoteElement) return;
-  if (!giftNote.from && !giftNote.msg) {
-    giftNoteElement.hidden = true;
+  if (!giftNoteElement) return;
+  const hasText = Boolean(giftNote && (giftNote.from || giftNote.msg));
+  const hasActions = Boolean(currentSharedConfig);
+  if (!hasText && !hasActions) {
+    hideGiftNote();
     return;
   }
   if (giftNoteFromElement) {
-    giftNoteFromElement.textContent = giftNote.from ? `От: ${giftNote.from}` : 'Подарок для тебя';
-    giftNoteFromElement.hidden = !giftNote.from && !giftNote.msg;
+    giftNoteFromElement.textContent = giftNote?.from ? `От: ${giftNote.from}` : 'Подарок для тебя';
+    giftNoteFromElement.hidden = !giftNote?.from && !giftNote?.msg;
   }
   if (giftNoteTextElement) {
-    giftNoteTextElement.textContent = giftNote.msg;
-    giftNoteTextElement.hidden = !giftNote.msg;
+    giftNoteTextElement.textContent = giftNote?.msg ?? '';
+    giftNoteTextElement.hidden = !giftNote?.msg;
+  }
+  if (giftNoteActionsElement) giftNoteActionsElement.hidden = !hasActions;
+  if (giftNoteStatusElement) {
+    giftNoteStatusElement.hidden = true;
+    giftNoteStatusElement.textContent = '';
+    giftNoteStatusElement.classList.remove('is-warn');
   }
   giftNoteElement.hidden = false;
   giftNoteElement.classList.toggle(
     'is-scrollable',
-    giftNoteElement.scrollHeight > giftNoteElement.clientHeight + 1,
+    Boolean(giftNoteScrollElement
+      && giftNoteScrollElement.scrollHeight > giftNoteScrollElement.clientHeight + 1),
   );
+}
+
+async function copyText(value: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    try {
+      const area = document.createElement('textarea');
+      area.value = value;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.left = '-9999px';
+      document.body.appendChild(area);
+      area.select();
+      const copied = document.execCommand('copy');
+      area.remove();
+      return copied;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function snapshotUrlFor(config: SharedGiftConfig): string {
+  const url = new URL('./snapshot.html', window.location.href);
+  url.hash = `gift=${encodeSharedGift(config)}`;
+  return url.href;
+}
+
+function setSnapshotStatus(text: string, warn = false): void {
+  if (!giftNoteStatusElement) return;
+  giftNoteStatusElement.textContent = text;
+  giftNoteStatusElement.hidden = !text;
+  giftNoteStatusElement.classList.toggle('is-warn', warn);
+}
+
+async function shareSnapshot(): Promise<void> {
+  if (!currentSharedConfig) return;
+  const url = snapshotUrlFor(currentSharedConfig);
+  const nav = navigator as Navigator & {
+    share?: (data: { title?: string; text?: string; url?: string }) => Promise<void>;
+  };
+  if (typeof nav.share === 'function') {
+    try {
+      await nav.share({
+        title: 'Снимок подарка',
+        text: 'Смотри, какой подарок я открыл!',
+        url,
+      });
+      setSnapshotStatus('Ссылка на снимок отправлена');
+      return;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+    }
+  }
+  const copied = await copyText(url);
+  if (copied) {
+    setSnapshotStatus('Ссылка на снимок скопирована');
+  } else {
+    setSnapshotStatus('Не получилось скопировать ссылку на снимок', true);
+    window.prompt('Скопируй ссылку на снимок:', url);
+  }
 }
 
 function comboMultiplier(): number {
@@ -351,6 +438,7 @@ function beginLayer(): void {
 function startGift(): void {
   let next: GiftSpec;
   if (pendingSharedGift) {
+    currentSharedConfig = pendingSharedGift;
     next = giftFromSharedConfig(pendingSharedGift);
     giftNote = {
       from: pendingSharedGift.from,
@@ -358,6 +446,7 @@ function startGift(): void {
     };
     pendingSharedGift = null;
   } else {
+    currentSharedConfig = null;
     next = generateGift(opened, Math.random, quality.low);
     giftNote = null;
   }
@@ -490,12 +579,28 @@ function nextGift(): void {
   if (phase !== 'next') return;
   audio.playNext();
   giftNote = null;
+  currentSharedConfig = null;
   hideGiftNote();
   if (window.location.hash.includes('gift=') || new URLSearchParams(window.location.search).has('gift')) {
     window.history.replaceState(null, '', window.location.pathname);
   }
   startGift();
 }
+
+shareSnapshotButton?.addEventListener('click', () => {
+  audio.unlock();
+  audio.playClick();
+  void shareSnapshot();
+});
+
+linkErrorHomeButton?.addEventListener('click', () => {
+  audio.unlock();
+  audio.playClick();
+  if (linkErrorElement) linkErrorElement.hidden = true;
+  brokenSharedGift = false;
+  window.history.replaceState(null, '', window.location.pathname);
+  startGift();
+});
 
 view.canvas.addEventListener('pointerdown', (event) => {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -801,6 +906,10 @@ function frame(now: number): void {
 }
 
 updateHud();
-startGift();
+if (brokenSharedGift) {
+  if (linkErrorElement) linkErrorElement.hidden = false;
+} else {
+  startGift();
+}
 lastFrame = performance.now();
 requestAnimationFrame(frame);

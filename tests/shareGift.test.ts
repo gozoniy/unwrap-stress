@@ -4,6 +4,7 @@ import {
   encodeSharedGift,
   giftFromSharedConfig,
   readSharedGiftFromLocation,
+  readSharedGiftStateFromLocation,
   sanitizeSharedGift,
   type SharedGiftConfig,
 } from '../src/shareGift.ts';
@@ -117,5 +118,17 @@ describe('shared gift links', () => {
   it('does not crash on a malformed percent escape in the URL hash', () => {
     vi.stubGlobal('window', { location: { hash: '#gift=%', search: '' } });
     expect(readSharedGiftFromLocation()).toBeNull();
+    expect(readSharedGiftStateFromLocation()).toEqual({ status: 'invalid' });
+  });
+
+  it('distinguishes a missing gift link from a broken one', () => {
+    vi.stubGlobal('window', { location: { hash: '', search: '' } });
+    expect(readSharedGiftStateFromLocation()).toEqual({ status: 'none' });
+
+    vi.stubGlobal('window', { location: { hash: '#gift=not-valid', search: '' } });
+    expect(readSharedGiftStateFromLocation()).toEqual({ status: 'invalid' });
+
+    vi.stubGlobal('window', { location: { hash: '', search: '?gift=not-valid' } });
+    expect(readSharedGiftStateFromLocation()).toEqual({ status: 'invalid' });
   });
 });

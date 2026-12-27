@@ -178,16 +178,38 @@ function decodeLocationToken(raw: string): SharedGiftConfig | null {
   return decodeSharedGift(token);
 }
 
-export function readSharedGiftFromLocation(): SharedGiftConfig | null {
-  if (typeof window === 'undefined') return null;
+export type SharedGiftLocationState =
+  | { status: 'none' }
+  | { status: 'invalid' }
+  | { status: 'ok'; config: SharedGiftConfig };
+
+export function readSharedGiftStateFromLocation(): SharedGiftLocationState {
+  if (typeof window === 'undefined') return { status: 'none' };
   const hash = window.location.hash || '';
-  const hashMatch = hash.match(/(?:^#|&)gift=([^&]+)/);
+  const hashMatch = hash.match(/(?:^#|&)gift=([^&]*)/);
   if (hashMatch) {
     const fromHash = decodeLocationToken(hashMatch[1]);
-    if (fromHash) return fromHash;
+    if (fromHash) return { status: 'ok', config: fromHash };
   }
-  const query = new URLSearchParams(window.location.search).get('gift');
-  return query ? decodeLocationToken(query) : null;
+  let hasQueryGift = false;
+  let queryRaw = '';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    hasQueryGift = params.has('gift');
+    queryRaw = params.get('gift') ?? '';
+  } catch {
+    hasQueryGift = false;
+  }
+  if (hasQueryGift) {
+    const fromQuery = decodeLocationToken(queryRaw);
+    return fromQuery ? { status: 'ok', config: fromQuery } : { status: 'invalid' };
+  }
+  return hashMatch ? { status: 'invalid' } : { status: 'none' };
+}
+
+export function readSharedGiftFromLocation(): SharedGiftConfig | null {
+  const state = readSharedGiftStateFromLocation();
+  return state.status === 'ok' ? state.config : null;
 }
 
 function hexToNumber(hex: string): number {

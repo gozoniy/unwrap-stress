@@ -8,6 +8,7 @@ export default defineConfig(({ command }) => ({
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         constructor: fileURLToPath(new URL('./constructor.html', import.meta.url)),
+        snapshot: fileURLToPath(new URL('./snapshot.html', import.meta.url)),
       },
     },
   },
