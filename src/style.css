@@ -553,9 +553,19 @@ body::before {
   background: rgba(255, 252, 244, 0.88);
   backdrop-filter: blur(10px);
   box-shadow: 0 8px 24px rgba(70, 60, 45, 0.12);
+  max-height: min(38vh, 300px);
+  max-height: min(38dvh, 300px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   color: var(--ink);
   text-align: center;
   pointer-events: none;
+}
+
+.gift-note.is-scrollable {
+  pointer-events: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 
 .gift-note[hidden] {
@@ -567,6 +577,7 @@ body::before {
   color: #8a6330;
   font-size: 12px;
   font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
 .gift-note__from[hidden],

@@ -102,6 +102,8 @@ view.setQuality(quality.low);
 // iOS Safari can still rubber-band or scroll the page on swipes even with
 // touch-action: none, so cancel touch scrolling explicitly on the play field.
 const blockTouchScroll = (event: TouchEvent): void => {
+  const target = event.target;
+  if (target instanceof Element && target.closest('#gift-note')) return;
   if (event.cancelable) event.preventDefault();
 };
 view.canvas.addEventListener('touchmove', blockTouchScroll, { passive: false });
@@ -200,6 +202,10 @@ function showGiftNote(): void {
     giftNoteTextElement.hidden = !giftNote.msg;
   }
   giftNoteElement.hidden = false;
+  giftNoteElement.classList.toggle(
+    'is-scrollable',
+    giftNoteElement.scrollHeight > giftNoteElement.clientHeight + 1,
+  );
 }
 
 function comboMultiplier(): number {

@@ -46,6 +46,7 @@ const previewFinish = $<HTMLButtonElement>('preview-finish');
 const summary = $<HTMLElement>('summary');
 const linkInput = $<HTMLInputElement>('link');
 const copyButton = $<HTMLButtonElement>('copy');
+const shareButton = $<HTMLButtonElement>('share');
 const statusElement = $<HTMLElement>('status');
 const openLink = $<HTMLAnchorElement>('open-link');
 
@@ -212,9 +213,14 @@ function makeField(labelText: string, control: HTMLElement, className: string): 
   return field;
 }
 
+function isBoxlessMode(): boolean {
+  return kindSelect.value === 'painting' && boxlessInput.checked;
+}
+
 function renderBoxes(): void {
   boxesConfigElement.textContent = '';
-  boxConfigs.forEach((box, boxIndex) => {
+  const visibleBoxCount = isBoxlessMode() ? 1 : boxConfigs.length;
+  boxConfigs.slice(0, visibleBoxCount).forEach((box, boxIndex) => {
     const card = makeElement('div', 'box-card');
 
     const head = makeElement('div', 'box-card__head');
@@ -301,6 +307,13 @@ function renderBoxes(): void {
     card.append(layers);
     boxesConfigElement.append(card);
   });
+  if (isBoxlessMode()) {
+    boxesConfigElement.append(makeElement(
+      'p',
+      'help',
+      'Режим «без коробки»: используется упаковка только первой коробки, вложенные коробки скрыты.',
+    ));
+  }
 }
 
 function resizeBoxLayers(box: SharedGiftBoxConfig, count: number): void {
@@ -346,12 +359,14 @@ function fillSelects(): void {
 
 function readConfig(): SharedGiftConfig {
   const kind = kindSelect.value as ItemKind;
+  const boxless = kind === 'painting' && boxlessInput.checked;
+  const boxes = boxless ? boxConfigs.slice(0, 1) : boxConfigs;
   const config: SharedGiftConfig = {
     v: 2,
     from: fromInput.value.trim(),
     msg: msgInput.value.trim(),
     kind,
-    boxes: boxConfigs.map((box) => ({
+    boxes: boxes.map((box) => ({
       color: box.color,
       layers: box.layers.map((layer) => ({
         preset: layer.preset,
@@ -361,18 +376,22 @@ function readConfig(): SharedGiftConfig {
     })),
     snow: snowInput.checked,
     ribbon: ribbonInput.checked,
-    tearOpen: tearOpenInput.checked,
-    boxless: kind === 'painting' && boxlessInput.checked,
+    tearOpen: !boxless && tearOpenInput.checked,
+    boxless,
     meme: Math.max(0, Math.min(MEME_COUNT - 1, Number.parseInt(memeSelect.value, 10) || 0)),
   };
-  if (customPhotoDataUrl) config.photo = customPhotoDataUrl;
+  if (kind === 'painting' && customPhotoDataUrl) config.photo = customPhotoDataUrl;
   return config;
 }
 
 function renderPreview(config: SharedGiftConfig): void {
   const details: string[] = [`Внутри: ${KIND_LABELS[config.kind]}`];
   const layerTotal = config.boxes.reduce((sum, box) => sum + box.layers.length, 0);
-  details.push(`Коробок: ${config.boxes.length} · Слоёв обёртки всего: ${layerTotal}`);
+  details.push(
+    config.boxless
+      ? `Без коробки · Слоёв обёртки: ${layerTotal}`
+      : `Коробок: ${config.boxes.length} · Слоёв обёртки всего: ${layerTotal}`,
+  );
   config.boxes.forEach((box, boxIndex) => {
     const boxLabel = `Коробка ${boxIndex + 1}${boxIndex === 0 ? ' (внешняя)' : ''}`;
     const layers = box.layers.map((layer, layerIndex) => (
@@ -436,8 +455,8 @@ function updateLink(immediatePreview = false): void {
   schedulePreviewUpdate(config, immediatePreview);
   statusElement.textContent = '';
   statusElement.classList.remove('is-warn');
-  if (link.href.length > 45000) {
-    statusElement.textContent = 'Ссылка получилась длинной из-за фото — некоторые мессенджеры могут её обрезать.';
+  if (link.href.length > 4000) {
+    statusElement.textContent = `Ссылка получилась длинной (${link.href.length} знаков) — Telegram или другой мессенджер может её обрезать. Можно сократить поздравление или отправить через «Поделиться».`;
     statusElement.classList.add('is-warn');
   }
 }
@@ -463,11 +482,16 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 async function compressPhoto(file: File): Promise<string> {
   const sourceUrl = await readFileAsDataUrl(file);
   const image = await loadImage(sourceUrl);
+  // Keep the embedded photo small enough that the whole share link stays
+  // within messenger limits (Telegram accepts messages up to about 4096 chars).
   const attempts: Array<[number, number]> = [
-    [360, 0.72],
-    [280, 0.62],
-    [220, 0.52],
+    [320, 0.68],
+    [240, 0.56],
+    [200, 0.48],
+    [160, 0.4],
+    [128, 0.34],
   ];
+  const targetLength = 3600;
   let last = sourceUrl;
   for (const [maxSide, quality] of attempts) {
     const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
@@ -482,7 +506,7 @@ async function compressPhoto(file: File): Promise<string> {
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(image, 0, 0, width, height);
     last = canvas.toDataURL('image/jpeg', quality);
-    if (last.length <= 52000) return last;
+    if (last.length <= targetLength) return last;
   }
   return last;
 }
@@ -492,8 +516,14 @@ function syncFrameSection(): void {
   frameSection.hidden = !isPainting;
   boxlessRow.hidden = !isPainting;
   if (!isPainting) boxlessInput.checked = false;
+  const boxless = isBoxlessMode();
+  boxesSelect.disabled = boxless;
+  boxesSelect.value = String(boxless ? 1 : boxConfigs.length);
+  tearOpenInput.disabled = boxless;
+  tearOpenInput.closest('label')?.classList.toggle('is-disabled', boxless);
   memePreview.src = memeAssetUrl(Number.parseInt(memeSelect.value, 10) || 0);
   syncPhotoRow();
+  renderBoxes();
 }
 
 function syncPhotoRow(): void {
@@ -634,6 +664,31 @@ copyButton.addEventListener('click', async () => {
     statusElement.classList.toggle('is-warn', !copied);
   }
 });
+
+type NavigatorWithShare = Navigator & {
+  share?: (data: { title?: string; text?: string; url?: string }) => Promise<void>;
+};
+
+const shareNavigator = navigator as NavigatorWithShare;
+if (typeof shareNavigator.share === 'function') {
+  shareButton.hidden = false;
+  shareButton.addEventListener('click', async () => {
+    if (typeof shareNavigator.share !== 'function') return;
+    try {
+      await shareNavigator.share({
+        title: 'Подарок',
+        text: 'Тебе подарок!',
+        url: linkInput.value,
+      });
+      statusElement.textContent = 'Ссылка отправлена';
+      statusElement.classList.remove('is-warn');
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      statusElement.textContent = 'Не получилось поделиться — скопируй ссылку кнопкой выше.';
+      statusElement.classList.add('is-warn');
+    }
+  });
+}
 
 openLink.addEventListener('click', () => {
   statusElement.textContent = '';

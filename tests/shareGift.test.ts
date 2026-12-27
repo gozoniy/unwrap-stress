@@ -1,0 +1,121 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  decodeSharedGift,
+  encodeSharedGift,
+  giftFromSharedConfig,
+  readSharedGiftFromLocation,
+  sanitizeSharedGift,
+  type SharedGiftConfig,
+} from '../src/shareGift.ts';
+
+const v2Config: SharedGiftConfig = {
+  v: 2,
+  from: 'Аня',
+  msg: 'С днём рождения!',
+  kind: 'painting',
+  boxes: [
+    {
+      color: '#ffeedd',
+      layers: [
+        { preset: 'glitter', palette: 'emerald', pattern: 'dots' },
+        { preset: 'satin', palette: 'ruby', pattern: 'plaid' },
+      ],
+    },
+    {
+      color: '#ddeeff',
+      layers: [
+        { preset: 'mirrorFoil', palette: 'midnight', pattern: 'snowflakes' },
+      ],
+    },
+  ],
+  snow: true,
+  ribbon: true,
+  tearOpen: true,
+  boxless: false,
+  meme: 4,
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('shared gift links', () => {
+  it('round-trips per-box colors and per-layer film settings', () => {
+    const decoded = decodeSharedGift(encodeSharedGift(v2Config));
+    expect(decoded).toEqual(v2Config);
+
+    const gift = giftFromSharedConfig(decoded!);
+    expect(gift.layers).toHaveLength(2);
+    expect(gift.layers[1].presetId).toBe('satin');
+    expect(gift.layers[1].palette.name).toBe('ruby');
+    expect(gift.layers[1].pattern).toBe('plaid');
+    expect(gift.boxColor).toBe(0xffeedd);
+    expect(gift.inner?.boxColor).toBe(0xddeeff);
+    expect(gift.inner?.layers[0].presetId).toBe('mirrorFoil');
+    expect(gift.inner?.layers[0].palette.name).toBe('midnight');
+  });
+
+  it('migrates legacy v1 links to every box and layer', () => {
+    const legacy = sanitizeSharedGift({
+      v: 1,
+      from: 'Ира',
+      msg: 'Привет',
+      kind: 'gpu',
+      preset: 'glitter',
+      palette: 'emerald',
+      pattern: 'dots',
+      boxColor: '#aabbcc',
+      layers: 2,
+      boxes: 3,
+      snow: true,
+      ribbon: true,
+      tearOpen: false,
+      boxless: false,
+      meme: 0,
+    });
+    expect(legacy).not.toBeNull();
+    expect(legacy?.v).toBe(2);
+    expect(legacy?.boxes).toHaveLength(3);
+    for (const box of legacy!.boxes) {
+      expect(box.color).toBe('#aabbcc');
+      expect(box.layers).toHaveLength(2);
+      for (const layer of box.layers) {
+        expect(layer).toEqual({ preset: 'glitter', palette: 'emerald', pattern: 'dots' });
+      }
+    }
+    const gift = giftFromSharedConfig(legacy!);
+    expect(gift.inner?.inner?.boxColor).toBe(0xaabbcc);
+    expect(gift.inner?.inner?.layers).toHaveLength(2);
+  });
+
+  it('sanitizes broken data and rejects malformed tokens', () => {
+    expect(decodeSharedGift('not-a-gift')).toBeNull();
+    expect(decodeSharedGift('')).toBeNull();
+    const fallback = sanitizeSharedGift({
+      v: 2,
+      kind: 'painting',
+      boxes: [{ color: 'red', layers: [] }, { layers: [{ preset: 'nope', palette: 'nope', pattern: 'nope' }] }],
+    });
+    expect(fallback?.boxes).toHaveLength(2);
+    expect(fallback?.boxes[0].color).toBe('#f1efea');
+    expect(fallback?.boxes[0].layers).toEqual([{ preset: 'satin', palette: 'ruby', pattern: 'plain' }]);
+    expect(fallback?.boxes[1].layers[0]).toEqual({ preset: 'satin', palette: 'ruby', pattern: 'plain' });
+  });
+
+  it('keeps boxless gifts single-stage without box depth flags', () => {
+    const decoded = sanitizeSharedGift({
+      ...v2Config,
+      boxless: true,
+      boxes: [v2Config.boxes[0], v2Config.boxes[1]],
+    })!;
+    const gift = giftFromSharedConfig(decoded);
+    expect(gift.boxless).toBe(true);
+    expect(gift.inner).toBeUndefined();
+    expect(gift.tearOpen).toBe(false);
+  });
+
+  it('does not crash on a malformed percent escape in the URL hash', () => {
+    vi.stubGlobal('window', { location: { hash: '#gift=%', search: '' } });
+    expect(readSharedGiftFromLocation()).toBeNull();
+  });
+});

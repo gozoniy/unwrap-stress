@@ -52,7 +52,7 @@ export class GiftPreview {
   private readonly view: GameView;
   private readonly hintElement: HTMLElement;
   private readonly finishButton: HTMLButtonElement;
-  private readonly lowTier = detectLowTier();
+  private lowTier = detectLowTier();
   private audio: SoundEngine | null = null;
 
   private rootGift: GiftSpec | null = null;
@@ -88,6 +88,8 @@ export class GiftPreview {
 
   private accumulator = 0;
   private lastFrame = performance.now();
+  private perfSamples = 0;
+  private perfSum = 0;
   private active = false;
   private onScreen = true;
   private rafId = 0;
@@ -575,11 +577,26 @@ export class GiftPreview {
     this.releasePointer(event.pointerId);
   };
 
+  private trackPerformance(rawDt: number): void {
+    if (this.lowTier || rawDt <= 0 || rawDt > 0.2) return;
+    this.perfSamples += 1;
+    this.perfSum += rawDt;
+    if (this.perfSamples < 90) return;
+    const average = this.perfSum / this.perfSamples;
+    this.perfSamples = 0;
+    this.perfSum = 0;
+    if (average > 0.029) {
+      this.lowTier = true;
+      this.view.setQuality(true);
+    }
+  }
+
   private readonly frame = (now: number): void => {
     this.rafId = 0;
     if (!this.active) return;
     const rawDt = (now - this.lastFrame) / 1000;
     this.lastFrame = now;
+    this.trackPerformance(rawDt);
     const dt = Math.min(Math.max(rawDt, 0), 0.1);
 
     this.accumulator += dt;

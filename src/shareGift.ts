@@ -168,13 +168,26 @@ export function decodeSharedGift(token: string): SharedGiftConfig | null {
   }
 }
 
+function decodeLocationToken(raw: string): SharedGiftConfig | null {
+  let token = raw;
+  try {
+    token = decodeURIComponent(raw);
+  } catch {
+    // A malformed percent escape must not crash the whole game; try raw too.
+  }
+  return decodeSharedGift(token);
+}
+
 export function readSharedGiftFromLocation(): SharedGiftConfig | null {
   if (typeof window === 'undefined') return null;
   const hash = window.location.hash || '';
   const hashMatch = hash.match(/(?:^#|&)gift=([^&]+)/);
-  if (hashMatch) return decodeSharedGift(decodeURIComponent(hashMatch[1]));
+  if (hashMatch) {
+    const fromHash = decodeLocationToken(hashMatch[1]);
+    if (fromHash) return fromHash;
+  }
   const query = new URLSearchParams(window.location.search).get('gift');
-  return query ? decodeSharedGift(query) : null;
+  return query ? decodeLocationToken(query) : null;
 }
 
 function hexToNumber(hex: string): number {
