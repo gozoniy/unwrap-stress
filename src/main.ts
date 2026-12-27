@@ -39,6 +39,7 @@ const BETWEEN_MS = 230;
 const UNWRAP_TOTAL_MS = 630;
 const INNER_BOX_MS = 560;
 const WALL_OPEN_DISTANCE = 0.24;
+const WALL_TEAR_OPEN_PROGRESS = 0.5;
 const RIBBON_TEAR_DISTANCE = 0.24;
 const FAST_COMBO_SECONDS = 10;
 const SPEED_TIERS: Array<[number, number]> = [
@@ -156,7 +157,7 @@ let accumulator = 0;
 let lastFrame = performance.now();
 let perfSamples = 0;
 let perfSum = 0;
-let filmStrength = 1;
+let filmStrength = 2;
 let baseSolverConfig: SolverConfig | null = null;
 
 function comboMultiplier(): number {
@@ -574,7 +575,13 @@ view.canvas.addEventListener('pointerup', (event) => {
     const pointerId = wallPointerId;
     wallPointerId = null;
     if (phase === 'wall') {
-      if (Math.hypot(wallDx, wallDy) >= WALL_OPEN_DISTANCE) {
+      if (gift?.tearOpen) {
+        if (view.wallOpenProgress() >= WALL_TEAR_OPEN_PROGRESS) {
+          openGift();
+        } else if (!view.wallTearStarted()) {
+          view.returnWall();
+        }
+      } else if (Math.hypot(wallDx, wallDy) >= WALL_OPEN_DISTANCE) {
         openGift();
       } else {
         view.returnWall();
@@ -708,6 +715,14 @@ function frame(now: number): void {
   }
 
   view.update(dt);
+  if (phase === 'wall' && gift?.tearOpen && view.wallOpenProgress() >= WALL_TEAR_OPEN_PROGRESS) {
+    if (wallPointerId !== null) {
+      const pointerId = wallPointerId;
+      wallPointerId = null;
+      releasePointer(pointerId);
+    }
+    openGift();
+  }
   view.render();
   requestAnimationFrame(frame);
 }

@@ -1694,12 +1694,11 @@ export class GameView {
       for (let col = 0; col < cols; col += 1) {
         const index = row * cols + col;
         if (isStrip) strip[index] = 1;
-        const onSide = col === 0 || col === colsSeg;
-        const atHorizontalEdge = (isTop && localRow === 0)
+        // Only the sides parallel to the perforation line are fixed, so the
+        // torn panels can swing open like box flaps.
+        const atParallelSide = (isTop && localRow === 0)
           || (isBottom && localRow === rowsInRegion - 1);
-        if (atHorizontalEdge || (onSide && (isTop || isBottom))) {
-          pinned[index] = 1;
-        }
+        if (atParallelSide) pinned[index] = 1;
       }
     }
 
@@ -1952,6 +1951,17 @@ export class GameView {
     const dragMagnitude = Math.hypot(this.wallDragDx, this.wallDragDy);
     const targetZ = LID_Z + 0.02 + Math.min(0.12, dragMagnitude * 0.28);
     const grabbing = this.wallMode === 'dragging';
+    let weakTotal = 0;
+    let weakBroken = 0;
+    for (const link of card.links) {
+      if (!link.weak) continue;
+      weakTotal += 1;
+      if (!link.alive) weakBroken += 1;
+    }
+    const tearFraction = weakTotal > 0 ? weakBroken / weakTotal : 0;
+    const openingAccel = this.wallMode === 'opening'
+      ? 0.0034
+      : 0.003 * Math.min(1, tearFraction * 2.4);
 
     for (let i = 0; i < card.nodeCount; i += 1) {
       if (card.pinned[i]) {
@@ -1977,7 +1987,10 @@ export class GameView {
       let vx = (card.x[i] - card.px[i]) * damping;
       let vy = (card.y[i] - card.py[i]) * damping;
       let vz = (card.z[i] - card.pz[i]) * damping;
-      if (!returning) vy -= gravity * (this.wallMode === 'opening' ? 1.2 : 0.45);
+      if (!returning) {
+        vy -= gravity * (this.wallMode === 'opening' ? 1.2 : 0.45);
+        if (!card.strip[i]) vz += openingAccel;
+      }
       if (returning) {
         vx += (card.restX[i] - card.x[i]) * 0.16;
         vy += (card.restY[i] - card.y[i]) * 0.16;
@@ -2187,6 +2200,47 @@ export class GameView {
         card.grabOffY[nearest] = card.y[nearest] - y;
       }
     }
+  }
+
+  wallTearStarted(): boolean {
+    if (!this.wallTearOpen || !this.wallCard) return false;
+    const card = this.wallCard;
+    for (const seam of card.seams) {
+      for (const linkId of seam) {
+        if (!card.links[linkId].alive) return true;
+      }
+    }
+    return false;
+  }
+
+  wallOpenProgress(): number {
+    if (!this.wallTearOpen || !this.wallCard) return 0;
+    const card = this.wallCard;
+    let total = 0;
+    let broken = 0;
+    for (const seam of card.seams) {
+      for (const linkId of seam) {
+        total += 1;
+        if (!card.links[linkId].alive) broken += 1;
+      }
+    }
+    const tearFraction = total > 0 ? broken / total : 0;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < card.nodeCount; i += 1) {
+      minY = Math.min(minY, card.restY[i]);
+      maxY = Math.max(maxY, card.restY[i]);
+    }
+    const height = Math.max(0.001, maxY - minY);
+    let displacement = 0;
+    let count = 0;
+    for (let i = 0; i < card.nodeCount; i += 1) {
+      if (card.pinned[i] || card.strip[i]) continue;
+      displacement += Math.max(0, card.z[i] - card.restZ[i]);
+      count += 1;
+    }
+    const openGeo = count > 0 ? (displacement / count) / (height * 0.36) : 0;
+    return clamp01(Math.min(tearFraction, openGeo));
   }
 
   setWallDrag(dx: number, dy: number): void {

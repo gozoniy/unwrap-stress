@@ -100,7 +100,7 @@ try {
     assert.equal((await hintText(page)).includes('Потяни'), true);
     await page.locator('.debug summary').click();
     assert.equal(await page.locator('#strength').isVisible(), true);
-    assert.equal(await page.locator('#strength-value').textContent(), '1.00');
+    assert.equal(await page.locator('#strength-value').textContent(), '2.00');
     await page.locator('#strength').evaluate((element) => {
       element.value = '2.5';
       element.dispatchEvent(new Event('input', { bubbles: true }));
