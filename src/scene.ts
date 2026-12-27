@@ -476,8 +476,8 @@ function makeGrayTexture(
   }
   ctx.putImageData(image, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
+  texture.wrapS = THREE.MirroredRepeatWrapping;
+  texture.wrapT = THREE.MirroredRepeatWrapping;
   texture.anisotropy = 4;
   if (colorSpace) texture.colorSpace = colorSpace;
   return texture;
@@ -607,48 +607,6 @@ function createBoxTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function drawStarShape(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  spikes: number,
-  outer: number,
-  inner: number,
-): void {
-  ctx.beginPath();
-  for (let i = 0; i < spikes * 2; i += 1) {
-    const radius = i % 2 === 0 ? outer : inner;
-    const angle = (i * Math.PI) / spikes - Math.PI / 2;
-    const x = cx + Math.cos(angle) * radius;
-    const y = cy + Math.sin(angle) * radius;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-}
-
-function drawHeartShape(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  size: number,
-): void {
-  const top = cy - size * 0.32;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy + size * 0.72);
-  ctx.bezierCurveTo(
-    cx - size * 1.25, cy - size * 0.05,
-    cx - size * 0.62, top - size * 0.58,
-    cx, top,
-  );
-  ctx.bezierCurveTo(
-    cx + size * 0.62, top - size * 0.58,
-    cx + size * 1.25, cy - size * 0.05,
-    cx, cy + size * 0.72,
-  );
-  ctx.closePath();
-}
-
 function drawWrapperPattern(
   ctx: CanvasRenderingContext2D,
   canvasSize: number,
@@ -663,122 +621,171 @@ function drawWrapperPattern(
   ctx.save();
   ctx.scale(canvasSize / 256, canvasSize / 256);
   const size = 256;
+
+  // Draw a small motif at all wrapped copies around the 256px tile so shapes
+  // crossing the tile edge continue seamlessly when the texture repeats.
+  const wrapped = (cx: number, cy: number, draw: () => void): void => {
+    for (let oy = -1; oy <= 1; oy += 1) {
+      for (let ox = -1; ox <= 1; ox += 1) {
+        ctx.save();
+        ctx.translate(cx + ox * size, cy + oy * size);
+        draw();
+        ctx.restore();
+      }
+    }
+  };
+
   if (pattern === 'stripes') {
-    ctx.translate(size / 2, size / 2);
-    ctx.rotate(-Math.PI / 4);
-    ctx.fillStyle = ink;
-    for (let x = -size * 2; x < size * 2; x += 64) ctx.fillRect(x, -size * 2, 22, size * 4);
-    ctx.fillStyle = shade;
-    for (let x = -size * 2 + 32; x < size * 2; x += 64) ctx.fillRect(x, -size * 2, 4, size * 4);
+    // Diagonal bands with 64px phase; 256 is an exact multiple, so tiles wrap.
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 22;
+    for (let offset = -size; offset <= size * 2; offset += 64) {
+      ctx.beginPath();
+      ctx.moveTo(offset, 0);
+      ctx.lineTo(offset - size, size);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = shade;
+    ctx.lineWidth = 4;
+    for (let offset = -size + 32; offset <= size * 2; offset += 64) {
+      ctx.beginPath();
+      ctx.moveTo(offset, 0);
+      ctx.lineTo(offset - size, size);
+      ctx.stroke();
+    }
   } else if (pattern === 'dots') {
     ctx.fillStyle = ink;
     for (let row = 0; row < 8; row += 1) {
       for (let col = 0; col < 8; col += 1) {
-        const x = col * 36 + (row % 2) * 18;
-        const y = row * 36 + 8;
-        ctx.beginPath();
-        ctx.arc(x, y, 7, 0, Math.PI * 2);
-        ctx.fill();
+        const cx = 16 + col * 32 + (row % 2) * 16;
+        const cy = 16 + row * 32;
+        wrapped(cx, cy, () => {
+          ctx.beginPath();
+          ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
       }
     }
   } else if (pattern === 'snowflakes') {
     ctx.strokeStyle = inkStrong;
     ctx.lineCap = 'round';
+    ctx.lineWidth = 2.4;
     for (let row = 0; row < 4; row += 1) {
       for (let col = 0; col < 4; col += 1) {
-        const cx = col * 64 + (row % 2) * 32 + 16;
-        const cy = row * 64 + 24;
-        const r = 13;
-        ctx.lineWidth = 2.4;
-        for (let arm = 0; arm < 6; arm += 1) {
-          const angle = (arm * Math.PI) / 3 + 0.2;
-          const x = cx + Math.cos(angle) * r;
-          const y = cy + Math.sin(angle) * r;
-          ctx.beginPath();
-          ctx.moveTo(cx, cy);
-          ctx.lineTo(x, y);
-          ctx.stroke();
-          for (const side of [-0.6, 0.6]) {
+        const cx = col * 64 + 32 + (row % 2) * 32;
+        const cy = row * 64 + 32;
+        const r = 12;
+        wrapped(cx, cy, () => {
+          for (let arm = 0; arm < 6; arm += 1) {
+            const angle = (arm * Math.PI) / 3 + 0.2;
             ctx.beginPath();
-            ctx.moveTo(cx + Math.cos(angle) * r * 0.6, cy + Math.sin(angle) * r * 0.6);
-            ctx.lineTo(
-              cx + Math.cos(angle + side) * r * 0.95,
-              cy + Math.sin(angle + side) * r * 0.95,
-            );
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
             ctx.stroke();
+            for (const side of [-0.6, 0.6]) {
+              ctx.beginPath();
+              ctx.moveTo(Math.cos(angle) * r * 0.6, Math.sin(angle) * r * 0.6);
+              ctx.lineTo(
+                Math.cos(angle + side) * r * 0.95,
+                Math.sin(angle + side) * r * 0.95,
+              );
+              ctx.stroke();
+            }
           }
-        }
+        });
       }
     }
   } else if (pattern === 'plaid') {
     ctx.fillStyle = inkSoft;
-    for (let pos = 0; pos < size; pos += 56) {
+    for (let pos = 0; pos < size; pos += 64) {
       ctx.fillRect(pos, 0, 20, size);
-      ctx.fillRect(0, pos + 18, size, 20);
+      ctx.fillRect(0, pos + 22, size, 20);
     }
     ctx.strokeStyle = shade;
     ctx.lineWidth = 2;
-    for (let pos = 0; pos < size; pos += 56) {
+    for (let pos = 0; pos < size; pos += 64) {
       ctx.beginPath();
       ctx.moveTo(pos + 10, 0);
       ctx.lineTo(pos + 10, size);
-      ctx.moveTo(0, pos + 28);
-      ctx.lineTo(size, pos + 28);
+      ctx.moveTo(0, pos + 32);
+      ctx.lineTo(size, pos + 32);
       ctx.stroke();
     }
   } else if (pattern === 'chevron') {
     ctx.strokeStyle = ink;
-    ctx.lineWidth = 11;
+    ctx.lineWidth = 10;
     ctx.lineJoin = 'miter';
-    for (let row = -20; row < size + 30; row += 40) {
+    for (let row = -32; row < size + 32; row += 32) {
       ctx.beginPath();
-      for (let x = -8; x <= size + 8; x += 4) {
+      let first = true;
+      for (let x = -64; x <= size + 64; x += 4) {
         const phase = ((x / 32) % 2 + 2) % 2;
         const y = row + 16 * Math.abs(phase - 1);
-        if (x === -8) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        if (first) {
+          ctx.moveTo(x, y);
+          first = false;
+        } else {
+          ctx.lineTo(x, y);
+        }
       }
       ctx.stroke();
     }
   } else if (pattern === 'stars') {
-    ctx.fillStyle = ink;
     for (let row = 0; row < 4; row += 1) {
       for (let col = 0; col < 4; col += 1) {
-        const cx = col * 64 + (row % 2) * 22 + 20;
+        const cx = col * 64 + 20 + (row % 2) * 22;
         const cy = row * 64 + 28;
         const outer = 10 + ((row + col) % 3) * 2.2;
-        drawStarShape(ctx, cx, cy, 5, outer, outer * 0.44);
-        ctx.fill();
-      }
-    }
-    ctx.fillStyle = inkSoft;
-    for (let row = 0; row < 4; row += 1) {
-      for (let col = 0; col < 4; col += 1) {
-        ctx.beginPath();
-        ctx.arc(col * 64 + (row % 2) * 22 + 48, row * 64 + 52, 1.8, 0, Math.PI * 2);
-        ctx.fill();
+        wrapped(cx, cy, () => {
+          ctx.fillStyle = ink;
+          ctx.beginPath();
+          for (let i = 0; i < 10; i += 1) {
+            const radius = i % 2 === 0 ? outer : outer * 0.44;
+            const angle = (i * Math.PI) / 5 - Math.PI / 2;
+            const x = Math.cos(angle) * radius;
+            const y = Math.sin(angle) * radius;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = inkSoft;
+          ctx.beginPath();
+          ctx.arc(28, 24, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        });
       }
     }
   } else if (pattern === 'hearts') {
     ctx.fillStyle = ink;
     for (let row = 0; row < 4; row += 1) {
       for (let col = 0; col < 4; col += 1) {
-        const cx = col * 64 + (row % 2) * 20 + 20;
-        const cy = row * 64 + 28;
-        const size = 9 + ((row + col) % 2) * 2;
-        drawHeartShape(ctx, cx, cy, size);
-        ctx.fill();
+        const cx = col * 64 + 20 + (row % 2) * 20;
+        const cy = row * 64 + 30;
+        const heartSize = 9 + ((row + col) % 2) * 2;
+        wrapped(cx, cy, () => {
+          const s = heartSize;
+          const top = -s * 0.32;
+          ctx.beginPath();
+          ctx.moveTo(0, s * 0.72);
+          ctx.bezierCurveTo(-s * 1.25, -s * 0.05, -s * 0.62, top - s * 0.58, 0, top);
+          ctx.bezierCurveTo(s * 0.62, top - s * 0.58, s * 1.25, -s * 0.05, 0, s * 0.72);
+          ctx.closePath();
+          ctx.fill();
+        });
       }
     }
   } else if (pattern === 'gingham') {
-    const step = 48;
-    const stripe = 22;
+    const stripe = 26;
     ctx.fillStyle = inkSoft;
-    for (let x = 0; x < size; x += step) ctx.fillRect(x, 0, stripe, size);
-    for (let y = 0; y < size; y += step) ctx.fillRect(0, y, size, stripe);
+    for (let pos = 0; pos < size; pos += 64) {
+      ctx.fillRect(pos, 0, stripe, size);
+      ctx.fillRect(0, pos, size, stripe);
+    }
     ctx.strokeStyle = ink;
     ctx.lineWidth = 1.5;
-    for (let pos = 0; pos <= size; pos += step) {
+    for (let pos = 0; pos <= size; pos += 64) {
       ctx.beginPath();
       ctx.moveTo(pos + 0.5, 0);
       ctx.lineTo(pos + 0.5, size);
@@ -2763,6 +2770,12 @@ export class GameView {
     if (!this.frontPanel || this.wallMode === 'opening') return;
     this.wallMode = 'opening';
     if (this.innerPreview) this.innerPreview.visible = true;
+    if (!this.wallTearOpen && this.frontPanelMaterial) {
+      // Keep the lid fully opaque while wrapped and switch it to a fading
+      // material only when the opening starts.
+      this.frontPanelMaterial.transparent = true;
+      this.frontPanelMaterial.needsUpdate = true;
+    }
     this.wallT = 0;
     this.wallCardElapsed = 0;
     this.wallCardBreakTimer = 0;
@@ -3372,7 +3385,7 @@ export class GameView {
         roughness: 0.66,
         metalness: 0.03,
         side: THREE.FrontSide,
-        transparent: true,
+        transparent: false,
         opacity: 1,
       });
 
@@ -5699,10 +5712,10 @@ export class GameView {
     const foldB = Math.exp(-Math.pow((diagB - 0.12) / 0.05, 2));
     const foldC = Math.exp(-Math.pow((diagC - 0.54) / 0.038, 2));
     const creases = (
-      0.0034 * foldA
-      - 0.0025 * foldB
-      + 0.0019 * foldC
-      + 0.0009 * Math.sin(diagA * 17.0 + creaseSeed * 3.1) * foldA
+      0.0072 * foldA
+      - 0.0054 * foldB
+      + 0.0042 * foldC
+      + 0.0015 * Math.sin(diagA * 17.0 + creaseSeed * 3.1) * foldA
     ) * slack * center;
 
     const z = Math.max(zBase + bulge + wrinkle + creases + lift, zBase - 0.0003) + (dangling ? 0.008 : 0);
