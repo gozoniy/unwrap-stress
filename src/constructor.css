@@ -398,6 +398,19 @@ html, body {
   line-height: 1.4;
 }
 
+.photo-status {
+  color: var(--pine);
+  font-weight: 700;
+}
+
+.photo-status[hidden] {
+  display: none;
+}
+
+.photo-status.is-warn {
+  color: #9a5a10;
+}
+
 .preview-panel {
   gap: 12px;
 }

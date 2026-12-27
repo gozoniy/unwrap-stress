@@ -137,6 +137,31 @@ describe('shared gift links', () => {
     expect(gift.ribbonStyle).toBeTruthy();
   });
 
+
+  it('prefers an external image URL over an embedded photo and rejects unsafe URLs', () => {
+    const decoded = sanitizeSharedGift({
+      ...v2Config,
+      photoUrl: '  https://example.com/photo.jpg  ',
+      photo: 'data:image/png;base64,AAAA',
+    })!;
+    expect(decoded.photoUrl).toBe('https://example.com/photo.jpg');
+    expect(decoded.photo).toBeUndefined();
+    expect(giftFromSharedConfig(decoded).item.customPhoto).toBe('https://example.com/photo.jpg');
+
+    const fallback = sanitizeSharedGift({
+      ...v2Config,
+      photo: 'data:image/jpeg;base64,AAAA',
+    })!;
+    expect(fallback.photoUrl).toBeUndefined();
+    expect(fallback.photo).toBe('data:image/jpeg;base64,AAAA');
+    expect(giftFromSharedConfig(fallback).item.customPhoto).toBe('data:image/jpeg;base64,AAAA');
+
+    for (const photoUrl of ['javascript:alert(1)', 'data:text/html,hi', 'not a url', `https://example.com/${'a'.repeat(5000)}`]) {
+      const unsafe = sanitizeSharedGift({ ...v2Config, photoUrl })!;
+      expect(unsafe.photoUrl).toBeUndefined();
+    }
+  });
+
   it('keeps boxless gifts single-stage without box depth flags', () => {
     const decoded = sanitizeSharedGift({
       ...v2Config,

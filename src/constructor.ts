@@ -39,6 +39,8 @@ const msgInput = $<HTMLTextAreaElement>('msg');
 const frameSection = $<HTMLDivElement>('frame-section');
 const memeSelect = $<HTMLSelectElement>('meme');
 const memePreview = $<HTMLImageElement>('meme-preview');
+const photoUrlInput = $<HTMLInputElement>('photo-url');
+const photoStatus = $<HTMLElement>('photo-status');
 const photoInput = $<HTMLInputElement>('photo');
 const photoRow = $<HTMLDivElement>('photo-row');
 const photoPreview = $<HTMLImageElement>('photo-preview');
@@ -115,8 +117,12 @@ let boxConfigs: SharedGiftBoxConfig[] = [{
   color: '#f1efea',
   layers: [{ preset: 'mirrorFoil', palette: 'ruby', pattern: 'plain', shift: [0.17, 0.36] }],
 }];
+let customPhotoUrl: string | null = null;
 let customPhotoDataUrl: string | null = null;
 let photoLoadToken = 0;
+let photoUrlLoadToken = 0;
+let photoUrlTimer: number | null = null;
+let photoStatusState: { key: string; warn: boolean } | null = null;
 let preview: GiftPreview | null = null;
 let lastPreviewKey = '';
 let previewUpdateTimer: number | null = null;
@@ -346,7 +352,10 @@ function readConfig(): SharedGiftConfig {
     boxless,
     meme: Math.max(0, Math.min(MEME_COUNT - 1, Number.parseInt(memeSelect.value, 10) || 0)),
   };
-  if (kind === 'painting' && customPhotoDataUrl) config.photo = customPhotoDataUrl;
+  if (kind === 'painting') {
+    if (customPhotoUrl) config.photoUrl = customPhotoUrl;
+    else if (customPhotoDataUrl) config.photo = customPhotoDataUrl;
+  }
   return config;
 }
 
@@ -382,9 +391,11 @@ function renderPreview(config: SharedGiftConfig): void {
   if (extras.length > 0) details.push(t('constructor.summaryExtras', { extras: extras.join(', ') }));
   if (config.kind === 'painting') {
     details.push(
-      config.photo
-        ? t('constructor.summaryPhotoCustom')
-        : t('constructor.summaryPhotoMeme', { n: config.meme + 1 }),
+      config.photoUrl
+        ? t('constructor.summaryPhotoUrl')
+        : config.photo
+          ? t('constructor.summaryPhotoCustom')
+          : t('constructor.summaryPhotoMeme', { n: config.meme + 1 }),
     );
   }
   summary.textContent = details.join('\n');
@@ -400,6 +411,7 @@ function makePreviewKey(config: SharedGiftConfig): string {
     tearOpen: config.tearOpen,
     boxless: config.boxless,
     meme: config.meme,
+    photoUrl: config.photoUrl ?? '',
     photo: config.photo
       ? `${config.photo.length}:${config.photo.slice(0, 48)}:${config.photo.slice(-48)}`
       : '',
@@ -457,6 +469,42 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function normalizePhotoUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 4096) return null;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function loadCrossOriginImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.decoding = 'async';
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Could not load image URL'));
+    image.src = src;
+  });
+}
+
+function renderPhotoStatus(): void {
+  if (!photoStatus) return;
+  const key = photoStatusState?.key ?? '';
+  photoStatus.textContent = key ? t(key) : '';
+  photoStatus.hidden = !key;
+  photoStatus.classList.toggle('is-warn', Boolean(photoStatusState?.warn));
+}
+
+function setPhotoStatus(key: string | null, warn = false): void {
+  photoStatusState = key ? { key, warn } : null;
+  renderPhotoStatus();
+}
+
 async function compressPhoto(file: File): Promise<string> {
   const sourceUrl = await readFileAsDataUrl(file);
   const image = await loadImage(sourceUrl);
@@ -505,9 +553,11 @@ function syncFrameSection(): void {
 }
 
 function syncPhotoRow(): void {
-  const hasPhoto = Boolean(customPhotoDataUrl);
+  const hasPhoto = Boolean(customPhotoUrl || customPhotoDataUrl);
   photoRow.hidden = !hasPhoto;
-  if (customPhotoDataUrl) photoPreview.src = customPhotoDataUrl;
+  if (customPhotoUrl) photoPreview.src = customPhotoUrl;
+  else if (customPhotoDataUrl) photoPreview.src = customPhotoDataUrl;
+  else photoPreview.removeAttribute('src');
 }
 
 function handlePaletteClick(event: MouseEvent): void {
@@ -575,9 +625,81 @@ function handleBoxConfigEvent(event: Event): void {
   updateLink();
 }
 
+function checkPhotoUrl(): void {
+  if (photoUrlTimer !== null) {
+    window.clearTimeout(photoUrlTimer);
+    photoUrlTimer = null;
+  }
+  const raw = photoUrlInput.value;
+  if (!raw.trim()) {
+    photoUrlLoadToken += 1;
+    customPhotoUrl = null;
+    setPhotoStatus(null);
+    syncPhotoRow();
+    updateLink();
+    return;
+  }
+  const normalized = normalizePhotoUrl(raw);
+  if (!normalized) {
+    photoUrlLoadToken += 1;
+    customPhotoUrl = null;
+    setPhotoStatus('constructor.photoUrlError', true);
+    syncPhotoRow();
+    updateLink();
+    return;
+  }
+  if (normalized === customPhotoUrl) return;
+  const token = ++photoUrlLoadToken;
+  setPhotoStatus('constructor.photoChecking');
+  loadCrossOriginImage(normalized)
+    .then(() => {
+      if (token !== photoUrlLoadToken) return;
+      customPhotoUrl = normalized;
+      // The URL replaces an embedded upload to keep the share link short.
+      customPhotoDataUrl = null;
+      photoInput.value = '';
+      photoLoadToken += 1;
+      setPhotoStatus(null);
+      syncPhotoRow();
+      updateLink();
+    })
+    .catch(() => {
+      if (token !== photoUrlLoadToken) return;
+      customPhotoUrl = null;
+      setPhotoStatus('constructor.photoUrlError', true);
+      syncPhotoRow();
+      updateLink();
+    });
+}
+
+function schedulePhotoUrlCheck(immediate = false): void {
+  if (photoUrlTimer !== null) window.clearTimeout(photoUrlTimer);
+  photoUrlTimer = null;
+  if (immediate) {
+    checkPhotoUrl();
+    return;
+  }
+  photoUrlTimer = window.setTimeout(() => {
+    photoUrlTimer = null;
+    checkPhotoUrl();
+  }, 450);
+}
+
+photoUrlInput.addEventListener('input', () => schedulePhotoUrlCheck());
+photoUrlInput.addEventListener('change', () => schedulePhotoUrlCheck(true));
+
 photoInput.addEventListener('change', () => {
   const file = photoInput.files?.[0];
   if (!file) return;
+  // Uploading a file switches to the encoded fallback and clears any link.
+  if (photoUrlTimer !== null) {
+    window.clearTimeout(photoUrlTimer);
+    photoUrlTimer = null;
+  }
+  photoUrlLoadToken += 1;
+  customPhotoUrl = null;
+  photoUrlInput.value = '';
+  setPhotoStatus(null);
   const token = ++photoLoadToken;
   statusElement.textContent = t('constructor.photoPreparing');
   statusElement.classList.remove('is-warn');
@@ -596,9 +718,17 @@ photoInput.addEventListener('change', () => {
 });
 
 photoClear.addEventListener('click', () => {
+  if (photoUrlTimer !== null) {
+    window.clearTimeout(photoUrlTimer);
+    photoUrlTimer = null;
+  }
   photoLoadToken += 1;
+  photoUrlLoadToken += 1;
+  customPhotoUrl = null;
   customPhotoDataUrl = null;
   photoInput.value = '';
+  photoUrlInput.value = '';
+  setPhotoStatus(null);
   syncPhotoRow();
   updateLink();
 });
@@ -676,6 +806,7 @@ openLink.addEventListener('click', () => {
 
 onLanguageChange(() => {
   fillSelects(true);
+  renderPhotoStatus();
   syncFrameSection();
   updateLink();
 });

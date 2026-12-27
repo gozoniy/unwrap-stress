@@ -244,7 +244,7 @@ export interface ItemSpec {
   name: string;
   /** Meme index shown inside a picture frame; only set for paintings. */
   photos?: number[];
-  /** User-uploaded photo data URL for a custom picture frame. */
+  /** Custom picture-frame image: an external URL or an uploaded data URL. */
   customPhoto?: string;
 }
 

@@ -101,8 +101,8 @@ export function whenMemeTextureReady(index: number): Promise<void> {
   return memeReady.get(normalized) ?? Promise.resolve();
 }
 
-export function getCustomPhotoTexture(dataUrl: string): THREE.CanvasTexture {
-  const cached = customTextures.get(dataUrl);
+export function getCustomPhotoTexture(photoSource: string): THREE.CanvasTexture {
+  const cached = customTextures.get(photoSource);
   if (cached) return cached;
   if (customTextures.size >= 8) {
     const oldestKey = customTextures.keys().next().value;
@@ -124,10 +124,15 @@ export function getCustomPhotoTexture(dataUrl: string): THREE.CanvasTexture {
   texture.anisotropy = 4;
   texture.wrapS = THREE.ClampToEdgeWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
-  customTextures.set(dataUrl, texture);
-  customReady.set(dataUrl, new Promise<void>((resolve) => {
+  customTextures.set(photoSource, texture);
+  customReady.set(photoSource, new Promise<void>((resolve) => {
     const image = new Image();
     image.decoding = 'async';
+    // External image hosts must allow CORS so the canvas stays clean enough
+    // for WebGL; data URLs never need it.
+    if (!photoSource.startsWith('data:') && !photoSource.startsWith('blob:')) {
+      image.crossOrigin = 'anonymous';
+    }
     image.onload = () => {
       if (image.naturalWidth > 0 && image.naturalHeight > 0) {
         drawMeme(ctx, image);
@@ -136,11 +141,11 @@ export function getCustomPhotoTexture(dataUrl: string): THREE.CanvasTexture {
       resolve();
     };
     image.onerror = () => resolve();
-    image.src = dataUrl;
+    image.src = photoSource;
   }));
   return texture;
 }
 
-export function whenCustomPhotoTextureReady(dataUrl: string): Promise<void> {
-  return customReady.get(dataUrl) ?? Promise.resolve();
+export function whenCustomPhotoTextureReady(photoSource: string): Promise<void> {
+  return customReady.get(photoSource) ?? Promise.resolve();
 }

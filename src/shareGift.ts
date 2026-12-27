@@ -36,6 +36,9 @@ export interface SharedGiftConfig {
   ribbon: boolean;
   tearOpen: boolean;
   boxless: boolean;
+  /** External image URL (preferred, keeps the share link short). */
+  photoUrl?: string;
+  /** Embedded data URL kept as a fallback when no external image URL is used. */
   photo?: string;
   meme: number;
 }
@@ -44,6 +47,20 @@ const KINDS = Object.keys(ITEMS) as ItemKind[];
 const PATTERNS: WrapperPattern[] = ['plain', 'stripes', 'dots', 'snowflakes', 'plaid', 'chevron', 'stars', 'hearts', 'gingham'];
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const PHOTO_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const PHOTO_URL_MAX_LENGTH = 4096;
+
+function sanitizePhotoUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > PHOTO_URL_MAX_LENGTH) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    return parsed.href;
+  } catch {
+    return undefined;
+  }
+}
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const parsed = typeof value === 'number' ? Math.trunc(value) : Number.parseInt(String(value ?? ''), 10);
@@ -151,6 +168,7 @@ export function sanitizeSharedGift(input: unknown): SharedGiftConfig | null {
 
   const from = typeof raw.from === 'string' ? raw.from.trim().slice(0, 80) : '';
   const msg = typeof raw.msg === 'string' ? raw.msg.trim().slice(0, 800) : '';
+  const photoUrl = sanitizePhotoUrl(raw.photoUrl);
   const photo = typeof raw.photo === 'string'
     && raw.photo.length <= 500000
     && PHOTO_DATA_URL.test(raw.photo)
@@ -168,7 +186,10 @@ export function sanitizeSharedGift(input: unknown): SharedGiftConfig | null {
     boxless: kind === 'painting' && Boolean(raw.boxless),
     meme: clampInt(raw.meme, 0, 19, 0),
   };
-  if (photo) config.photo = photo;
+  // A URL is shorter and easier to replace, so it wins over an embedded data
+  // URL if both happen to be present.
+  if (photoUrl) config.photoUrl = photoUrl;
+  else if (photo) config.photo = photo;
   return config;
 }
 
@@ -304,11 +325,12 @@ export function giftFromSharedConfig(config: SharedGiftConfig): GiftSpec {
   const boxColor = hexToNumber(outerBox.color);
   const ribbonLook = defaultRibbonLookFor(boxColor, palette);
   const boxless = config.boxless && kind === 'painting';
+  const customPhoto = config.photoUrl ?? config.photo;
   const item: ItemSpec = kind === 'painting'
     ? {
       kind: 'painting',
       name: def.name,
-      ...(config.photo ? { customPhoto: config.photo } : { photos: [config.meme] }),
+      ...(customPhoto ? { customPhoto } : { photos: [config.meme] }),
     }
     : { kind, name: def.name };
   const inner = !boxless && config.boxes.length > 1
