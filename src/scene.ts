@@ -472,6 +472,63 @@ function createRibbonTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+function createRibbonStripGeometry(
+  curve: THREE.Curve<THREE.Vector3>,
+  width: number,
+  segments: number,
+  options: { cup?: number; notch?: number; crossSegments?: number } = {},
+): THREE.BufferGeometry {
+  const crossSegments = Math.max(2, options.crossSegments ?? 4);
+  const cup = options.cup ?? 0;
+  const notch = options.notch ?? 0;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const point = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const row = crossSegments + 1;
+
+  for (let i = 0; i <= segments; i += 1) {
+    const t = i / segments;
+    curve.getPointAt(t, point);
+    curve.getTangentAt(t, tangent);
+    const planarLength = Math.hypot(tangent.x, tangent.y) || 1;
+    const tx = tangent.x / planarLength;
+    const ty = tangent.y / planarLength;
+    const nx = -ty;
+    const ny = tx;
+    for (let j = 0; j <= crossSegments; j += 1) {
+      const v = j / crossSegments;
+      const cross = v - 0.5;
+      const notchShift = notch > 0 && i === segments
+        ? -notch * (1 - Math.abs(cross * 2))
+        : 0;
+      const x = point.x + nx * cross * width + tx * notchShift;
+      const y = point.y + ny * cross * width + ty * notchShift;
+      const z = point.z + cup * (1 - Math.pow(cross * 2, 2));
+      positions.push(x, y, z);
+      uvs.push(t, v);
+    }
+  }
+
+  for (let i = 0; i < segments; i += 1) {
+    for (let j = 0; j < crossSegments; j += 1) {
+      const a = i * row + j;
+      const b = a + 1;
+      const c = a + row;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function roundedBoxGeometry(width: number, height: number, depth: number, radius = 0.04): THREE.BufferGeometry {
   const r = Math.min(radius, width / 2, height / 2);
   const x = -width / 2;
@@ -647,6 +704,57 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+function createShimmerGlintTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  const c = size / 2;
+  ctx.clearRect(0, 0, size, size);
+  ctx.globalCompositeOperation = 'lighter';
+
+  const glow = ctx.createRadialGradient(c, c, 0, c, c, c * 0.9);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  glow.addColorStop(0.24, 'rgba(255, 250, 236, 0.82)');
+  glow.addColorStop(0.55, 'rgba(255, 246, 216, 0.24)');
+  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(c, c, c * 0.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Four-point sparkle with a soft hot core.
+  const ray = (x0: number, y0: number, x1: number, y1: number, width: number): void => {
+    const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.95)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  };
+  ray(size * 0.1, c, size * 0.9, c, 2.4);
+  ray(c, size * 0.1, c, size * 0.9, 2.4);
+  ray(size * 0.28, size * 0.28, size * 0.72, size * 0.72, 1.2);
+  ray(size * 0.72, size * 0.28, size * 0.28, size * 0.72, 1.2);
+
+  ctx.globalCompositeOperation = 'source-over';
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function shimmerLevelForKind(kind: WrapperPreset['look']['kind']): number {
+  return kind === 'glitter' ? 0.95 : kind === 'foil' ? 0.55 : kind === 'satin' ? 0.32 : 0.16;
+}
+
 export interface PbrDebugInfo {
   preset: string;
   kind: string;
@@ -692,6 +800,7 @@ export class GameView {
   private lowTier = false;
   private gift: GiftSpec | null = null;
   private boxRoot: THREE.Group | null = null;
+  private innerPreview: THREE.Group | null = null;
   private itemGroup: THREE.Group | null = null;
   private itemTilt: THREE.Group | null = null;
   private itemIsPainting = false;
@@ -747,15 +856,14 @@ export class GameView {
   private wrapperFadeActive = false;
   private wrapperFadeTime = 0;
   private wrapperFadeDuration = 0.25;
-  private wrapperShadowLayers: Array<{
-    mesh: THREE.Mesh;
-    material: THREE.MeshBasicMaterial;
-    geometry: THREE.BufferGeometry;
-    position: THREE.BufferAttribute;
-    opacity: number;
-    dx: number;
-    dy: number;
-  }> = [];
+  private wrapperShadowCanvas: HTMLCanvasElement | null = null;
+  private wrapperShadowCtx: CanvasRenderingContext2D | null = null;
+  private wrapperShadowMaskCanvas: HTMLCanvasElement | null = null;
+  private wrapperShadowMaskCtx: CanvasRenderingContext2D | null = null;
+  private wrapperShadowTexture: THREE.CanvasTexture | null = null;
+  private wrapperShadowMesh: THREE.Mesh | null = null;
+  private wrapperShadowMaterial: THREE.MeshBasicMaterial | null = null;
+  private wrapperShadowIndices: number[] = [];
 
   private revealActive = false;
   private revealTime = 0;
@@ -786,19 +894,24 @@ export class GameView {
   private fringeEdges: TornBoundaryEdge[] = [];
   private fringeVersion = -1;
   private readonly fringeAlphaTexture: THREE.CanvasTexture;
-  private readonly shimmerCanvas: HTMLCanvasElement;
-  private readonly shimmerCtx: CanvasRenderingContext2D;
-  private readonly shimmerTexture: THREE.CanvasTexture;
-  private readonly shimmerGlints: Array<{
-    x: number;
-    y: number;
+  private readonly shimmerSpriteTexture: THREE.CanvasTexture;
+  private readonly shimmerSprites: Array<{
+    sprite: THREE.Sprite;
+    material: THREE.SpriteMaterial;
     age: number;
     life: number;
     size: number;
     strength: number;
     phase: number;
+    rotation: number;
+    spin: number;
+    nodeIndex: number;
+    u: number;
+    v: number;
   }> = [];
+  private shimmerLevel = 0.3;
   private shimmerAccumulator = 0;
+  private readonly shimmerWorld = new THREE.Vector3();
   private wrapperPreset: WrapperPreset | null = null;
   private wrapperPattern: WrapperPattern = 'plain';
   private ribbonMode: 'gone' | 'idle' | 'dragging' | 'returning' | 'torn' = 'gone';
@@ -872,17 +985,7 @@ export class GameView {
     this.ribbonTexture = createRibbonTexture();
     this.fringeAlphaTexture = createFringeAlphaTexture();
 
-    this.shimmerCanvas = document.createElement('canvas');
-    this.shimmerCanvas.width = 256;
-    this.shimmerCanvas.height = 256;
-    const shimmerContext = this.shimmerCanvas.getContext('2d');
-    if (!shimmerContext) throw new Error('2D context is unavailable');
-    this.shimmerCtx = shimmerContext;
-    this.shimmerTexture = new THREE.CanvasTexture(this.shimmerCanvas);
-    this.shimmerTexture.colorSpace = THREE.SRGBColorSpace;
-    this.shimmerTexture.wrapS = THREE.ClampToEdgeWrapping;
-    this.shimmerTexture.wrapT = THREE.ClampToEdgeWrapping;
-    this.shimmerTexture.anisotropy = 2;
+    this.shimmerSpriteTexture = createShimmerGlintTexture();
     this.initShimmerGlints();
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -969,6 +1072,8 @@ export class GameView {
     this.disposeRibbon();
     const root = this.boxRoot;
     if (this.itemGroup) this.itemGroup.visible = false;
+    if (this.innerPreview) this.innerPreview.visible = false;
+    this.innerPreview = null;
     this.boxRoot = null;
     this.itemGroup = null;
     this.itemTilt = null;
@@ -1108,7 +1213,7 @@ export class GameView {
       vertexColors: true,
       side: THREE.DoubleSide,
     }, spec.pattern);
-    this.applyShimmer(material, preset, palette);
+    this.shimmerLevel = shimmerLevelForKind(preset.look.kind);
     const physical = material instanceof THREE.MeshPhysicalMaterial ? material : null;
     this.pbrDebug = {
       preset: spec.presetId,
@@ -1360,13 +1465,11 @@ export class GameView {
     const opacity = 1 - t * t;
     this.wrapperMaterial.opacity = opacity;
     if (this.fringeMaterial) this.fringeMaterial.opacity = opacity;
-    for (const layer of this.wrapperShadowLayers) {
-      layer.material.opacity = layer.opacity * opacity;
-    }
+    if (this.wrapperShadowMaterial) this.wrapperShadowMaterial.opacity = opacity;
     if (t >= 1) {
       this.wrapperMesh.visible = false;
       if (this.fringeMesh) this.fringeMesh.visible = false;
-      for (const layer of this.wrapperShadowLayers) layer.mesh.visible = false;
+      if (this.wrapperShadowMesh) this.wrapperShadowMesh.visible = false;
       this.wrapperFadeActive = false;
       this.wrapperMaterial.opacity = 0;
       if (this.fringeMaterial) this.fringeMaterial.opacity = 0;
@@ -1448,7 +1551,6 @@ export class GameView {
       vertexColors: false,
       side: THREE.FrontSide,
     }, spec.pattern);
-    this.applyShimmer(material, preset, spec.palette);
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height),
       material,
@@ -1649,16 +1751,6 @@ export class GameView {
       addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, -w / 2 + e, 0, -d / 2, 0, Math.PI / 2, false);
       addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2, false);
 
-      // Shallow inner lip around the box mouth; with the card recessed it gives
-      // the cutout real depth instead of reading flush with the wrapper.
-      const rimWidth = 0.02;
-      const rimDepth = 0.011;
-      const rimZ = LID_Z + rimDepth / 2 + 0.002;
-      addPlane(new THREE.BoxGeometry(w, rimWidth, rimDepth), innerMat, 0, h / 2 - rimWidth / 2, rimZ, 0, 0, false);
-      addPlane(new THREE.BoxGeometry(w, rimWidth, rimDepth), innerMat, 0, -h / 2 + rimWidth / 2, rimZ, 0, 0, false);
-      addPlane(new THREE.BoxGeometry(rimWidth, h - 2 * rimWidth, rimDepth), innerMat, -w / 2 + rimWidth / 2, 0, rimZ, 0, 0, false);
-      addPlane(new THREE.BoxGeometry(rimWidth, h - 2 * rimWidth, rimDepth), innerMat, w / 2 - rimWidth / 2, 0, rimZ, 0, 0, false);
-
       panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frontMat);
       panel.position.set(0, 0, LID_Z);
       panel.castShadow = true;
@@ -1677,8 +1769,12 @@ export class GameView {
     const fitY = (d - 2 * e - 0.03) / Math.max(0.001, itemSize.y);
     const isPainting = gift.item.kind === 'painting';
     if (isPainting) {
-      // Paintings are wrapped at their real size and never grow on reveal.
-      this.itemStartScale = 1;
+      // A painting keeps its real size in a normal box, but shrinks to fit a
+      // small nested box on the way in, then returns to full size on reveal.
+      const paintFitX = (w - 2 * e - 0.04) / Math.max(0.001, itemSize.x);
+      const paintFitY = (h - 2 * e - 0.04) / Math.max(0.001, itemSize.y);
+      const paintFitZ = (d - 2 * e - 0.03) / Math.max(0.001, itemSize.z);
+      this.itemStartScale = Math.max(0.2, Math.min(1, paintFitX, paintFitY, paintFitZ));
       this.itemEndScale = 1;
     } else {
       this.itemStartScale = Math.max(0.2, Math.min(1, fitX, fitDepth, fitY) * 0.95);
@@ -1688,8 +1784,8 @@ export class GameView {
       // Wrapped painting with no box: it lies right under the film, keeping its frame thickness.
       this.itemStartLocal.set(0, 0, -0.057);
     } else if (isPainting) {
-      // Paintings start lying flat on the bottom of the box and stand up on reveal.
-      this.itemStartLocal.set(0, 0, -d + 0.058);
+      // Centre the frame in the depth of the box so it never pokes through the card.
+      this.itemStartLocal.set(0, 0, (LID_Z - d + e) / 2);
     } else {
       this.itemStartLocal.set(0, -h / 2 + e + 0.32, -d / 2);
     }
@@ -1725,6 +1821,33 @@ export class GameView {
     // With a second box inside, the outer gift item must never be shown.
     itemMount.visible = !gift.inner;
     root.add(itemMount);
+
+    // Show the wrapped nested box sitting inside the outer box as soon as the
+    // front card is removed, instead of an empty cavity.
+    this.innerPreview = null;
+    if (gift.inner && !boxless) {
+      const inner = gift.inner;
+      const innerLayer = inner.layers[0];
+      const innerPreset = PRESETS[innerLayer.presetId];
+      const innerMaterial = this.createCoverMaterial(innerPreset, innerLayer.palette, {
+        transparent: false,
+        vertexColors: false,
+        side: THREE.FrontSide,
+      }, innerLayer.pattern);
+      const preview = new THREE.Group();
+      const innerDepth = Math.min(inner.box.depth, Math.max(0.1, d - 2 * e - 0.025));
+      const previewMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(inner.box.width, inner.box.height, innerDepth),
+        innerMaterial,
+      );
+      previewMesh.castShadow = true;
+      previewMesh.receiveShadow = true;
+      preview.add(previewMesh);
+      // Centre the mini box in the depth of the outer cavity.
+      preview.position.set(0, 0, (LID_Z - d + e) / 2);
+      root.add(preview);
+      this.innerPreview = preview;
+    }
 
     this.boxRoot = root;
     this.itemGroup = itemMount;
@@ -2240,45 +2363,96 @@ export class GameView {
     const material = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(this.gift.palette.accent).lerp(new THREE.Color(0xffffff), 0.12),
       map: this.ribbonTexture,
-      roughness: 0.28,
-      metalness: 0.28,
-      clearcoat: 0.5,
-      clearcoatRoughness: 0.25,
-      sheen: 0.7,
+      roughness: 0.32,
+      metalness: 0.18,
+      clearcoat: 0.32,
+      clearcoatRoughness: 0.32,
+      sheen: 0.85,
       sheenRoughness: 0.3,
       sheenColor: new THREE.Color(0xfff1d6),
       envMap: this.envMap,
-      envMapIntensity: 0.9,
+      envMapIntensity: 0.85,
       transparent: true,
       opacity: 1,
       side: THREE.DoubleSide,
     });
 
-    const addRibbonMesh = (
-      geometry: THREE.BufferGeometry,
-      x: number,
-      y: number,
-      z: number,
-      rotationZ = 0,
-      scaleX = 1,
-      scaleY = 1,
-      scaleZ = 1,
-    ): void => {
+    const addRibbonMesh = (geometry: THREE.BufferGeometry, z = 0): void => {
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(x, y, z);
-      mesh.rotation.z = rotationZ;
-      mesh.scale.set(scaleX, scaleY, scaleZ);
+      mesh.position.set(0, 0, z);
       mesh.renderOrder = 5;
       group.add(mesh);
     };
 
-    addRibbonMesh(new THREE.PlaneGeometry(w + 0.08, 0.13), 0, 0, 0.058);
-    addRibbonMesh(new THREE.PlaneGeometry(0.13, h + 0.08), 0, 0, 0.06);
-    addRibbonMesh(new THREE.TorusGeometry(0.125, 0.032, 10, 24), -0.125, 0.02, 0.086, 0.32, 1.1, 0.7, 0.55);
-    addRibbonMesh(new THREE.TorusGeometry(0.125, 0.032, 10, 24), 0.125, 0.02, 0.086, -0.32, 1.1, 0.7, 0.55);
-    addRibbonMesh(new THREE.SphereGeometry(0.058, 16, 12), 0, 0.02, 0.092, 0, 0.9, 0.82, 0.7);
-    addRibbonMesh(new THREE.PlaneGeometry(0.085, 0.27), -0.08, -0.145, 0.07, 0.3);
-    addRibbonMesh(new THREE.PlaneGeometry(0.085, 0.27), 0.08, -0.145, 0.07, -0.3);
+    // Two gently crowned ribbon bands crossing the face of the gift.
+    addRibbonMesh(createRibbonStripGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-w / 2 - 0.02, 0, 0.052),
+        new THREE.Vector3(0, 0, 0.052),
+        new THREE.Vector3(w / 2 + 0.02, 0, 0.052),
+      ]),
+      0.132,
+      28,
+      { cup: 0.011, crossSegments: 4 },
+    ));
+    addRibbonMesh(createRibbonStripGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -h / 2 - 0.02, 0.058),
+        new THREE.Vector3(0, 0, 0.058),
+        new THREE.Vector3(0, h / 2 + 0.02, 0.058),
+      ]),
+      0.132,
+      24,
+      { cup: 0.012, crossSegments: 4 },
+    ));
+
+    // Bow loops are flat ribbon bands (not round torus tubes) curving up and
+    // twisting slightly around the knot, with real folds and sheen highlights.
+    const makeLoop = (sign: number): THREE.BufferGeometry => {
+      const points: THREE.Vector3[] = [];
+      const cx = sign * 0.125;
+      const cy = 0.03;
+      const rx = 0.112;
+      const ry = 0.086;
+      for (let i = 0; i < 10; i += 1) {
+        const angle = (i / 10) * Math.PI * 2;
+        const x = cx + Math.cos(angle) * rx;
+        const y = cy + Math.sin(angle) * ry;
+        const nearKnot = Math.exp(-(x * x) / 0.018);
+        const z = 0.074 + 0.024 * (1 - nearKnot) + sign * 0.006 * Math.sin(angle);
+        points.push(new THREE.Vector3(x, y, z));
+      }
+      return createRibbonStripGeometry(
+        new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5),
+        0.084,
+        56,
+        { cup: 0.013, crossSegments: 4 },
+      );
+    };
+    addRibbonMesh(makeLoop(-1));
+    addRibbonMesh(makeLoop(1));
+
+    // Tails drape down from under the knot with a swallow-tail notch.
+    const makeTail = (sign: number): THREE.BufferGeometry => createRibbonStripGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sign * 0.012, -0.008, 0.084),
+        new THREE.Vector3(sign * 0.058, -0.075, 0.082),
+        new THREE.Vector3(sign * 0.098, -0.175, 0.071),
+        new THREE.Vector3(sign * 0.132, -0.30, 0.058),
+      ], false, 'centripetal', 0.5),
+      0.084,
+      24,
+      { cup: 0.007, notch: 0.05, crossSegments: 4 },
+    );
+    addRibbonMesh(makeTail(-1));
+    addRibbonMesh(makeTail(1));
+
+    // Soft folded knot wraps the crossing bands and pins the loops together.
+    const knot = new THREE.Mesh(roundedBoxGeometry(0.082, 0.1, 0.042, 0.024), material);
+    knot.position.set(0, 0.025, 0.096);
+    knot.rotation.z = 0.04;
+    knot.renderOrder = 5;
+    group.add(knot);
 
     this.stage.add(group);
     this.ribbonGroup = group;
@@ -2426,6 +2600,7 @@ export class GameView {
     this.itemTextures.length = 0;
     this.revealFitPoints.length = 0;
     this.boxRoot = null;
+    this.innerPreview = null;
     this.itemGroup = null;
     this.itemTilt = null;
     this.itemIsPainting = false;
@@ -2452,45 +2627,158 @@ export class GameView {
 
   private buildWrapperShadow(solver: Solver2D): void {
     this.disposeWrapperShadow();
+    const width = solver.config.width;
+    const height = solver.config.height;
+    const canvasW = 256;
+    const canvasH = Math.max(96, Math.min(320, Math.round(canvasW * (height / width))));
+    const canvas = document.createElement('canvas');
+    canvas.width = canvasW;
+    canvas.height = canvasH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const mask = document.createElement('canvas');
+    mask.width = canvasW;
+    mask.height = canvasH;
+    const maskCtx = mask.getContext('2d');
+    if (!maskCtx) return;
 
-    // Two-layer projection of the outer wrapper contour copied down onto the
-    // next layer/card. Shifted slightly right and down (screen) so the cast
-    // shadow reads clearly, then clamped to the box bounds so it never spills
-    // past the packaging footprint. No shadow map or physics is involved.
-    const layers: Array<[number, number, number]> = [
-      [0.038, -0.030, 0.28],
-      [0.068, -0.052, 0.14],
-    ];
-    const indices = solver.visibleTriangleIndices();
-    for (const [dx, dy, opacity] of layers) {
-      const geometry = new THREE.BufferGeometry();
-      const position = new THREE.BufferAttribute(new Float32Array(solver.nodeCount * 3), 3);
-      position.setUsage(THREE.DynamicDrawUsage);
-      geometry.setAttribute('position', position);
-      geometry.setIndex(indices.slice());
-      const material = new THREE.MeshBasicMaterial({
-        color: 0x221912,
-        transparent: true,
-        opacity,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-      });
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.renderOrder = 2;
-      mesh.frustumCulled = false;
-      this.stage.add(mesh);
-      this.wrapperShadowLayers.push({ mesh, material, geometry, position, opacity, dx, dy });
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    const material = new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+    mesh.position.set(0, 0, this.wrapperShadowPlaneZ());
+    mesh.renderOrder = 2;
+    mesh.frustumCulled = false;
+    this.stage.add(mesh);
+
+    this.wrapperShadowCanvas = canvas;
+    this.wrapperShadowCtx = ctx;
+    this.wrapperShadowMaskCanvas = mask;
+    this.wrapperShadowMaskCtx = maskCtx;
+    this.wrapperShadowTexture = texture;
+    this.wrapperShadowMesh = mesh;
+    this.wrapperShadowMaterial = material;
+    this.wrapperShadowIndices = solver.visibleTriangleIndices();
+  }
+
+  private updateWrapperShadow(solver: Solver2D): void {
+    const ctx = this.wrapperShadowCtx;
+    const maskCtx = this.wrapperShadowMaskCtx;
+    const canvas = this.wrapperShadowCanvas;
+    const mask = this.wrapperShadowMaskCanvas;
+    const texture = this.wrapperShadowTexture;
+    const mesh = this.wrapperShadowMesh;
+    if (!ctx || !maskCtx || !canvas || !mask || !texture || !mesh) return;
+
+    const width = solver.config.width;
+    const height = solver.config.height;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const indices = this.wrapperShadowIndices;
+
+    maskCtx.setTransform(1, 0, 0, 1, 0, 0);
+    maskCtx.globalCompositeOperation = 'source-over';
+    maskCtx.clearRect(0, 0, cw, ch);
+    if (indices.length > 0) {
+      maskCtx.fillStyle = '#ffffff';
+      maskCtx.beginPath();
+      for (let i = 0; i < indices.length; i += 3) {
+        const na = solver.nodes[indices[i]];
+        const nb = solver.nodes[indices[i + 1]];
+        const nc = solver.nodes[indices[i + 2]];
+        maskCtx.moveTo((na.x / width + 0.5) * cw, (0.5 - na.y / height) * ch);
+        maskCtx.lineTo((nb.x / width + 0.5) * cw, (0.5 - nb.y / height) * ch);
+        maskCtx.lineTo((nc.x / width + 0.5) * cw, (0.5 - nc.y / height) * ch);
+        maskCtx.closePath();
+      }
+      maskCtx.fill();
     }
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.filter = 'none';
+    ctx.clearRect(0, 0, cw, ch);
+
+    // Shift right and down on screen (solver y grows up, canvas y grows down).
+    const offsetX = (0.038 / width) * cw;
+    const offsetY = (0.03 / height) * ch;
+    ctx.save();
+    if (typeof ctx.filter === 'string') {
+      ctx.filter = `blur(${Math.max(2, cw * 0.012).toFixed(1)}px)`;
+      ctx.globalAlpha = 0.34;
+      ctx.drawImage(mask, offsetX, offsetY);
+      ctx.filter = `blur(${Math.max(4, cw * 0.03).toFixed(1)}px)`;
+      ctx.globalAlpha = 0.18;
+      ctx.drawImage(mask, offsetX * 1.45, offsetY * 1.45);
+      ctx.filter = `blur(${Math.max(1, cw * 0.005).toFixed(1)}px)`;
+      ctx.globalAlpha = 0.16;
+      ctx.drawImage(mask, offsetX * 0.55, offsetY * 0.55);
+    } else {
+      // Fallback for browsers without canvas filters: stack offset soft copies.
+      for (let i = 0; i < 6; i += 1) {
+        const t = i / 5;
+        ctx.globalAlpha = 0.1 + 0.05 * (1 - t);
+        const spreadX = offsetX * (0.5 + t * 1.1);
+        const spreadY = offsetY * (0.5 + t * 1.1);
+        ctx.drawImage(mask, spreadX, spreadY);
+      }
+    }
+    ctx.restore();
+
+    // Recolor the blurred silhouette to a warm dark shadow tone.
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = '#221912';
+    ctx.fillRect(0, 0, cw, ch);
+
+    // Fade softly before the canvas edge so the shadow never spills outside
+    // the packaging bounds and has no hard cut line.
+    ctx.globalCompositeOperation = 'destination-in';
+    const fadeX = cw * 0.055;
+    const fadeY = ch * 0.07;
+    const horizontal = ctx.createLinearGradient(0, 0, cw, 0);
+    horizontal.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    horizontal.addColorStop(fadeX / cw, 'rgba(0, 0, 0, 1)');
+    horizontal.addColorStop(1 - fadeX / cw, 'rgba(0, 0, 0, 1)');
+    horizontal.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = horizontal;
+    ctx.fillRect(0, 0, cw, ch);
+    const vertical = ctx.createLinearGradient(0, 0, 0, ch);
+    vertical.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vertical.addColorStop(fadeY / ch, 'rgba(0, 0, 0, 1)');
+    vertical.addColorStop(1 - fadeY / ch, 'rgba(0, 0, 0, 1)');
+    vertical.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = vertical;
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.globalCompositeOperation = 'source-over';
+
+    texture.needsUpdate = true;
+    mesh.position.z = this.wrapperShadowPlaneZ();
   }
 
   private disposeWrapperShadow(): void {
-    for (const layer of this.wrapperShadowLayers) {
-      this.stage.remove(layer.mesh);
-      layer.geometry.dispose();
-      layer.material.dispose();
+    if (this.wrapperShadowMesh) {
+      this.stage.remove(this.wrapperShadowMesh);
+      this.wrapperShadowMesh.geometry.dispose();
     }
-    this.wrapperShadowLayers.length = 0;
+    this.wrapperShadowMaterial?.dispose();
+    this.wrapperShadowTexture?.dispose();
+    this.wrapperShadowCanvas = null;
+    this.wrapperShadowCtx = null;
+    this.wrapperShadowMaskCanvas = null;
+    this.wrapperShadowMaskCtx = null;
+    this.wrapperShadowTexture = null;
+    this.wrapperShadowMesh = null;
+    this.wrapperShadowMaterial = null;
+    this.wrapperShadowIndices.length = 0;
   }
 
   private disposeWrapper(): void {
@@ -2695,92 +2983,142 @@ export class GameView {
   }
 
   private spawnShimmerGlint(index: number, initial: boolean): void {
-    const glint = this.shimmerGlints[index];
+    const glint = this.shimmerSprites[index];
     const life = 0.55 + Math.random() * 1.05;
-    glint.x = Math.random() * 256;
-    glint.y = Math.random() * 256;
     glint.life = life;
     glint.age = initial ? Math.random() * life : 0;
-    glint.size = 3.5 + Math.random() * 8.5;
+    glint.size = 0.055 + Math.random() * 0.105;
     glint.strength = 0.55 + Math.random() * 0.45;
     glint.phase = Math.random() * Math.PI * 2;
+    glint.rotation = Math.random() * Math.PI * 2;
+    glint.spin = (Math.random() - 0.5) * 0.9;
+    glint.u = Math.random();
+    glint.v = Math.random();
+    glint.nodeIndex = -1;
+    const solver = this.wrapperSolver;
+    if (solver && solver.nodeCount > 0) {
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const candidate = Math.floor(Math.random() * solver.nodeCount);
+        const node = solver.nodes[candidate];
+        if (node.active || node.dangling) {
+          glint.nodeIndex = candidate;
+          break;
+        }
+      }
+    }
+    glint.material.opacity = 0;
+    glint.sprite.visible = false;
   }
 
   private initShimmerGlints(): void {
     for (let index = 0; index < 34; index += 1) {
-      this.shimmerGlints.push({ x: 0, y: 0, age: 0, life: 1, size: 5, strength: 1, phase: 0 });
+      const material = new THREE.SpriteMaterial({
+        map: this.shimmerSpriteTexture,
+        transparent: true,
+        opacity: 0,
+        color: 0xffffff,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: true,
+        toneMapped: false,
+      });
+      const sprite = new THREE.Sprite(material);
+      sprite.renderOrder = 6;
+      sprite.visible = false;
+      this.scene.add(sprite);
+      this.shimmerSprites.push({
+        sprite,
+        material,
+        age: 0,
+        life: 1,
+        size: 0.08,
+        strength: 1,
+        phase: 0,
+        rotation: 0,
+        spin: 0,
+        nodeIndex: -1,
+        u: Math.random(),
+        v: Math.random(),
+      });
       this.spawnShimmerGlint(index, true);
     }
-    this.drawShimmer();
-  }
-
-  private drawShimmer(): void {
-    const ctx = this.shimmerCtx;
-    const size = 256;
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, size, size);
-    ctx.globalCompositeOperation = 'lighter';
-
-    for (const glint of this.shimmerGlints) {
-      const progress = glint.age / glint.life;
-      if (progress >= 1) continue;
-      const envelope = Math.pow(Math.sin(Math.PI * progress), 1.4);
-      const flicker = 0.72 + 0.28 * Math.sin(glint.age * 32 + glint.phase);
-      const alpha = Math.min(1, envelope * flicker * glint.strength);
-      if (alpha < 0.015) continue;
-      const radius = glint.size * (0.55 + 0.65 * Math.sin(Math.PI * progress));
-      const gradient = ctx.createRadialGradient(glint.x, glint.y, 0, glint.x, glint.y, radius);
-      gradient.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-      gradient.addColorStop(0.28, `rgba(255, 250, 236, ${alpha * 0.62})`);
-      gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = gradient;
-      ctx.beginPath();
-      ctx.arc(glint.x, glint.y, radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (glint.size > 7.2) {
-        ctx.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.7})`;
-        ctx.lineWidth = 0.9 + (glint.size - 7.2) * 0.14;
-        const ray = radius * 1.65;
-        ctx.beginPath();
-        ctx.moveTo(glint.x - ray, glint.y);
-        ctx.lineTo(glint.x + ray, glint.y);
-        ctx.moveTo(glint.x, glint.y - ray);
-        ctx.lineTo(glint.x, glint.y + ray);
-        ctx.stroke();
-      }
-    }
-
-    ctx.globalCompositeOperation = 'source-over';
-    this.shimmerTexture.needsUpdate = true;
   }
 
   private updateShimmer(dt: number): void {
-    if (!this.wrapperMesh?.visible && !this.fringeMesh?.visible && !this.underlayerMesh) return;
+    const active = Boolean((this.wrapperMesh?.visible && this.wrapperMaterial) || this.underlayerMesh);
+    if (!active) {
+      for (const glint of this.shimmerSprites) {
+        glint.sprite.visible = false;
+      }
+      return;
+    }
     this.shimmerAccumulator += dt;
     if (this.shimmerAccumulator < 0.034) return;
     const step = Math.min(0.1, this.shimmerAccumulator);
     this.shimmerAccumulator = 0;
-    for (let index = 0; index < this.shimmerGlints.length; index += 1) {
-      const glint = this.shimmerGlints[index];
+
+    const solver = this.wrapperSolver;
+    const wrapperVisible = Boolean(this.wrapperMesh?.visible && this.wrapperMapping && solver);
+    const opacityScale = wrapperVisible ? (this.wrapperMaterial?.opacity ?? 1) : 0.85;
+    const width = solver?.config.width ?? this.gift?.box.width ?? 2.05;
+    const height = solver?.config.height ?? this.gift?.box.height ?? 1.55;
+    const levelBoost = 0.35 + this.shimmerLevel * 0.9;
+
+    for (let index = 0; index < this.shimmerSprites.length; index += 1) {
+      const glint = this.shimmerSprites[index];
       glint.age += step;
       if (glint.age >= glint.life) this.spawnShimmerGlint(index, false);
-    }
-    this.drawShimmer();
-  }
+      const progress = glint.age / glint.life;
+      const envelope = Math.pow(Math.sin(Math.PI * clamp01(progress)), 1.4);
+      const flicker = 0.72 + 0.28 * Math.sin(glint.age * 32 + glint.phase);
+      const alpha = Math.min(1, envelope * flicker * glint.strength * levelBoost) * opacityScale;
+      if (alpha < 0.015) {
+        glint.sprite.visible = false;
+        continue;
+      }
 
-  private applyShimmer(
-    material: THREE.MeshStandardMaterial,
-    preset: WrapperPreset,
-    palette: Palette,
-  ): void {
-    const kind = preset.look.kind;
-    const level = kind === 'glitter' ? 0.95 : kind === 'foil' ? 0.55 : kind === 'satin' ? 0.32 : 0.16;
-    material.emissive = new THREE.Color(palette.accent).lerp(new THREE.Color(0xffffff), 0.55);
-    material.emissiveMap = this.shimmerTexture;
-    material.emissiveIntensity = level;
-    material.needsUpdate = true;
+      let valid = false;
+      let px = 0;
+      let py = 0;
+      let pz = 0.04;
+      if (wrapperVisible && solver && glint.nodeIndex >= 0 && glint.nodeIndex < solver.nodeCount) {
+        const node = solver.nodes[glint.nodeIndex];
+        if (node.active || node.dangling) {
+          const mapped = this.mapSheetPoint(node.x, node.y, node.strain, node.dangling);
+          px = mapped.x;
+          py = mapped.y;
+          pz = mapped.z + 0.014;
+          valid = true;
+        }
+      }
+      if (!valid) {
+        if (wrapperVisible && solver) {
+          const mapped = this.mapSheetPoint(
+            (glint.u - 0.5) * width,
+            (glint.v - 0.5) * height,
+            0,
+            false,
+          );
+          px = mapped.x;
+          py = mapped.y;
+          pz = mapped.z + 0.014;
+        } else {
+          px = (glint.u - 0.5) * width;
+          py = BOX_Y + (glint.v - 0.5) * height;
+          pz = 0.03;
+        }
+      }
+
+      this.shimmerWorld.set(px, py, pz).applyMatrix4(this.stage.matrixWorld);
+      glint.sprite.position.copy(this.shimmerWorld);
+      // Screen-facing sprite with fixed screen-space size: never stretches with
+      // the wrapper texture and stays parallel to the camera plane.
+      const scale = glint.size * (0.55 + 0.65 * Math.sin(Math.PI * clamp01(progress)));
+      glint.sprite.scale.setScalar(scale);
+      glint.material.opacity = alpha;
+      glint.material.rotation = glint.rotation + glint.age * glint.spin;
+      glint.sprite.visible = true;
+    }
   }
 
   private ensureFringeMaterial(): THREE.MeshStandardMaterial | null {
@@ -2795,7 +3133,6 @@ export class GameView {
     material.alphaTest = 0.3;
     material.transparent = true;
     material.depthWrite = true;
-    this.applyShimmer(material, this.wrapperPreset, this.wrapperPalette);
     this.fringeMaterial = material;
     return material;
   }
@@ -2980,18 +3317,12 @@ export class GameView {
     if (solver.geometryVersion !== this.wrapperIndexVersion) {
       const indices = solver.visibleTriangleIndices();
       geometry.setIndex(indices);
-      for (const layer of this.wrapperShadowLayers) layer.geometry.setIndex(indices.slice());
+      this.wrapperShadowIndices = indices;
       this.wrapperIndexVersion = solver.geometryVersion;
     }
 
     const position = geometry.getAttribute('position') as THREE.BufferAttribute;
     const color = geometry.getAttribute('color') as THREE.BufferAttribute;
-    const shadowZ = this.wrapperShadowPlaneZ();
-    const shadowInset = 0.004;
-    const minX = -solver.config.width / 2 + shadowInset;
-    const maxX = solver.config.width / 2 - shadowInset;
-    const minY = -solver.config.height / 2 + shadowInset;
-    const maxY = solver.config.height / 2 - shadowInset;
     const mapping = this.wrapperMapping;
 
     for (let i = 0; i < solver.nodeCount; i++) {
@@ -3001,17 +3332,12 @@ export class GameView {
       const tension = clamp01(node.strain / mapping.tensionRef);
       const factor = 1 + tension * mapping.highlight;
       color.setXYZ(i, factor, factor, factor);
-      for (const layer of this.wrapperShadowLayers) {
-        const sx = Math.min(maxX, Math.max(minX, mapped.x + layer.dx));
-        const sy = Math.min(maxY, Math.max(minY, mapped.y + layer.dy));
-        layer.position.setXYZ(i, sx, sy, shadowZ);
-      }
     }
 
     position.needsUpdate = true;
     color.needsUpdate = true;
     geometry.computeVertexNormals();
-    for (const layer of this.wrapperShadowLayers) layer.position.needsUpdate = true;
+    this.updateWrapperShadow(solver);
     this.syncFringe(solver);
   }
 }

@@ -360,9 +360,12 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
       layers: makeLayers(innerLayerCount, rng, lowTier, innerPalette),
       palette: innerPalette,
       box: {
-        width: Math.max(0.66, Math.round(box.width * 0.72 * 100) / 100),
-        height: Math.max(0.66, Math.round(box.height * 0.72 * 100) / 100),
-        depth: Math.max(0.32, Math.round(box.depth * 0.9 * 100) / 100),
+        width: Math.min(box.width - 0.12, Math.max(0.66, Math.round(box.width * 0.72 * 100) / 100)),
+        height: Math.min(box.height - 0.12, Math.max(0.66, Math.round(box.height * 0.72 * 100) / 100)),
+        depth: Math.max(0.12, Math.min(
+          box.depth - 0.04,
+          Math.round(box.depth * 0.8 * 100) / 100,
+        )),
       },
       boxColor: randomPastelColor(rng),
       ribbon: rng() < 0.7,
