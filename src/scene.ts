@@ -1691,21 +1691,13 @@ export class GameView {
       const isTop = region === 0;
       const isBottom = region === regionCount - 1;
       const isStrip = !isTop && !isBottom;
-      const isFixedPanel = isTop || isBottom;
-      const seamRow = isTop
-        ? localRow === rowsInRegion - 1
-        : isBottom
-          ? localRow === 0
-          : false;
       for (let col = 0; col < cols; col += 1) {
         const index = row * cols + col;
         if (isStrip) strip[index] = 1;
         const onSide = col === 0 || col === colsSeg;
-        // Whole top/bottom panels are rigidly fixed; only the perforation-adjacent
-        // row stays free so the tear can open without bending the cardboard.
-        if (isFixedPanel && (!seamRow || onSide)) {
-          pinned[index] = 1;
-        } else if (isFixedPanel && seamRow && onSide) {
+        const atHorizontalEdge = (isTop && localRow === 0)
+          || (isBottom && localRow === rowsInRegion - 1);
+        if (atHorizontalEdge || (onSide && (isTop || isBottom))) {
           pinned[index] = 1;
         }
       }
@@ -1750,21 +1742,23 @@ export class GameView {
           triangles.push({ a: b, b: c, c: d, ab: bc, bc: cd, ca: bd });
         }
       }
-      // Cross-links keep every cardboard piece stiff like cardboard.
+      // Cross-links keep every cardboard piece stiff: it can flex slightly,
+      // but resists bending like thick cardboard.
       const first = rowStart * cols;
       const lastRow = (rowStart + rowsInRegion - 1) * cols;
       addInternal(first, lastRow + colsSeg);
       addInternal(first + colsSeg, lastRow);
       addInternal(first, lastRow);
       addInternal(first + colsSeg, lastRow + colsSeg);
-    }
-    if (doubleLine) {
-      const stripStart = rowsInRegion * cols;
-      const stripEnd = stripStart + rowsInRegion * cols;
-      for (let a = stripStart; a < stripEnd; a += 1) {
-        for (let b = a + 1; b < stripEnd; b += 1) {
-          addInternal(a, b);
-        }
+      for (let col = 0; col < cols; col += 1) {
+        const topNode = first + col;
+        const bottomNode = lastRow + col;
+        const skewRight = Math.min(colsSeg, col + 2);
+        const skewLeft = Math.max(0, col - 2);
+        addInternal(topNode, lastRow + skewRight);
+        addInternal(topNode, lastRow + skewLeft);
+        addInternal(bottomNode, first + skewRight);
+        addInternal(bottomNode, first + skewLeft);
       }
     }
     const seams: number[][] = [];
@@ -1954,7 +1948,7 @@ export class GameView {
     if (!card) return;
     const damping = 0.92;
     const gravity = 0.0024;
-    const iterations = 16;
+    const iterations = 14;
     const dragMagnitude = Math.hypot(this.wallDragDx, this.wallDragDy);
     const targetZ = LID_Z + 0.02 + Math.min(0.12, dragMagnitude * 0.28);
     const grabbing = this.wallMode === 'dragging';
