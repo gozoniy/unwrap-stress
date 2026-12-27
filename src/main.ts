@@ -194,6 +194,10 @@ let currentSharedConfig: SharedGiftConfig | null = null;
 let brokenSharedGift = initialSharedState.status === 'invalid';
 let giftNote: { from: string; msg: string } | null = null;
 
+function setInterfaceVisible(visible: boolean): void {
+  document.body.classList.toggle('ui-hidden', !visible);
+}
+
 function hideGiftNote(): void {
   if (giftNoteElement) giftNoteElement.hidden = true;
   if (giftNoteStatusElement) {
@@ -405,6 +409,7 @@ function createSolverFor(spec: WrapperSpec, currentGift: GiftSpec): Solver2D {
 
 function beginLayer(): void {
   if (!gift) return;
+  setInterfaceVisible(false);
   const wrapperSpec = gift.layers[layerIndex];
   currentSoundKind = soundKindFor(wrapperSpec);
   solver = createSolverFor(wrapperSpec, gift);
@@ -534,6 +539,7 @@ function awardGift(): void {
 function enterBoxlessReveal(): void {
   phase = 'reveal';
   revealStart = performance.now();
+  setInterfaceVisible(true);
   hideButtons();
   setHint('', false);
   audio.playReveal();
@@ -557,6 +563,7 @@ function openGift(): void {
   }
   phase = 'reveal';
   revealStart = performance.now();
+  setInterfaceVisible(true);
   opened += 1;
   saveStoredNumber(STORAGE_KEY, opened);
   awardGift();

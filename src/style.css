@@ -753,3 +753,60 @@ body::before {
   font-size: 13px;
   line-height: 1.45;
 }
+
+/* Auto-hide game chrome while the gift still needs to be unwrapped. */
+.chips,
+.sound,
+.debug,
+.controls,
+.score-pop {
+  transition: opacity 300ms ease, transform 300ms ease, visibility 0s linear 0s;
+}
+
+body.ui-hidden .chips,
+body.ui-hidden .sound,
+body.ui-hidden .debug,
+body.ui-hidden .controls,
+body.ui-hidden .score-pop {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 220ms ease, transform 220ms ease, visibility 0s linear 220ms;
+}
+
+body.ui-hidden .chips,
+body.ui-hidden .sound,
+body.ui-hidden .debug {
+  transform: translateY(-10px);
+}
+
+body.ui-hidden .controls {
+  transform: translateY(10px);
+}
+
+@keyframes gift-note-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.gift-note:not([hidden]) {
+  animation: gift-note-in 300ms ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chips,
+  .sound,
+  .debug,
+  .controls,
+  .score-pop,
+  .gift-note {
+    transition: none;
+    animation: none;
+  }
+}
