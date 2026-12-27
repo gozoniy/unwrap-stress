@@ -1691,13 +1691,23 @@ export class GameView {
       const isTop = region === 0;
       const isBottom = region === regionCount - 1;
       const isStrip = !isTop && !isBottom;
+      const isFixedPanel = isTop || isBottom;
+      const seamRow = isTop
+        ? localRow === rowsInRegion - 1
+        : isBottom
+          ? localRow === 0
+          : false;
       for (let col = 0; col < cols; col += 1) {
         const index = row * cols + col;
         if (isStrip) strip[index] = 1;
         const onSide = col === 0 || col === colsSeg;
-        const atHorizontalEdge = (isTop && localRow === 0)
-          || (isBottom && localRow === rowsInRegion - 1);
-        if (atHorizontalEdge || (onSide && (isTop || isBottom))) pinned[index] = 1;
+        // Whole top/bottom panels are rigidly fixed; only the perforation-adjacent
+        // row stays free so the tear can open without bending the cardboard.
+        if (isFixedPanel && (!seamRow || onSide)) {
+          pinned[index] = 1;
+        } else if (isFixedPanel && seamRow && onSide) {
+          pinned[index] = 1;
+        }
       }
     }
 
@@ -1747,6 +1757,15 @@ export class GameView {
       addInternal(first + colsSeg, lastRow);
       addInternal(first, lastRow);
       addInternal(first + colsSeg, lastRow + colsSeg);
+    }
+    if (doubleLine) {
+      const stripStart = rowsInRegion * cols;
+      const stripEnd = stripStart + rowsInRegion * cols;
+      for (let a = stripStart; a < stripEnd; a += 1) {
+        for (let b = a + 1; b < stripEnd; b += 1) {
+          addInternal(a, b);
+        }
+      }
     }
     const seams: number[][] = [];
     for (let seam = 0; seam < regionCount - 1; seam += 1) {
@@ -1935,7 +1954,7 @@ export class GameView {
     if (!card) return;
     const damping = 0.92;
     const gravity = 0.0024;
-    const iterations = 12;
+    const iterations = 16;
     const dragMagnitude = Math.hypot(this.wallDragDx, this.wallDragDy);
     const targetZ = LID_Z + 0.02 + Math.min(0.12, dragMagnitude * 0.28);
     const grabbing = this.wallMode === 'dragging';
@@ -2020,10 +2039,10 @@ export class GameView {
           card.z[b] - card.z[a],
         );
         const strain = (distance - link.rest) / Math.max(1e-4, link.rest);
-        if (strain > 0.18) {
-          link.damage += (strain - 0.18) * 4.5;
+        if (strain > 0.34) {
+          link.damage += (strain - 0.34) * 4.0;
         }
-        if (strain > 0.48 || link.damage >= 1) {
+        if (strain > 0.7 || link.damage >= 1) {
           link.alive = false;
           card.indexDirty = true;
         }
