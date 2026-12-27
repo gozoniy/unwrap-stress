@@ -1528,7 +1528,6 @@ export class GameView {
   private itemTilt: THREE.Group | null = null;
   private itemIsPainting = false;
   private frontPanel: THREE.Mesh | null = null;
-  private frontPanelMaterial: THREE.MeshStandardMaterial | null = null;
   private underlayerMesh: THREE.Mesh | null = null;
   private underlayerMaterial: THREE.MeshStandardMaterial | null = null;
   private snowDynamicSolver: Solver2D | null = null;
@@ -1926,7 +1925,6 @@ export class GameView {
     this.itemTilt = null;
     this.itemIsPainting = false;
     this.frontPanel = null;
-    this.frontPanelMaterial = null;
     this.boxWallMaterial = null;
     this.boxUnwrapPending = false;
     this.boxUnwrapActive = false;
@@ -2791,12 +2789,8 @@ export class GameView {
     if (!this.frontPanel || this.wallMode === 'opening') return;
     this.wallMode = 'opening';
     if (this.innerPreview) this.innerPreview.visible = true;
-    if (!this.wallTearOpen && this.frontPanelMaterial) {
-      // Keep the lid fully opaque while wrapped and switch it to a fading
-      // material only when the opening starts.
-      this.frontPanelMaterial.transparent = true;
-      this.frontPanelMaterial.needsUpdate = true;
-    }
+    // The lid stays fully opaque while it slides off, so the painting behind
+    // it can never show through a fading cardboard face.
     this.wallT = 0;
     this.wallCardElapsed = 0;
     this.wallCardBreakTimer = 0;
@@ -3118,9 +3112,6 @@ export class GameView {
       const y = lerp(this.wallFrom.y, this.wallTarget.y, k);
       this.wallOffset.set(x, y);
       this.frontPanel.position.set(x, y, LID_Z + LID_LIFT);
-      if (this.frontPanelMaterial) {
-        this.frontPanelMaterial.opacity = 1 - clamp01((raw - 0.55) / 0.45);
-      }
       if (raw >= 1) {
         this.frontPanel.visible = false;
         this.wallMode = 'idle';
@@ -3600,7 +3591,6 @@ export class GameView {
     this.itemTilt = itemTilt;
     this.itemIsPainting = isPainting;
     this.frontPanel = panel;
-    this.frontPanelMaterial = frontMat;
     this.boxWallMaterial = coverMat;
     this.boxUnwrapPending = false;
     this.boxUnwrapActive = false;
@@ -5187,7 +5177,6 @@ export class GameView {
     this.itemTilt = null;
     this.itemIsPainting = false;
     this.frontPanel = null;
-    this.frontPanelMaterial = null;
     this.boxWallMaterial = null;
     this.boxlessShell = null;
     this.boxlessShellMaterials.length = 0;

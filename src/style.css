@@ -416,6 +416,12 @@ body::before {
   }
 }
 
+@media (max-width: 640px) {
+  .chips {
+    max-width: calc(100vw - 200px);
+  }
+}
+
 @media (max-width: 380px) {
   .hud {
     padding: calc(14px + env(safe-area-inset-top)) 10px calc(18px + env(safe-area-inset-bottom));
@@ -427,7 +433,7 @@ body::before {
 
   .chips {
     gap: 6px;
-    max-width: calc(100vw - 104px);
+    max-width: calc(100vw - 180px);
   }
 
   .counter,
@@ -488,6 +494,13 @@ body::before {
 
   .sound {
     left: 10px;
+  }
+
+  .lang-toggle--sound {
+    top: calc(15px + env(safe-area-inset-top));
+    left: 54px;
+    width: 32px;
+    height: 32px;
   }
 
   .debug {
@@ -762,6 +775,7 @@ body::before {
 /* Auto-hide game chrome while the gift still needs to be unwrapped. */
 .chips,
 .sound,
+.lang-toggle--sound,
 .debug,
 .controls,
 .score-pop {
@@ -770,6 +784,7 @@ body::before {
 
 body.ui-hidden .chips,
 body.ui-hidden .sound,
+body.ui-hidden .lang-toggle--sound,
 body.ui-hidden .debug,
 body.ui-hidden .controls,
 body.ui-hidden .score-pop {
@@ -781,6 +796,7 @@ body.ui-hidden .score-pop {
 
 body.ui-hidden .chips,
 body.ui-hidden .sound,
+body.ui-hidden .lang-toggle--sound,
 body.ui-hidden .debug {
   transform: translateY(-10px);
 }
@@ -807,6 +823,7 @@ body.ui-hidden .controls {
 @media (prefers-reduced-motion: reduce) {
   .chips,
   .sound,
+  .lang-toggle--sound,
   .debug,
   .controls,
   .score-pop,
@@ -848,15 +865,16 @@ body.ui-hidden .controls {
   transform: scale(0.95);
 }
 
-.lang-toggle--hud {
-  flex: none;
-  order: 0;
-  width: 32px;
-  height: 32px;
-  box-shadow: 0 8px 24px rgba(70, 60, 45, 0.1);
+.lang-toggle--sound {
+  position: fixed;
+  top: calc(18px + env(safe-area-inset-top));
+  left: 58px;
+  z-index: 5;
+  width: 34px;
+  height: 34px;
 }
 
-.lang-toggle--hud svg {
+.lang-toggle--sound svg {
   width: 17px;
   height: 17px;
 }
