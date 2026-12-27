@@ -4831,7 +4831,7 @@ export class GameView {
     }
 
     if (preset.look.kind === 'foil') {
-      const foilMaterial = new THREE.MeshPhysicalMaterial({
+      return new THREE.MeshPhysicalMaterial({
         ...common,
         color: color.clone().lerp(new THREE.Color(0xffffff), 0.04),
         map,
@@ -4844,40 +4844,6 @@ export class GameView {
         clearcoatRoughness: 0.08,
         envMapIntensity: 2.05,
       });
-      // Cold diagonal foil bands whose phase shifts with viewing angle/normal.
-      foilMaterial.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <opaque_fragment>',
-          `{
-            vec3 foilViewDir = normalize(vViewPosition);
-            vec3 foilNormal = normalize(normal);
-            float foilDot = clamp(dot(foilNormal, foilViewDir), 0.0, 1.0);
-            float foilAngle = foilNormal.x * 2.6 + foilNormal.y * 2.0
-              + (foilDot - 0.72) * 4.5;
-            float foilCoord = vMapUv.x + vMapUv.y * 0.82;
-            float foilPhase = foilCoord * 10.5 + foilAngle * 1.9;
-            float foilBand = sin(foilPhase * 6.2831853);
-            float foilWide = smoothstep(
-              -0.15,
-              0.95,
-              sin((foilPhase * 0.57 - foilAngle * 1.35) * 6.2831853),
-            );
-            float foilLine = smoothstep(0.82, 0.995, foilBand);
-            float foilSparkle = pow(max(0.0, foilBand), 18.0);
-            float foilFresnel = pow(1.0 - foilDot, 2.0);
-            vec3 foilCold = vec3(0.52, 0.74, 1.0);
-            outgoingLight += foilCold * (
-              foilLine * 0.42
-              + foilWide * 0.13
-              + foilSparkle * 0.5
-              + foilFresnel * 0.08
-            );
-          }
-          #include <opaque_fragment>`,
-        );
-      };
-      foilMaterial.customProgramCacheKey = () => 'foil-diagonal-sheen-v1';
-      return foilMaterial;
     }
 
     if (preset.look.kind === 'glitter') {
