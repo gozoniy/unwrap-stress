@@ -1112,6 +1112,8 @@ export class GameView {
   private frontPanelMaterial: THREE.MeshStandardMaterial | null = null;
   private underlayerMesh: THREE.Mesh | null = null;
   private underlayerMaterial: THREE.MeshStandardMaterial | null = null;
+  private underlayerHoloMesh: THREE.Mesh | null = null;
+  private underlayerHoloMaterial: THREE.ShaderMaterial | null = null;
   private boxWallMaterial: THREE.MeshStandardMaterial | null = null;
   private readonly boxBaseColor = new THREE.Color(0xf1efea);
   private boxUnwrapPending = false;
@@ -1160,6 +1162,10 @@ export class GameView {
   private wallCardBreakTimer = 0;
 
   private wrapperMesh: THREE.Mesh | null = null;
+  private wrapperHoloMesh: THREE.Mesh | null = null;
+  private wrapperHoloMaterial: THREE.ShaderMaterial | null = null;
+  private readonly holoMaterials: THREE.ShaderMaterial[] = [];
+  private holoTime = 0;
   private wrapperGeometry: THREE.BufferGeometry | null = null;
   private wrapperMaterial: THREE.MeshStandardMaterial | null = null;
   private wrapperMapping: WrapperMapping | null = null;
@@ -1611,8 +1617,11 @@ export class GameView {
     mesh.receiveShadow = true;
     mesh.renderOrder = 3;
     this.stage.add(mesh);
+    const wrapperHolo = this.createHoloOverlay(geometry);
 
     this.wrapperMesh = mesh;
+    this.wrapperHoloMesh = wrapperHolo.mesh;
+    this.wrapperHoloMaterial = wrapperHolo.material;
     this.wrapperGeometry = geometry;
     this.wrapperMaterial = material;
     this.wrapperMapping = preset.mapping;
@@ -2394,6 +2403,10 @@ export class GameView {
 
   update(dt: number): void {
     this.kickTime += dt;
+    this.holoTime += dt;
+    for (const material of this.holoMaterials) {
+      material.uniforms.uTime.value = this.holoTime;
+    }
     this.particles.update(dt);
 
     this.updateWrapperFade(dt);
@@ -2526,8 +2539,10 @@ export class GameView {
     this.wrapperMaterial.opacity = opacity;
     if (this.fringeMaterial) this.fringeMaterial.opacity = opacity;
     if (this.wrapperShadowMaterial) this.wrapperShadowMaterial.opacity = opacity;
+    if (this.wrapperHoloMaterial) this.wrapperHoloMaterial.uniforms.uOpacity.value = opacity;
     if (t >= 1) {
       this.wrapperMesh.visible = false;
+      if (this.wrapperHoloMesh) this.wrapperHoloMesh.visible = false;
       if (this.fringeMesh) this.fringeMesh.visible = false;
       if (this.wrapperShadowMesh) this.wrapperShadowMesh.visible = false;
       this.wrapperFadeActive = false;
@@ -2662,6 +2677,82 @@ export class GameView {
     this.itemGroup.rotation.x = basePitch + this.inspectPitch;
   }
 
+  private createHoloOverlay(geometry: THREE.BufferGeometry): {
+    mesh: THREE.Mesh;
+    material: THREE.ShaderMaterial;
+  } {
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: this.holoTime },
+        uOpacity: { value: 1 },
+        uStrength: { value: 0.62 },
+      },
+      vertexShader: `
+        varying vec2 vHoloUv;
+        varying vec3 vHoloNormal;
+        varying vec3 vHoloViewDir;
+        void main() {
+          vHoloUv = uv;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          vHoloNormal = normalize(normalMatrix * normal);
+          vHoloViewDir = normalize(-mvPosition.xyz);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform float uStrength;
+        varying vec2 vHoloUv;
+        varying vec3 vHoloNormal;
+        varying vec3 vHoloViewDir;
+        void main() {
+          vec3 n = normalize(vHoloNormal);
+          vec3 v = normalize(vHoloViewDir);
+          float facing = clamp(dot(n, v), 0.0, 1.0);
+          float diagonal = vHoloUv.x * 1.1 - vHoloUv.y * 0.8;
+          float shift = diagonal * 1.45 + (1.0 - facing) * 0.85 + uTime * 0.055;
+          float band = 0.5 + 0.5 * sin(shift * 6.2831853 * 1.2);
+          float band2 = 0.5 + 0.5 * sin((shift * 2.15 + 0.3) * 6.2831853);
+          vec3 rainbow = 0.5 + 0.5 * cos(
+            6.2831853 * (vec3(0.0, 0.33, 0.67) + shift + facing * 0.55)
+          );
+          vec3 tint = mix(vec3(0.42, 0.78, 1.0), vec3(0.82, 0.5, 1.0), band2);
+          vec3 color = mix(rainbow, tint, 0.6);
+          float alpha = uStrength * uOpacity
+            * (0.10 + 0.34 * pow(band, 2.2))
+            * (0.7 + 0.55 * (1.0 - facing));
+          gl_FragColor = vec4(color * (0.72 + 0.45 * band), clamp(alpha, 0.0, 0.8));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3.5;
+    this.stage.add(mesh);
+    this.holoMaterials.push(material);
+    return { mesh, material };
+  }
+
+  private disposeHoloOverlay(mesh: THREE.Mesh | null, material: THREE.ShaderMaterial | null): void {
+    if (mesh) this.stage.remove(mesh);
+    if (material) {
+      const index = this.holoMaterials.indexOf(material);
+      if (index >= 0) this.holoMaterials.splice(index, 1);
+      material.dispose();
+    }
+  }
+
   setUnderlayer(spec: WrapperSpec | null): void {
     this.clearUnderlayer();
     if (!spec || !this.gift) return;
@@ -2679,9 +2770,16 @@ export class GameView {
     this.stage.add(mesh);
     this.underlayerMesh = mesh;
     this.underlayerMaterial = material;
+    const holo = this.createHoloOverlay(underlayerGeometry);
+    holo.mesh.position.copy(mesh.position);
+    this.underlayerHoloMesh = holo.mesh;
+    this.underlayerHoloMaterial = holo.material;
   }
 
   private clearUnderlayer(): void {
+    this.disposeHoloOverlay(this.underlayerHoloMesh, this.underlayerHoloMaterial);
+    this.underlayerHoloMesh = null;
+    this.underlayerHoloMaterial = null;
     if (this.underlayerMesh) {
       this.stage.remove(this.underlayerMesh);
       this.underlayerMesh.geometry.dispose();
@@ -4714,6 +4812,9 @@ export class GameView {
   }
 
   private disposeWrapper(): void {
+    this.disposeHoloOverlay(this.wrapperHoloMesh, this.wrapperHoloMaterial);
+    this.wrapperHoloMesh = null;
+    this.wrapperHoloMaterial = null;
     if (this.wrapperMesh) {
       this.stage.remove(this.wrapperMesh);
     }
