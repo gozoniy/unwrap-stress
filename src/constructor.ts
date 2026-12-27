@@ -53,6 +53,9 @@ const previewFinish = $<HTMLButtonElement>('preview-finish');
 const summary = $<HTMLElement>('summary');
 const linkInput = $<HTMLInputElement>('link');
 const copyButton = $<HTMLButtonElement>('copy');
+const shortLinkRow = $<HTMLDivElement>('short-link-row');
+const shortLinkInput = $<HTMLInputElement>('short-link');
+const copyShortButton = $<HTMLButtonElement>('copy-short');
 const shareButton = $<HTMLButtonElement>('share');
 const statusElement = $<HTMLElement>('status');
 const openLink = $<HTMLAnchorElement>('open-link');
@@ -130,6 +133,9 @@ let previewUpdateTimer: number | null = null;
 let currentLongLink = '';
 let currentShortLink = '';
 let linkVersion = 0;
+let autoShortenTimer: number | null = null;
+let longLinkWarning = '';
+const AUTO_SHORTEN_DELAY_MS = 600;
 
 function makeElement<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -439,37 +445,98 @@ function schedulePreviewUpdate(config: SharedGiftConfig, immediate = false): voi
   else previewUpdateTimer = window.setTimeout(apply, 120);
 }
 
+function applyShortLink(short: string): void {
+  currentShortLink = short;
+  shortLinkInput.value = short;
+  shortLinkRow.hidden = false;
+  openLink.href = short;
+}
+
+function clearLongLinkWarning(): void {
+  if (longLinkWarning && statusElement.textContent === longLinkWarning) {
+    statusElement.textContent = '';
+    statusElement.classList.remove('is-warn');
+  }
+  longLinkWarning = '';
+}
+
+async function autoShortenCurrent(version: number, longUrl: string): Promise<void> {
+  if (currentShortLink || version !== linkVersion || longUrl !== currentLongLink) return;
+  const short = await shortenUrl(longUrl);
+  if (!short || version !== linkVersion || longUrl !== currentLongLink) return;
+  applyShortLink(short);
+  clearLongLinkWarning();
+}
+
 function updateLink(immediatePreview = false): void {
   const config = readConfig();
   const link = new URL('./index.html', window.location.href);
   link.hash = `gift=${encodeSharedGift(config)}`;
   linkVersion += 1;
+  if (autoShortenTimer !== null) {
+    window.clearTimeout(autoShortenTimer);
+    autoShortenTimer = null;
+  }
   currentLongLink = link.href;
   currentShortLink = '';
+  shortLinkInput.value = '';
+  shortLinkRow.hidden = true;
   linkInput.value = link.href;
   openLink.href = link.href;
   renderPreview(config);
   schedulePreviewUpdate(config, immediatePreview);
   statusElement.textContent = '';
   statusElement.classList.remove('is-warn');
+  longLinkWarning = '';
   if (link.href.length > 4000) {
-    statusElement.textContent = t('constructor.longLink', { count: link.href.length });
+    longLinkWarning = t('constructor.longLink', { count: link.href.length });
+    statusElement.textContent = longLinkWarning;
     statusElement.classList.add('is-warn');
   }
+  const version = linkVersion;
+  autoShortenTimer = window.setTimeout(() => {
+    autoShortenTimer = null;
+    void autoShortenCurrent(version, link.href);
+  }, AUTO_SHORTEN_DELAY_MS);
 }
 
 async function resolveShareLink(): Promise<{ url: string; shortened: boolean }> {
   const version = linkVersion;
   const longUrl = currentLongLink || linkInput.value;
   if (currentShortLink) return { url: currentShortLink, shortened: true };
+  if (autoShortenTimer !== null) {
+    window.clearTimeout(autoShortenTimer);
+    autoShortenTimer = null;
+  }
   const short = await shortenUrl(longUrl);
   const unchanged = version === linkVersion && currentLongLink === longUrl;
   if (!short) return { url: unchanged ? longUrl : currentLongLink || linkInput.value, shortened: false };
   if (!unchanged) return { url: currentLongLink || linkInput.value, shortened: false };
-  currentShortLink = short;
-  linkInput.value = short;
-  openLink.href = short;
+  applyShortLink(short);
+  clearLongLinkWarning();
   return { url: short, shortened: true };
+}
+
+async function writeClipboard(value: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    try {
+      const area = document.createElement('textarea');
+      area.value = value;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.left = '-9999px';
+      document.body.appendChild(area);
+      area.select();
+      const copied = document.execCommand('copy');
+      area.remove();
+      return copied;
+    } catch {
+      return false;
+    }
+  }
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -780,24 +847,28 @@ for (const element of [
 }
 
 copyButton.addEventListener('click', async () => {
+  const value = currentLongLink || linkInput.value;
+  const copied = await writeClipboard(value);
+  if (copied) {
+    statusElement.textContent = t('constructor.copied');
+    statusElement.classList.remove('is-warn');
+  } else {
+    linkInput.focus();
+    linkInput.select();
+    statusElement.textContent = t('constructor.copyManual');
+    statusElement.classList.add('is-warn');
+  }
+});
+
+copyShortButton.addEventListener('click', async () => {
   statusElement.textContent = t('constructor.shortening');
   statusElement.classList.remove('is-warn');
   const result = await resolveShareLink();
-  try {
-    await navigator.clipboard.writeText(result.url);
-    statusElement.textContent = t(
-      result.shortened ? 'constructor.copied' : 'constructor.shortFailedCopied',
-    );
-    statusElement.classList.toggle('is-warn', !result.shortened);
-  } catch {
-    linkInput.focus();
-    linkInput.select();
-    const copied = document.execCommand('copy');
-    statusElement.textContent = copied
-      ? t(result.shortened ? 'constructor.copied' : 'constructor.shortFailedCopied')
-      : t('constructor.copyManual');
-    statusElement.classList.toggle('is-warn', !copied || !result.shortened);
-  }
+  const copied = await writeClipboard(result.url);
+  statusElement.textContent = copied
+    ? t(result.shortened ? 'constructor.copied' : 'constructor.shortFailedCopied')
+    : t('constructor.copyManual');
+  statusElement.classList.toggle('is-warn', !copied || !result.shortened);
 });
 
 type NavigatorWithShare = Navigator & {
@@ -805,13 +876,12 @@ type NavigatorWithShare = Navigator & {
 };
 
 const shareNavigator = navigator as NavigatorWithShare;
-if (typeof shareNavigator.share === 'function') {
-  shareButton.hidden = false;
-  shareButton.addEventListener('click', async () => {
-    if (typeof shareNavigator.share !== 'function') return;
-    statusElement.textContent = t('constructor.shortening');
-    statusElement.classList.remove('is-warn');
-    const result = await resolveShareLink();
+shareButton.hidden = false;
+shareButton.addEventListener('click', async () => {
+  statusElement.textContent = t('constructor.shortening');
+  statusElement.classList.remove('is-warn');
+  const result = await resolveShareLink();
+  if (typeof shareNavigator.share === 'function') {
     try {
       await shareNavigator.share({
         title: t('share.giftTitle'),
@@ -831,8 +901,15 @@ if (typeof shareNavigator.share === 'function') {
       statusElement.textContent = t('constructor.shareFailed');
       statusElement.classList.add('is-warn');
     }
-  });
-}
+    return;
+  }
+  // Desktop browsers without Web Share API: copy the short link instead.
+  const copied = await writeClipboard(result.url);
+  statusElement.textContent = copied
+    ? t(result.shortened ? 'constructor.copied' : 'constructor.shortFailedCopied')
+    : t('constructor.copyManual');
+  statusElement.classList.toggle('is-warn', !copied || !result.shortened);
+});
 
 openLink.addEventListener('click', () => {
   statusElement.textContent = '';

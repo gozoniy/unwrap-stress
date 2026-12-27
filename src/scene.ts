@@ -3547,10 +3547,10 @@ export class GameView {
     itemMount.scale.setScalar(this.itemStartScale);
     itemMount.add(itemTilt);
     // With a second box inside, the outer gift item must never be shown.
-    // Inside a normal box the item also stays hidden until the lid is gone,
-    // so its frame can never show through the closed box or its film.
+    // Otherwise the item already sits inside the box before opening, hidden
+    // by the opaque lid, and is visible as soon as the lid moves aside.
     this.itemRevealAllowed = !gift.inner;
-    itemMount.visible = boxless && !gift.inner;
+    itemMount.visible = !gift.inner;
     root.add(itemMount);
 
     // Show the wrapped nested box sitting inside the outer box as soon as the

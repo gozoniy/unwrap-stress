@@ -398,6 +398,29 @@ html, body {
   line-height: 1.4;
 }
 
+.help__link {
+  color: var(--pine);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.short-link-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.short-link-row[hidden] {
+  display: none;
+}
+
+.short-link-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .photo-status {
   color: var(--pine);
   font-weight: 700;

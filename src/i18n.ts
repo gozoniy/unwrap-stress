@@ -135,6 +135,10 @@ const MESSAGES: Record<string, readonly [string, string]> = {
     'Paste a direct link to an image (https://…). It is stored in the gift instead of the file, so the host must allow embedding (CORS).',
     'Вставь прямую ссылку на изображение (https://…). В подарок сохранится ссылка, а не файл, поэтому хостинг должен разрешать встраивание (CORS).',
   ],
+  'constructor.photoHostHint': [
+    'Upload there if needed:',
+    'Загрузить можно здесь:',
+  ],
   'constructor.photoChecking': ['Checking image…', 'Проверяем изображение…'],
   'constructor.photoUrlError': [
     'Could not load the image from this link. Use a direct image link that allows embedding (CORS).',
@@ -167,6 +171,10 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'constructor.sectionLink': ['Gift link', 'Ссылка на подарок'],
   'constructor.linkAria': ['Gift link', 'Ссылка на подарок'],
   'constructor.copy': ['Copy', 'Скопировать'],
+  'constructor.copyShort': ['Copy short', 'Скопировать короткую'],
+  'constructor.copyShortAria': ['Copy short link', 'Скопировать короткую ссылку'],
+  'constructor.shortLinkLabel': ['Short link', 'Короткая ссылка'],
+  'constructor.shortLinkAria': ['Short link', 'Короткая ссылка'],
   'constructor.share': ['Share…', 'Поделиться…'],
   'constructor.openGift': ['Open gift', 'Открыть подарок'],
   'constructor.linkHelp': [
