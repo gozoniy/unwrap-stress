@@ -4,12 +4,23 @@ const SAMPLE_URLS = {
   paper_tear_1: 'paper_tear_1.mp3',
   paper_tear_2: 'paper_tear_2.mp3',
   paper_tear_3: 'paper_tear_3.mp3',
+  paper_tear_4: 'paper_tear_4.mp3',
+  paper_tear_5: 'paper_tear_5.mp3',
   foil_tear_1: 'foil_tear_1.mp3',
   foil_tear_2: 'foil_tear_2.mp3',
   foil_tear_3: 'foil_tear_3.mp3',
+  foil_tear_4: 'foil_tear_4.mp3',
   foil_unwrap: 'foil_unwrap.mp3',
   fabric_tear_1: 'fabric_tear_1.mp3',
   fabric_tear_2: 'fabric_tear_2.mp3',
+  fabric_tear_3: 'fabric_tear_3.mp3',
+  ribbon_swish: 'ribbon_swish.mp3',
+  snow_step_1: 'snow_step_1.mp3',
+  snow_step_2: 'snow_step_2.mp3',
+  paper_grab: 'paper_grab.mp3',
+  paper_tap: 'paper_tap.mp3',
+  cardboard_tap_1: 'cardboard_tap_1.mp3',
+  cardboard_tap_2: 'cardboard_tap_2.mp3',
   paper_unwrap: 'paper_unwrap.mp3',
   box_open: 'box_open.mp3',
   cardboard_slide: 'cardboard_slide.mp3',
@@ -20,9 +31,9 @@ const SAMPLE_URLS = {
 export type SampleName = keyof typeof SAMPLE_URLS;
 
 const TEAR_SAMPLES: Record<SoundMaterial, SampleName[]> = {
-  paper: ['paper_tear_1', 'paper_tear_2', 'paper_tear_3'],
-  foil: ['foil_tear_1', 'foil_tear_2', 'foil_tear_3'],
-  satin: ['fabric_tear_1', 'fabric_tear_2'],
+  paper: ['paper_tear_1', 'paper_tear_2', 'paper_tear_3', 'paper_tear_4', 'paper_tear_5'],
+  foil: ['foil_tear_1', 'foil_tear_2', 'foil_tear_3', 'foil_tear_4'],
+  satin: ['fabric_tear_1', 'fabric_tear_2', 'fabric_tear_3'],
 };
 
 interface PlayOptions {
@@ -40,6 +51,9 @@ export class SoundEngine {
   private master: GainNode | null = null;
   private muted = false;
   private lastTear = 0;
+  private lastGrab = 0;
+  private lastSnow = 0;
+  private lastRibbon = 0;
   private readonly volume = 0.42;
   private readonly lastTearName: Partial<Record<SoundMaterial, SampleName>> = {};
   private readonly rawBuffers = new Map<SampleName, Promise<ArrayBuffer | null>>();
@@ -106,18 +120,80 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx) return;
     if (kind === 'foil') {
-      this.playSample('foil_unwrap', { gain: 0.27, rate: 1 });
+      const name: SampleName = Math.random() < 0.35 ? 'foil_tear_4' : 'foil_unwrap';
+      this.playSample(name, { gain: 0.27, rate: 0.96 + Math.random() * 0.08 });
     } else if (kind === 'satin') {
-      this.playSample('fabric_tear_2', { gain: 0.24, rate: 0.96 });
+      const name: SampleName = Math.random() < 0.5 ? 'fabric_tear_2' : 'fabric_tear_3';
+      this.playSample(name, { gain: 0.23, rate: 0.94 + Math.random() * 0.08 });
     } else {
-      this.playSample('paper_unwrap', { gain: 0.95, rate: 1 });
+      const name: SampleName = Math.random() < 0.3 ? 'paper_grab' : 'paper_unwrap';
+      this.playSample(name, { gain: 0.95, rate: 0.98 + Math.random() * 0.05 });
     }
+  }
+
+  playGrab(kind: SoundMaterial): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.lastGrab < 0.16) return;
+    this.lastGrab = now;
+    const name: SampleName = kind === 'paper'
+      ? 'paper_grab'
+      : kind === 'satin'
+        ? 'ribbon_swish'
+        : 'foil_tear_4';
+    this.playSample(name, {
+      gain: kind === 'paper' ? 0.16 : 0.13,
+      rate: 0.97 + Math.random() * 0.07,
+      duration: Math.min(0.24, this.buffers.get(name)?.duration ?? 0.24),
+      pan: (Math.random() - 0.5) * 0.25,
+    });
+  }
+
+  playSnow(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.lastSnow < 0.15) return;
+    this.lastSnow = now;
+    const name: SampleName = Math.random() < 0.5 ? 'snow_step_1' : 'snow_step_2';
+    this.playSample(name, {
+      gain: 0.23,
+      rate: 0.94 + Math.random() * 0.12,
+      duration: Math.min(0.25, this.buffers.get(name)?.duration ?? 0.25),
+      pan: (Math.random() - 0.5) * 0.3,
+      highpass: 160,
+    });
+  }
+
+  playRibbon(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.lastRibbon < 0.16) return;
+    this.lastRibbon = now;
+    const name: SampleName = Math.random() < 0.5 ? 'ribbon_swish' : 'fabric_tear_3';
+    this.playSample(name, {
+      gain: 0.17,
+      rate: 0.95 + Math.random() * 0.1,
+      duration: Math.min(0.22, this.buffers.get(name)?.duration ?? 0.22),
+      pan: (Math.random() - 0.5) * 0.25,
+    });
   }
 
   playLidLift(): void {
     const ctx = this.ready();
     if (!ctx) return;
-    this.playSample('box_open', { gain: 0.27, rate: 1 });
+    const roll = Math.random();
+    const name: SampleName = roll < 0.45
+      ? 'box_open'
+      : roll < 0.72
+        ? 'cardboard_tap_1'
+        : 'cardboard_tap_2';
+    this.playSample(name, {
+      gain: name === 'box_open' ? 0.27 : 0.2,
+      rate: 0.97 + Math.random() * 0.06,
+    });
   }
 
   playLidSlide(): void {
@@ -133,7 +209,8 @@ export class SoundEngine {
   playNext(): void {
     const ctx = this.ready();
     if (!ctx) return;
-    this.playSample('slide_short', { gain: 0.15, rate: 1 });
+    const name: SampleName = Math.random() < 0.65 ? 'slide_short' : 'paper_tap';
+    this.playSample(name, { gain: name === 'paper_tap' ? 0.16 : 0.15, rate: 1 });
   }
 
   playClick(): void {

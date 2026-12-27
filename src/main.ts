@@ -39,7 +39,7 @@ const BETWEEN_MS = 230;
 const UNWRAP_TOTAL_MS = 630;
 const INNER_BOX_MS = 560;
 const WALL_OPEN_DISTANCE = 0.24;
-const WALL_TEAR_OPEN_PROGRESS = 0.7;
+const WALL_TEAR_OPEN_PROGRESS = 0.6;
 const RIBBON_TEAR_DISTANCE = 0.24;
 const FAST_COMBO_SECONDS = 10;
 const SPEED_TIERS: Array<[number, number]> = [
@@ -453,6 +453,7 @@ view.canvas.addEventListener('pointerdown', (event) => {
       ribbonDx = 0;
       ribbonDy = 0;
       view.beginRibbonDrag(point.x, point.y);
+      audio.playRibbon();
       view.canvas.setPointerCapture(event.pointerId);
       setHint('', false);
       event.preventDefault();
@@ -462,6 +463,7 @@ view.canvas.addEventListener('pointerdown', (event) => {
     if (view.hasSnow() && view.snowPointHasSnow(point.x, point.y)) {
       snowPointerId = event.pointerId;
       view.wipeSnowAt(point.x, point.y, SNOW_WIPE_RADIUS);
+      audio.playSnow();
       view.canvas.setPointerCapture(event.pointerId);
       setHint('', false);
       event.preventDefault();
@@ -471,6 +473,7 @@ view.canvas.addEventListener('pointerdown', (event) => {
     const index = solver.nearestGrabNode(point.x, point.y, 0.5);
     if (index === null) return;
     if (!solver.grab(index)) return;
+    audio.playGrab(currentSoundKind);
 
     grabPointerId = event.pointerId;
     solver.setGrabTarget(point.x, point.y);
@@ -518,7 +521,10 @@ view.canvas.addEventListener('pointermove', (event) => {
   if (event.pointerId === snowPointerId) {
     if (phase === 'wrapping') {
       const point = view.screenToSheet(event.clientX, event.clientY);
-      if (point) view.wipeSnowAt(point.x, point.y, SNOW_WIPE_RADIUS);
+      if (point) {
+        view.wipeSnowAt(point.x, point.y, SNOW_WIPE_RADIUS);
+        audio.playSnow();
+      }
     }
     event.preventDefault();
     return;
