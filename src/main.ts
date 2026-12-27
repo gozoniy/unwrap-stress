@@ -14,7 +14,7 @@ import { GameView } from './scene.ts';
 import { applyFilmStrength, PRESETS } from './presets.ts';
 import { SoundEngine, type SoundMaterial } from './audio.ts';
 import { encodeSharedGift, giftFromSharedConfig, readSharedGiftStateFromLocation, type SharedGiftConfig } from './shareGift.ts';
-import { getLang, initI18n, onLanguageChange, t } from './i18n.ts';
+import { initI18n, onLanguageChange, t } from './i18n.ts';
 import { shortenUrl } from './shortLink.ts';
 import './style.css';
 
@@ -284,7 +284,7 @@ async function shareSnapshot(): Promise<void> {
   if (!currentSharedConfig) return;
   const fullUrl = snapshotUrlFor(currentSharedConfig);
   setSnapshotStatus('share.shortening');
-  const url = (await shortenUrl(fullUrl, getLang())) ?? fullUrl;
+  const url = (await shortenUrl(fullUrl)) ?? fullUrl;
   setSnapshotStatus('');
   const nav = navigator as Navigator & {
     share?: (data: { title?: string; text?: string; url?: string }) => Promise<void>;

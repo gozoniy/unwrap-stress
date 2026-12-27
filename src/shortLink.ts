@@ -1,76 +1,102 @@
-import type { Lang } from './i18n.ts';
-
 const SHORTENER_TIMEOUT_MS = 5000;
 const cache = new Map<string, string>();
 const pending = new Map<string, Promise<string | null>>();
 
-function endpointFor(url: string, lang: Lang): string {
-  const encoded = encodeURIComponent(url);
-  return lang === 'ru'
-    ? `https://clck.ru/--?url=${encoded}`
-    : `https://da.gd/shorten?url=${encoded}`;
-}
+type ShortenerRequest = (url: string, signal: AbortSignal) => Promise<Response>;
 
-function expectedHost(lang: Lang): string {
-  return lang === 'ru' ? 'clck.ru' : 'da.gd';
-}
-
-function parseShortUrl(text: string, lang: Lang): string | null {
-  const value = text.trim().replace(/^["']|["']$/g, '');
+function normalizeShortUrl(value: unknown, host: string): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim().replace(/^["']|["']$/g, '');
+  if (!trimmed) return null;
   try {
-    const parsed = new URL(value);
-    const host = expectedHost(lang);
-    if (parsed.protocol !== 'https:') return null;
+    const parsed = new URL(trimmed);
     if (parsed.hostname !== host && !parsed.hostname.endsWith(`.${host}`)) return null;
-    return parsed.href;
+    if (parsed.protocol === 'http:') parsed.protocol = 'https:';
+    return parsed.protocol === 'https:' ? parsed.href : null;
   } catch {
     return null;
   }
 }
 
+async function requestSpoo(apiUrl: string, signal: AbortSignal): Promise<Response> {
+  return fetch('https://spoo.me/', {
+    method: 'POST',
+    signal,
+    headers: { Accept: 'application/json' },
+    body: new URLSearchParams({ url: apiUrl }),
+  });
+}
+
+async function parseSpoo(response: Response): Promise<string | null> {
+  if (!response.ok) return null;
+  try {
+    const payload = await response.json() as { short_url?: unknown };
+    return normalizeShortUrl(payload.short_url, 'spoo.me');
+  } catch {
+    return null;
+  }
+}
+
+async function requestClck(apiUrl: string, signal: AbortSignal): Promise<Response> {
+  return fetch(`https://clck.ru/--?url=${encodeURIComponent(apiUrl)}`, {
+    method: 'GET',
+    signal,
+    headers: { Accept: 'text/plain, */*;q=0.1' },
+  });
+}
+
+async function parseClck(response: Response): Promise<string | null> {
+  if (!response.ok) return null;
+  return normalizeShortUrl(await response.text(), 'clck.ru');
+}
+
+const PROVIDERS: Array<{ host: string; request: ShortenerRequest; parse: (response: Response) => Promise<string | null> }> = [
+  { host: 'spoo.me', request: requestSpoo, parse: parseSpoo },
+  { host: 'clck.ru', request: requestClck, parse: parseClck },
+];
+
 /**
- * Shortens a URL through the public API matching the UI language:
- * clck.ru for Russian, da.gd for English. Never throws; returns null on failure
- * so callers can fall back to the original link.
+ * Shortens a URL through public CORS-friendly APIs. spoo.me is tried first
+ * because it redirects immediately; clck.ru is the fallback. Never throws;
+ * returns null on failure so callers can keep the original link.
  */
-export async function shortenUrl(url: string, lang: Lang): Promise<string | null> {
+export async function shortenUrl(url: string): Promise<string | null> {
   if (!/^https?:\/\//i.test(url)) return null;
   try {
     const parsed = new URL(url);
-    if (parsed.hostname === 'clck.ru' || parsed.hostname === 'da.gd') return parsed.href;
+    if (['spoo.me', 'clck.ru', 'da.gd'].includes(parsed.hostname)) return parsed.href;
   } catch {
     return null;
   }
 
-  const key = `${lang}\n${url}`;
-  const cached = cache.get(key);
+  const cached = cache.get(url);
   if (cached) return cached;
-  const inFlight = pending.get(key);
+  const inFlight = pending.get(url);
   if (inFlight) return inFlight;
 
   const task = (async (): Promise<string | null> => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), SHORTENER_TIMEOUT_MS);
-    try {
-      const response = await fetch(endpointFor(url, lang), {
-        method: 'GET',
-        signal: controller.signal,
-        headers: { Accept: 'text/plain, application/json;q=0.9, */*;q=0.1' },
-      });
-      if (!response.ok) return null;
-      const short = parseShortUrl(await response.text(), lang);
-      if (short) cache.set(key, short);
-      return short;
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
+    for (const provider of PROVIDERS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SHORTENER_TIMEOUT_MS);
+      try {
+        const response = await provider.request(url, controller.signal);
+        const short = await provider.parse(response);
+        if (short) {
+          cache.set(url, short);
+          return short;
+        }
+      } catch {
+        // Try the next provider or fall back to the full link.
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    return null;
   })().finally(() => {
-    pending.delete(key);
+    pending.delete(url);
   });
 
-  pending.set(key, task);
+  pending.set(url, task);
   return task;
 }
 

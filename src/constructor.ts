@@ -15,7 +15,7 @@ import {
   type SharedGiftLayerConfig,
 } from './shareGift.ts';
 import { GiftPreview } from './preview.ts';
-import { getLang, initI18n, onLanguageChange, t } from './i18n.ts';
+import { initI18n, onLanguageChange, t } from './i18n.ts';
 import { shortenUrl } from './shortLink.ts';
 import './constructor.css';
 
@@ -462,7 +462,7 @@ async function resolveShareLink(): Promise<{ url: string; shortened: boolean }> 
   const version = linkVersion;
   const longUrl = currentLongLink || linkInput.value;
   if (currentShortLink) return { url: currentShortLink, shortened: true };
-  const short = await shortenUrl(longUrl, getLang());
+  const short = await shortenUrl(longUrl);
   const unchanged = version === linkVersion && currentLongLink === longUrl;
   if (!short) return { url: unchanged ? longUrl : currentLongLink || linkInput.value, shortened: false };
   if (!unchanged) return { url: currentLongLink || linkInput.value, shortened: false };

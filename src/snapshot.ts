@@ -12,7 +12,7 @@ import {
   readSharedGiftStateFromLocation,
   type SharedGiftConfig,
 } from './shareGift.ts';
-import { getLang, initI18n, onLanguageChange, t } from './i18n.ts';
+import { initI18n, onLanguageChange, t } from './i18n.ts';
 import { shortenUrl } from './shortLink.ts';
 import './snapshot.css';
 
@@ -206,7 +206,7 @@ function showSnapshot(config: SharedGiftConfig): void {
   shareButton?.addEventListener('click', async () => {
     const fullUrl = window.location.href;
     setStatus('share.shortening');
-    const url = (await shortenUrl(fullUrl, getLang())) ?? fullUrl;
+    const url = (await shortenUrl(fullUrl)) ?? fullUrl;
     setStatus('');
     const nav = navigator as Navigator & {
       share?: (data: { title?: string; text?: string; url?: string }) => Promise<void>;
