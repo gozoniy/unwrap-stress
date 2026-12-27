@@ -165,47 +165,24 @@ function ribbonColorFor(
   return RIBBON_COLORS[index];
 }
 
-function createPerforatedStripTexture(
-  baseCanvas: HTMLCanvasElement,
-  paths: Array<Array<[number, number]>>,
-): THREE.CanvasTexture {
+function createDashLineTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = baseCanvas.width;
-  canvas.height = baseCanvas.height;
+  canvas.width = 256;
+  canvas.height = 16;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D context is unavailable');
-  ctx.drawImage(baseCanvas, 0, 0);
-  const toX = (x: number): number => (0.5 + x / UV_SPAN_X) * canvas.width;
-  const toY = (y: number): number => (0.5 - y / UV_SPAN_Y) * canvas.height;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(42, 32, 24, 0.68)';
-  for (const path of paths) {
-    for (let i = 0; i < path.length - 1; i += 1) {
-      const x0 = toX(path[i][0]);
-      const y0 = toY(path[i][1]);
-      const x1 = toX(path[i + 1][0]);
-      const y1 = toY(path[i + 1][1]);
-      const dx = x1 - x0;
-      const dy = y1 - y0;
-      const length = Math.hypot(dx, dy) || 1;
-      const ux = dx / length;
-      const uy = dy / length;
-      let cursor = Math.random() * 5;
-      while (cursor < length) {
-        const dash = 3 + Math.random() * 3.5;
-        const gap = 4 + Math.random() * 5;
-        const end = Math.min(length, cursor + dash);
-        ctx.lineWidth = 2.4 + Math.random() * 1.4;
-        ctx.beginPath();
-        ctx.moveTo(x0 + ux * cursor, y0 + uy * cursor);
-        ctx.lineTo(x0 + ux * end, y0 + uy * end);
-        ctx.stroke();
-        cursor = end + gap;
-      }
-    }
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = 'rgba(44, 34, 25, 0.7)';
+  let cursor = 4;
+  while (cursor < canvas.width) {
+    const dash = 4 + Math.random() * 4.5;
+    ctx.fillRect(cursor, 5.5, dash, 4.4);
+    cursor += dash + 4 + Math.random() * 5;
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.anisotropy = 4;
   return texture;
 }
@@ -836,7 +813,10 @@ interface WallCardState {
   geometry: THREE.BufferGeometry;
   position: THREE.BufferAttribute;
   mesh: THREE.Mesh;
-  stripMaterial: THREE.MeshStandardMaterial;
+  material: THREE.MeshStandardMaterial;
+  overlayGeometry: THREE.BufferGeometry;
+  overlayPosition: THREE.BufferAttribute;
+  overlayMesh: THREE.Mesh;
 }
 
 function roundedBoxGeometry(width: number, height: number, depth: number, radius = 0.04): THREE.BufferGeometry {
@@ -1157,7 +1137,6 @@ export class GameView {
   private readonly wallTarget = new THREE.Vector2();
   private wallTearOpen = false;
   private wallCard: WallCardState | null = null;
-  private wallCardTexture: THREE.CanvasTexture | null = null;
   private wallDragStartX = 0;
   private wallDragStartY = 0;
   private wallDragDx = 0;
@@ -1192,6 +1171,7 @@ export class GameView {
   private kickAngle = 0;
 
   private readonly ribbonTexture: THREE.CanvasTexture;
+  private readonly dashLineTexture: THREE.CanvasTexture;
   private readonly wrapperMaps = new Map<string, THREE.CanvasTexture>();
   private snowMesh: THREE.Mesh | null = null;
   private snowTexture: THREE.CanvasTexture | null = null;
@@ -1332,6 +1312,7 @@ export class GameView {
 
     this.surface = createSurfaceTextures();
     this.ribbonTexture = createRibbonTexture();
+    this.dashLineTexture = createDashLineTexture();
     this.fringeAlphaTexture = createFringeAlphaTexture();
 
     this.shimmerScene = new THREE.Scene();
@@ -1656,41 +1637,32 @@ export class GameView {
     boxColor: number,
     root: THREE.Group,
   ): WallCardState {
-    const colsSeg = this.lowTier ? 6 : 10;
+    const colsSeg = this.lowTier ? 7 : 11;
     const cols = colsSeg + 1;
-    const rowsRegion = 3;
-    const regionRows = rowsRegion * 3;
-    const nodeCount = regionRows * cols;
-
-    // Straight perforation; double only sometimes, with a wider 1-2 cm strip.
+    const rowsInRegion = 3;
     const doubleLine = Math.random() < 0.36;
+    const regionCount = doubleLine ? 3 : 2;
+    const rowCount = regionCount * rowsInRegion;
+    const nodeCount = rowCount * cols;
+
     const stripCenter = (Math.random() - 0.5) * h * 0.3;
-    const stripHeight = doubleLine ? 0.09 + Math.random() * 0.045 : 0.024;
-    const topSeamY = stripCenter + stripHeight / 2;
-    const bottomSeamY = stripCenter - stripHeight / 2;
+    const stripHeight = doubleLine ? 0.09 + Math.random() * 0.045 : 0;
+    const bounds: number[] = doubleLine
+      ? [h / 2, stripCenter + stripHeight / 2, stripCenter - stripHeight / 2, -h / 2]
+      : [h / 2, stripCenter, -h / 2];
 
     const restX = new Float32Array(nodeCount);
     const restY = new Float32Array(nodeCount);
     const restZ = new Float32Array(nodeCount).fill(LID_Z);
-    const rowBaseY = (row: number): number => {
-      if (row < rowsRegion) {
-        const t = row / (rowsRegion - 1);
-        return h / 2 + (topSeamY - h / 2) * t;
-      }
-      if (row < rowsRegion * 2) {
-        const r = row - rowsRegion;
-        const t = r / (rowsRegion - 1);
-        return topSeamY + (bottomSeamY - topSeamY) * t;
-      }
-      const r = row - rowsRegion * 2;
-      const t = r / (rowsRegion - 1);
-      return bottomSeamY + (-h / 2 - bottomSeamY) * t;
-    };
-    for (let row = 0; row < regionRows; row += 1) {
+    for (let row = 0; row < rowCount; row += 1) {
+      const region = Math.floor(row / rowsInRegion);
+      const localRow = row % rowsInRegion;
+      const t = localRow / (rowsInRegion - 1);
+      const y = bounds[region] + (bounds[region + 1] - bounds[region]) * t;
       for (let col = 0; col < cols; col += 1) {
         const index = row * cols + col;
         restX[index] = -w / 2 + (col / colsSeg) * w;
-        restY[index] = rowBaseY(row);
+        restY[index] = y;
         restZ[index] = LID_Z;
       }
     }
@@ -1702,18 +1674,19 @@ export class GameView {
     const pz = restZ.slice();
     const pinned = new Uint8Array(nodeCount);
     const strip = new Uint8Array(nodeCount);
-    for (let row = 0; row < regionRows; row += 1) {
+    for (let row = 0; row < rowCount; row += 1) {
+      const region = Math.floor(row / rowsInRegion);
+      const localRow = row % rowsInRegion;
+      const isTop = region === 0;
+      const isBottom = region === regionCount - 1;
+      const isStrip = !isTop && !isBottom;
       for (let col = 0; col < cols; col += 1) {
         const index = row * cols + col;
-        const isStripRow = row >= rowsRegion && row < rowsRegion * 2;
-        if (isStripRow) strip[index] = 1;
-        const isTop = row < rowsRegion;
-        const isBottom = row >= rowsRegion * 2;
+        if (isStrip) strip[index] = 1;
         const onSide = col === 0 || col === colsSeg;
-        const atHorizontalEdge = (isTop && row === 0) || (isBottom && row === regionRows - 1);
-        if (atHorizontalEdge || (onSide && (isTop || isBottom))) {
-          pinned[index] = 1;
-        }
+        const atHorizontalEdge = (isTop && localRow === 0)
+          || (isBottom && localRow === rowsInRegion - 1);
+        if (atHorizontalEdge || (onSide && (isTop || isBottom))) pinned[index] = 1;
       }
     }
 
@@ -1735,33 +1708,34 @@ export class GameView {
         damage: 0,
       });
     };
-    for (let region = 0; region < 3; region += 1) {
-      const rowStart = region * rowsRegion;
-      for (let row = 0; row < rowsRegion; row += 1) {
+    for (let region = 0; region < regionCount; region += 1) {
+      const rowStart = region * rowsInRegion;
+      for (let row = 0; row < rowsInRegion; row += 1) {
         for (let col = 0; col < cols; col += 1) {
           const node = (rowStart + row) * cols + col;
           if (col < colsSeg) addInternal(node, node + 1);
-          if (row < rowsRegion - 1) {
+          if (row < rowsInRegion - 1) {
             addInternal(node, node + cols);
             if (col < colsSeg) addInternal(node, node + cols + 1);
           }
         }
       }
-      if (region !== 1) {
-        const first = rowStart * cols;
-        const lastRow = (rowStart + rowsRegion - 1) * cols;
-        addInternal(first, lastRow + colsSeg);
-        addInternal(first + colsSeg, lastRow);
-        addInternal(first, lastRow);
-        addInternal(first + colsSeg, lastRow + colsSeg);
-      }
+      // Cross-links keep every cardboard piece stiff like cardboard.
+      const first = rowStart * cols;
+      const lastRow = (rowStart + rowsInRegion - 1) * cols;
+      addInternal(first, lastRow + colsSeg);
+      addInternal(first + colsSeg, lastRow);
+      addInternal(first, lastRow);
+      addInternal(first + colsSeg, lastRow + colsSeg);
     }
     const seams: number[][] = [];
-    for (const seamRow of [rowsRegion - 1, rowsRegion * 2 - 1]) {
+    for (let seam = 0; seam < regionCount - 1; seam += 1) {
+      const aRow = (seam + 1) * rowsInRegion - 1;
+      const bRow = (seam + 1) * rowsInRegion;
       const seamLinks: number[] = [];
       for (let col = 0; col < cols; col += 1) {
-        const a = seamRow * cols + col;
-        const b = (seamRow + 1) * cols + col;
+        const a = aRow * cols + col;
+        const b = bRow * cols + col;
         seamLinks.push(links.length);
         links.push({
           a,
@@ -1785,18 +1759,16 @@ export class GameView {
       uvs[i * 2] = 0.5 + restX[i] / UV_SPAN_X;
       uvs[i * 2 + 1] = 0.5 + restY[i] / UV_SPAN_Y;
     }
-    const bodyIndices: number[] = [];
-    const stripIndices: number[] = [];
-    for (let region = 0; region < 3; region += 1) {
-      const rowStart = region * rowsRegion;
-      const target = region === 1 ? stripIndices : bodyIndices;
-      for (let row = 0; row < rowsRegion - 1; row += 1) {
+    const indices: number[] = [];
+    for (let region = 0; region < regionCount; region += 1) {
+      const rowStart = region * rowsInRegion;
+      for (let row = 0; row < rowsInRegion - 1; row += 1) {
         for (let col = 0; col < colsSeg; col += 1) {
           const a = (rowStart + row) * cols + col;
           const b = a + 1;
           const c = a + cols;
           const d = c + 1;
-          target.push(a, c, b, b, c, d);
+          indices.push(a, c, b, b, c, d);
         }
       }
     }
@@ -1805,54 +1777,58 @@ export class GameView {
     position.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('position', position);
     geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geometry.setIndex([...bodyIndices, ...stripIndices]);
-    geometry.addGroup(0, bodyIndices.length, 0);
-    geometry.addGroup(bodyIndices.length, stripIndices.length, 1);
-    const baseCanvas = this.surface.boxMap.image as HTMLCanvasElement;
-    const seamPaths: Array<Array<[number, number]>> = [];
-    if (doubleLine) {
-      const topPath: Array<[number, number]> = [];
-      const bottomPath: Array<[number, number]> = [];
-      for (let col = 0; col < colsSeg; col += 1) {
-        const xCoord = -w / 2 + (col / colsSeg) * w;
-        topPath.push([xCoord, topSeamY]);
-        bottomPath.push([xCoord, bottomSeamY]);
-      }
-      seamPaths.push(topPath, bottomPath);
-    } else {
-      const path: Array<[number, number]> = [];
-      const centerY = (topSeamY + bottomSeamY) / 2;
-      for (let col = 0; col < colsSeg; col += 1) {
-        path.push([-w / 2 + (col / colsSeg) * w, centerY]);
-      }
-      seamPaths.push(path);
-    }
-    const stripTexture = createPerforatedStripTexture(baseCanvas, seamPaths);
-    this.wallCardTexture = stripTexture;
-    const bodyMaterial = new THREE.MeshStandardMaterial({
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const material = new THREE.MeshStandardMaterial({
       color: boxColor,
       map: this.surface.boxMap,
       roughness: 0.68,
       metalness: 0.03,
       side: THREE.DoubleSide,
     });
-    const stripMaterial = new THREE.MeshStandardMaterial({
-      color: boxColor,
-      map: stripTexture,
-      roughness: 0.68,
-      metalness: 0.03,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 1,
-    });
-    geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, [bodyMaterial, stripMaterial]);
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.renderOrder = 2;
     root.add(mesh);
-    this.wallCard = {
+
+    // Perforation dots are a decal attached to the seam nodes, not a separate
+    // strip: it stretches/moves with the seam and disappears on opening.
+    const segmentCount = seams.length * colsSeg;
+    const overlayPositions = new Float32Array(segmentCount * 4 * 3);
+    const overlayUvs = new Float32Array(segmentCount * 4 * 2);
+    const overlayIndices: number[] = [];
+    for (let seam = 0; seam < seams.length; seam += 1) {
+      for (let seg = 0; seg < colsSeg; seg += 1) {
+        const base = (seam * colsSeg + seg) * 4;
+        overlayIndices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+        const x0 = -w / 2 + (seg / colsSeg) * w;
+        const x1 = -w / 2 + ((seg + 1) / colsSeg) * w;
+        const u0 = x0 / 0.42;
+        const u1 = x1 / 0.42;
+        overlayUvs.set([u0, 0, u0, 1, u1, 0, u1, 1], base * 2);
+      }
+    }
+    const overlayGeometry = new THREE.BufferGeometry();
+    const overlayPosition = new THREE.BufferAttribute(overlayPositions, 3);
+    overlayPosition.setUsage(THREE.DynamicDrawUsage);
+    overlayGeometry.setAttribute('position', overlayPosition);
+    overlayGeometry.setAttribute('uv', new THREE.BufferAttribute(overlayUvs, 2));
+    overlayGeometry.setIndex(overlayIndices);
+    const overlayMaterial = new THREE.MeshBasicMaterial({
+      map: this.dashLineTexture,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const overlayMesh = new THREE.Mesh(overlayGeometry, overlayMaterial);
+    overlayMesh.frustumCulled = false;
+    overlayMesh.renderOrder = 4;
+    root.add(overlayMesh);
+
+    const card: WallCardState = {
       cols,
-      rowsHalf: rowsRegion,
+      rowsHalf: rowsInRegion,
       nodeCount,
       restX,
       restY,
@@ -1874,9 +1850,14 @@ export class GameView {
       geometry,
       position,
       mesh,
-      stripMaterial,
+      material,
+      overlayGeometry,
+      overlayPosition,
+      overlayMesh,
     };
-    return this.wallCard;
+    this.updateWallCardGeometry(card);
+    this.wallCard = card;
+    return card;
   }
 
   private updateWallCardGeometry(card: WallCardState): void {
@@ -1885,14 +1866,51 @@ export class GameView {
     }
     card.position.needsUpdate = true;
     card.geometry.computeVertexNormals();
+
+    const halfWidth = 0.009;
+    for (let seam = 0; seam < card.seams.length; seam += 1) {
+      for (let seg = 0; seg < card.cols - 1; seg += 1) {
+        const base = (seam * (card.cols - 1) + seg) * 4;
+        const l0 = card.links[card.seams[seam][seg]];
+        const l1 = card.links[card.seams[seam][seg + 1]];
+        if (!l0.alive || !l1.alive) {
+          const fallback = l0.alive ? l0 : l1;
+          const cx = (card.x[fallback.a] + card.x[fallback.b]) / 2;
+          const cy = (card.y[fallback.a] + card.y[fallback.b]) / 2;
+          const cz = (card.z[fallback.a] + card.z[fallback.b]) / 2;
+          for (let k = 0; k < 4; k += 1) {
+            card.overlayPosition.setXYZ(base + k, cx, cy, cz);
+          }
+          continue;
+        }
+        const x0 = (card.x[l0.a] + card.x[l0.b]) / 2;
+        const y0 = (card.y[l0.a] + card.y[l0.b]) / 2;
+        const z0 = (card.z[l0.a] + card.z[l0.b]) / 2;
+        const x1 = (card.x[l1.a] + card.x[l1.b]) / 2;
+        const y1 = (card.y[l1.a] + card.y[l1.b]) / 2;
+        const z1 = (card.z[l1.a] + card.z[l1.b]) / 2;
+        const tx = x1 - x0;
+        const ty = y1 - y0;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        const z = Math.max(z0, z1) + 0.004;
+        card.overlayPosition.setXYZ(base, x0 - nx * halfWidth, y0 - ny * halfWidth, z);
+        card.overlayPosition.setXYZ(base + 1, x0 + nx * halfWidth, y0 + ny * halfWidth, z);
+        card.overlayPosition.setXYZ(base + 2, x1 - nx * halfWidth, y1 - ny * halfWidth, z);
+        card.overlayPosition.setXYZ(base + 3, x1 + nx * halfWidth, y1 + ny * halfWidth, z);
+      }
+    }
+    card.overlayPosition.needsUpdate = true;
+    card.overlayGeometry.computeVertexNormals();
   }
 
   private stepWallCard(returning = false, dt = 1 / 60): void {
     const card = this.wallCard;
     if (!card) return;
-    const damping = 0.91;
+    const damping = 0.92;
     const gravity = 0.0024;
-    const iterations = 8;
+    const iterations = 12;
     const dragMagnitude = Math.hypot(this.wallDragDx, this.wallDragDy);
     const targetZ = LID_Z + 0.02 + Math.min(0.12, dragMagnitude * 0.28);
     const grabbing = this.wallMode === 'dragging';
@@ -1980,7 +1998,9 @@ export class GameView {
           const a = link.a;
           const b = link.b;
           const gap = Math.hypot(card.x[b] - card.x[a], card.y[b] - card.y[a], card.z[b] - card.z[a]);
-          if (gap > 0.005) {
+          if (this.wallMode === 'opening') {
+            link.damage += 0.55 * clampedDt;
+          } else if (gap > 0.005) {
             link.damage += Math.min(0.55, (gap - 0.005) * 7.0 * clampedDt);
           }
           if (gap > link.tearGap) link.damage = 1;
@@ -2048,7 +2068,7 @@ export class GameView {
     this.wallCardBreakTimer = 0;
     const card = this.wallCard;
     card.grabbed.fill(0);
-    const width = (this.gift?.box.width ?? 1.2);
+    const width = this.gift?.box.width ?? 1.2;
     const colTarget = Math.max(0, Math.min(card.cols - 1, Math.round(((x + width / 2) / width) * (card.cols - 1))));
     for (const front of card.fronts) {
       front.left = colTarget;
@@ -2057,22 +2077,47 @@ export class GameView {
     for (const link of card.links) {
       if (link.weak) link.damage = 0;
     }
-    const between = (col: number): boolean => Math.abs(col - colTarget) <= 1;
-    let grabbedAny = false;
+    let hasStrip = false;
     for (let i = 0; i < card.nodeCount; i += 1) {
-      if (!card.strip[i]) continue;
-      const col = i % card.cols;
-      if (!between(col)) continue;
-      card.grabbed[i] = 1;
-      card.grabOffX[i] = card.x[i] - x;
-      card.grabOffY[i] = card.y[i] - y;
-      grabbedAny = true;
+      if (card.strip[i]) {
+        hasStrip = true;
+        break;
+      }
+    }
+    let grabbedAny = false;
+    if (hasStrip) {
+      for (let i = 0; i < card.nodeCount; i += 1) {
+        if (card.pinned[i] || !card.strip[i]) continue;
+        const col = i % card.cols;
+        if (Math.abs(col - colTarget) > 1) continue;
+        card.grabbed[i] = 1;
+        card.grabOffX[i] = card.x[i] - x;
+        card.grabOffY[i] = card.y[i] - y;
+        grabbedAny = true;
+      }
+    } else if (card.seams.length > 0) {
+      // Single perforation: pull only one side of the line, otherwise both
+      // sides move together and the seam never opens.
+      const seamLinks = card.seams[0];
+      const anchorLink = card.links[seamLinks[colTarget]];
+      const seamY = (card.restY[anchorLink.a] + card.restY[anchorLink.b]) / 2;
+      const takeTopSide = y >= seamY;
+      for (let col = Math.max(0, colTarget - 1); col <= Math.min(card.cols - 1, colTarget + 1); col += 1) {
+        const link = card.links[seamLinks[col]];
+        const nodeIndex = takeTopSide ? link.a : link.b;
+        if (card.pinned[nodeIndex]) continue;
+        card.grabbed[nodeIndex] = 1;
+        card.grabOffX[nodeIndex] = card.x[nodeIndex] - x;
+        card.grabOffY[nodeIndex] = card.y[nodeIndex] - y;
+        grabbedAny = true;
+      }
     }
     if (!grabbedAny) {
       let nearest = -1;
       let nearestDistance = Infinity;
       for (let i = 0; i < card.nodeCount; i += 1) {
-        if (!card.strip[i]) continue;
+        if (card.pinned[i]) continue;
+        if (hasStrip && !card.strip[i]) continue;
         const distance = Math.hypot(card.x[i] - x, card.y[i] - y);
         if (distance < nearestDistance) {
           nearestDistance = distance;
@@ -2148,18 +2193,28 @@ export class GameView {
     if (this.wallTearOpen && this.wallCard) {
       const card = this.wallCard;
       card.grabbed.fill(0);
+      card.overlayMesh.visible = false;
       this.wallCardActive = true;
       const force = Math.max(0.5, Math.min(1, length / 0.24));
+      let hasStrip = false;
       for (let i = 0; i < card.nodeCount; i += 1) {
-        if (!card.strip[i] || card.pinned[i]) continue;
-        const rx = card.restX[i] / Math.max(0.2, (this.gift?.box.width ?? 1.2) / 2);
-        const ry = card.restY[i] / Math.max(0.2, (this.gift?.box.height ?? 1.0) / 2);
-        const vx = ux * 0.018 * force + (-ry) * 0.01;
-        const vy = uy * 0.018 * force - 0.009 + rx * 0.022;
-        const vz = 0.018 + Math.abs(rx) * 0.02 + (Math.random() - 0.5) * 0.014;
-        card.px[i] = card.x[i] - vx;
-        card.py[i] = card.y[i] - vy;
-        card.pz[i] = card.z[i] - vz;
+        if (card.strip[i]) {
+          hasStrip = true;
+          break;
+        }
+      }
+      if (hasStrip) {
+        for (let i = 0; i < card.nodeCount; i += 1) {
+          if (!card.strip[i] || card.pinned[i]) continue;
+          const rx = card.restX[i] / Math.max(0.2, (this.gift?.box.width ?? 1.2) / 2);
+          const ry = card.restY[i] / Math.max(0.2, (this.gift?.box.height ?? 1.0) / 2);
+          const vx = ux * 0.018 * force + (-ry) * 0.01;
+          const vy = uy * 0.018 * force - 0.009 + rx * 0.022;
+          const vz = 0.018 + Math.abs(rx) * 0.02 + (Math.random() - 0.5) * 0.014;
+          card.px[i] = card.x[i] - vx;
+          card.py[i] = card.y[i] - vy;
+          card.pz[i] = card.z[i] - vz;
+        }
       }
     }
 
@@ -2392,6 +2447,7 @@ export class GameView {
             link.alive = true;
             link.damage = 0;
           }
+          card.overlayMesh.visible = true;
           this.updateWallCardGeometry(card);
           this.wallMode = 'idle';
           this.wallT = 0;
@@ -2703,7 +2759,7 @@ export class GameView {
         // Perforated tear-open card: perimeter stays fixed to the box, while a
         // narrow strip between two irregular perforation lines is torn out.
         const card = this.createWallCard(w, h, gift.boxColor, root);
-        frontMat = card.stripMaterial;
+        frontMat = card.material;
         panel = card.mesh as unknown as THREE.Mesh;
       } else {
         const panelGeometry = new THREE.PlaneGeometry(w, h);
@@ -4344,10 +4400,6 @@ export class GameView {
   private clearBox(): void {
     this.disposeSnow();
     this.disposeRibbon();
-    if (this.wallCardTexture) {
-      this.wallCardTexture.dispose();
-      this.wallCardTexture = null;
-    }
     if (this.boxRoot) {
       this.stage.remove(this.boxRoot);
       disposeObject(this.boxRoot);
