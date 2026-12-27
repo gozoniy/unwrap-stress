@@ -13,7 +13,7 @@ const UNDERLAYER_Z = -0.008;
 const LID_Z = -0.014;
 const LID_LIFT = 0.06;
 const INNER_INSET = 0.018;
-const BOXLESS_SHELL_DEPTH = 0.112;
+const BOXLESS_SHELL_DEPTH = 0.18;
 
 const FLOOR_REFLECTION_SHADER = {
   name: 'FloorReflectionShader',
@@ -3508,8 +3508,9 @@ export class GameView {
       this.itemEndScale = Math.min(1.55, Math.max(0.95, this.itemStartScale * 1.35));
     }
     if (boxless) {
-      // Wrapped painting with no box: it lies right under the film, keeping its frame thickness.
-      this.itemStartLocal.set(0, 0, -0.057);
+      // Keep the whole frame behind the multi-layer underlayer plane
+      // (UNDERLAYER_Z) so it cannot show through the second wrapping layer.
+      this.itemStartLocal.set(0, 0, -0.085);
     } else if (isPainting) {
       // Centre the frame in the depth of the box so it never pokes through the card.
       this.itemStartLocal.set(0, 0, (LID_Z - d + e) / 2);
@@ -3619,7 +3620,7 @@ export class GameView {
 
     this.contactShadow.visible = true;
     (this.contactShadow.material as THREE.MeshBasicMaterial).opacity = CONTACT_SHADOW_OPACITY;
-    this.contactShadow.position.set(0.02, BOX_Y - (boxless ? 0.12 : d + 0.03), 0.03);
+    this.contactShadow.position.set(0.02, BOX_Y - (boxless ? BOXLESS_SHELL_DEPTH + 0.008 : d + 0.03), 0.03);
     this.contactShadow.scale.set(
       (w + 0.06) / CONTACT_SHADOW_FOOTPRINT,
       (h + 0.06) / CONTACT_SHADOW_FOOTPRINT,
