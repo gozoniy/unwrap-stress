@@ -22,7 +22,7 @@ const FLOOR_REFLECTION_SHADER = {
     color: { value: null },
     tDiffuse: { value: null },
     textureMatrix: { value: null },
-    uBlur: { value: 0.008 },
+    uBlur: { value: 0.011 },
     uOpacity: { value: 0.52 },
     uContactCenter: { value: new THREE.Vector2(0, 0.05) },
     uContactHalf: { value: new THREE.Vector2(0.68, 0.74) },
@@ -68,7 +68,9 @@ const FLOOR_REFLECTION_SHADER = {
       float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, distanceFromContact);
       if (fade <= 0.001) discard;
 
-      float blur = uBlur * clamp(distanceFromContact / 0.55, 0.0, 1.0);
+      // Start blurring right from the contact edge and reach full softness
+      // noticeably sooner than before (pow < 1 steepens the initial ramp).
+      float blur = uBlur * pow(clamp(distanceFromContact / 0.32, 0.0, 1.0), 0.75);
       vec3 colorSum = vec3(0.0);
       float alphaSum = 0.0;
       addTap(vec2(0.0), colorSum, alphaSum);
