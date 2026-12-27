@@ -1105,6 +1105,7 @@ export class GameView {
   private gift: GiftSpec | null = null;
   private boxRoot: THREE.Group | null = null;
   private innerPreview: THREE.Group | null = null;
+  private innerPreviewHoloMaterial: THREE.ShaderMaterial | null = null;
   private itemGroup: THREE.Group | null = null;
   private itemTilt: THREE.Group | null = null;
   private itemIsPainting = false;
@@ -1441,6 +1442,8 @@ export class GameView {
     if (this.itemGroup) this.itemGroup.visible = false;
     if (this.innerPreview) this.innerPreview.visible = false;
     this.innerPreview = null;
+    this.unregisterHoloMaterial(this.innerPreviewHoloMaterial);
+    this.innerPreviewHoloMaterial = null;
     this.boxRoot = null;
     this.itemGroup = null;
     this.itemTilt = null;
@@ -1617,7 +1620,10 @@ export class GameView {
     mesh.receiveShadow = true;
     mesh.renderOrder = 3;
     this.stage.add(mesh);
-    const wrapperHolo = this.createHoloOverlay(geometry, 0.0022);
+    const wrapperHolo = this.createHoloOverlay(geometry, {
+      normalOffset: 0.0025,
+      depthTest: false,
+    });
 
     this.wrapperMesh = mesh;
     this.wrapperHoloMesh = wrapperHolo.mesh;
@@ -2679,7 +2685,12 @@ export class GameView {
 
   private createHoloOverlay(
     geometry: THREE.BufferGeometry,
-    zOffset: number,
+    options: {
+      normalOffset: number;
+      depthTest?: boolean;
+      parent?: THREE.Object3D;
+      zOffset?: number;
+    },
   ): {
     mesh: THREE.Mesh;
     material: THREE.ShaderMaterial;
@@ -2688,15 +2699,18 @@ export class GameView {
       uniforms: {
         uTime: { value: this.holoTime },
         uOpacity: { value: 1 },
-        uStrength: { value: 0.9 },
+        uStrength: { value: 0.82 },
+        uNormalOffset: { value: options.normalOffset },
       },
       vertexShader: `
+        uniform float uNormalOffset;
         varying vec2 vHoloUv;
         varying vec3 vHoloNormal;
         varying vec3 vHoloViewDir;
         void main() {
           vHoloUv = uv;
-          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          vec3 lifted = position + normalize(normal) * uNormalOffset;
+          vec4 mvPosition = modelViewMatrix * vec4(lifted, 1.0);
           vHoloNormal = normalize(normalMatrix * normal);
           vHoloViewDir = normalize(-mvPosition.xyz);
           gl_Position = projectionMatrix * mvPosition;
@@ -2713,8 +2727,6 @@ export class GameView {
           vec3 n = normalize(vHoloNormal);
           vec3 v = normalize(vHoloViewDir);
           float facing = clamp(dot(n, v), 0.0, 1.0);
-          // Large diagonal gradient that drifts slowly and shifts with the
-          // viewing angle; colors stay saturated under alpha blending.
           float diagonal = vHoloUv.x * 0.62 - vHoloUv.y * 0.46;
           float shift = diagonal + (1.0 - facing) * 0.5 + uTime * 0.012;
           float band = 0.5 + 0.5 * sin((shift * 0.95 + 0.12) * 6.2831853);
@@ -2722,19 +2734,20 @@ export class GameView {
           vec3 rainbow = 0.5 + 0.5 * cos(
             6.2831853 * (vec3(0.0, 0.33, 0.67) + shift * 1.15 + facing * 0.35)
           );
-          rainbow = clamp(mix(vec3(0.5), rainbow, 1.55), 0.0, 1.0);
-          vec3 tint = mix(vec3(0.22, 0.72, 1.0), vec3(0.96, 0.32, 1.0), band2);
-          vec3 color = mix(rainbow, tint, 0.4);
+          // Muted pastel hologram instead of harsh saturated colors.
+          rainbow = clamp(mix(vec3(0.72), rainbow, 0.88), 0.0, 1.0);
+          vec3 tint = mix(vec3(0.62, 0.8, 0.95), vec3(0.85, 0.68, 0.96), band2);
+          vec3 color = mix(rainbow, tint, 0.42);
           float alpha = uStrength * uOpacity
-            * (0.07 + 0.34 * pow(band, 1.7))
+            * (0.055 + 0.28 * pow(band, 1.7))
             * (0.85 + 0.3 * (1.0 - facing));
-          gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.78));
+          gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.7));
           #include <colorspace_fragment>
         }
       `,
       transparent: true,
       depthWrite: false,
-      depthTest: true,
+      depthTest: options.depthTest ?? true,
       blending: THREE.NormalBlending,
       toneMapped: false,
       side: THREE.DoubleSide,
@@ -2744,9 +2757,13 @@ export class GameView {
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
-    mesh.position.z = zOffset;
     mesh.renderOrder = 3.5;
-    this.stage.add(mesh);
+    if (options.parent) {
+      options.parent.add(mesh);
+    } else {
+      mesh.position.z = options.zOffset ?? 0;
+      this.stage.add(mesh);
+    }
     this.holoMaterials.push(material);
     return { mesh, material };
   }
@@ -2758,6 +2775,12 @@ export class GameView {
       if (index >= 0) this.holoMaterials.splice(index, 1);
       material.dispose();
     }
+  }
+
+  private unregisterHoloMaterial(material: THREE.ShaderMaterial | null): void {
+    if (!material) return;
+    const index = this.holoMaterials.indexOf(material);
+    if (index >= 0) this.holoMaterials.splice(index, 1);
   }
 
   setUnderlayer(spec: WrapperSpec | null): void {
@@ -2777,9 +2800,11 @@ export class GameView {
     this.stage.add(mesh);
     this.underlayerMesh = mesh;
     this.underlayerMaterial = material;
-    const holo = this.createHoloOverlay(underlayerGeometry, 0.0008);
-    holo.mesh.position.copy(mesh.position);
-    holo.mesh.position.z += 0.0008;
+    const holo = this.createHoloOverlay(underlayerGeometry, {
+      normalOffset: 0.0009,
+      zOffset: UNDERLAYER_Z,
+    });
+    holo.mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
     this.underlayerHoloMesh = holo.mesh;
     this.underlayerHoloMaterial = holo.material;
   }
@@ -3085,6 +3110,11 @@ export class GameView {
       previewMesh.castShadow = true;
       previewMesh.receiveShadow = true;
       preview.add(previewMesh);
+      const previewHolo = this.createHoloOverlay(previewGeometry, {
+        normalOffset: 0.0025,
+        parent: preview,
+      });
+      this.innerPreviewHoloMaterial = previewHolo.material;
       if (inner.ribbon) {
         const previewRibbonColor = ribbonColorFor(
           inner.boxColor,
@@ -4635,6 +4665,8 @@ export class GameView {
     for (const texture of this.itemTextures) texture.dispose();
     this.itemTextures.length = 0;
     this.revealFitPoints.length = 0;
+    this.unregisterHoloMaterial(this.innerPreviewHoloMaterial);
+    this.innerPreviewHoloMaterial = null;
     this.boxRoot = null;
     this.innerPreview = null;
     this.itemGroup = null;
