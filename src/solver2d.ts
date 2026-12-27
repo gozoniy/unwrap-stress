@@ -282,6 +282,17 @@ export class Solver2D {
     this.geometryVersion += 1;
   }
 
+  isPointCovered(px: number, py: number): boolean {
+    for (const triangle of this.triangles) {
+      if (!this.isTriangleVisible(triangle)) continue;
+      const a = this.nodes[triangle.a];
+      const b = this.nodes[triangle.b];
+      const c = this.nodes[triangle.c];
+      if (pointInTriangle(px, py, a.x, a.y, b.x, b.y, c.x, c.y)) return true;
+    }
+    return false;
+  }
+
   nearestGrabNode(x: number, y: number, maxDistance: number): number | null {
     let best: number | null = null;
     let bestDistanceSq = maxDistance * maxDistance;

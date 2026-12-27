@@ -60,7 +60,10 @@ export class GiftPreview {
   private innerStage = false;
   private layerIndex = 0;
   private currentSoundKind: SoundMaterial = 'paper';
+  private underSoundKind: SoundMaterial = 'paper';
   private solver: Solver2D | null = null;
+  private underSolver: Solver2D | null = null;
+  private grabSolver: Solver2D | null = null;
   private filmRect: CoverageRect = { minX: -1, maxX: 1, minY: -1, maxY: 1 };
   private filmProbes: CoverageProbe[] = [];
   private phase: Phase = 'idle';
@@ -222,6 +225,8 @@ export class GiftPreview {
 
   private releaseAllPointers(): void {
     this.solver?.release();
+    this.underSolver?.release();
+    this.grabSolver = null;
     for (const pointerId of [
       this.grabPointerId,
       this.ribbonPointerId,
@@ -251,21 +256,26 @@ export class GiftPreview {
     return next;
   }
 
-  private beginLayer(): void {
+  private beginLayer(carryUnder = false): void {
     if (!this.gift) return;
     const wrapperSpec = this.gift.layers[this.layerIndex];
     if (!wrapperSpec) return;
     this.currentSoundKind = soundKindFor(wrapperSpec);
-    this.solver = this.createSolverFor(wrapperSpec, this.gift);
+    const carried = carryUnder ? this.underSolver : null;
+    this.solver = carried ?? this.createSolverFor(wrapperSpec, this.gift);
+    const nextSpec = this.gift.layers[this.layerIndex + 1] ?? null;
+    this.underSolver = nextSpec ? this.createSolverFor(nextSpec, this.gift) : null;
+    this.underSoundKind = nextSpec ? soundKindFor(nextSpec) : this.currentSoundKind;
     this.filmRect = revealRectFor(this.gift.box.width, this.gift.box.height);
     this.filmProbes = makeCoverageProbes(this.filmRect, 9, 7);
-    this.view.setUnderlayer(this.gift.layers[this.layerIndex + 1] ?? null);
+    this.view.setUnderlayer(nextSpec, this.underSolver);
     this.view.setWrapper(wrapperSpec, this.solver);
     this.phase = 'wrapping';
     this.manualAvailable = false;
     this.maxCoverage = 0;
     this.finishRequested = false;
     this.grabPointerId = null;
+    this.grabSolver = null;
     this.ribbonPointerId = null;
     this.snowPointerId = null;
     this.inspectPointerId = null;
@@ -287,6 +297,8 @@ export class GiftPreview {
     if (!this.gift || this.phase !== 'wrapping') return;
     this.audio?.playUnwrap(this.currentSoundKind);
     this.solver?.release();
+    this.underSolver?.release();
+    this.grabSolver = null;
     this.releasePointer(this.grabPointerId);
     this.releasePointer(this.ribbonPointerId);
     this.releasePointer(this.snowPointerId);
@@ -331,6 +343,7 @@ export class GiftPreview {
   private enterWall(): void {
     this.phase = 'wall';
     this.solver = null;
+    this.underSolver = null;
     this.view.setUnderlayer(null);
     this.wallPointerId = null;
     this.wallDx = 0;
@@ -410,13 +423,29 @@ export class GiftPreview {
         return;
       }
 
-      const index = this.solver.nearestGrabNode(point.x, point.y, 0.5);
+      let targetSolver: Solver2D = this.solver;
+      let targetSound = this.currentSoundKind;
+      if (!this.solver.isPointCovered(point.x, point.y) && this.underSolver) {
+        if (this.underSolver.isPointCovered(point.x, point.y)) {
+          targetSolver = this.underSolver;
+          targetSound = this.underSoundKind;
+        } else {
+          const topIndex = this.solver.nearestGrabNode(point.x, point.y, 0.38);
+          const underIndex = this.underSolver.nearestGrabNode(point.x, point.y, 0.38);
+          if (topIndex === null && underIndex !== null) {
+            targetSolver = this.underSolver;
+            targetSound = this.underSoundKind;
+          }
+        }
+      }
+      const index = targetSolver.nearestGrabNode(point.x, point.y, 0.5);
       if (index === null) return;
-      if (!this.solver.grab(index)) return;
-      this.audio?.playGrab(this.currentSoundKind);
+      if (!targetSolver.grab(index)) return;
+      this.audio?.playGrab(targetSound);
 
       this.grabPointerId = event.pointerId;
-      this.solver.setGrabTarget(point.x, point.y);
+      this.grabSolver = targetSolver;
+      targetSolver.setGrabTarget(point.x, point.y);
       this.view.canvas.setPointerCapture(event.pointerId);
       this.setHint('', false);
       event.preventDefault();
@@ -482,9 +511,9 @@ export class GiftPreview {
     }
 
     if (event.pointerId !== this.grabPointerId) return;
-    if (this.phase !== 'wrapping' || !this.solver) return;
+    if (this.phase !== 'wrapping' || !this.grabSolver) return;
     const point = this.view.screenToSheet(event.clientX, event.clientY);
-    if (point) this.solver.setGrabTarget(point.x, point.y);
+    if (point) this.grabSolver.setGrabTarget(point.x, point.y);
     event.preventDefault();
   };
 
@@ -538,7 +567,8 @@ export class GiftPreview {
     }
 
     if (event.pointerId !== this.grabPointerId) return;
-    this.solver?.release();
+    this.grabSolver?.release();
+    this.grabSolver = null;
     this.grabPointerId = null;
     this.releasePointer(event.pointerId);
   };
@@ -572,7 +602,8 @@ export class GiftPreview {
     }
 
     if (event.pointerId !== this.grabPointerId) return;
-    this.solver?.release();
+    this.grabSolver?.release();
+    this.grabSolver = null;
     this.grabPointerId = null;
     this.releasePointer(event.pointerId);
   };
@@ -608,8 +639,16 @@ export class GiftPreview {
         this.solver.step();
         const events = this.solver.takeBreakEvents();
         if (events.length > 0) {
-          this.view.triggerSnap(events);
+          this.view.triggerSnap(events, 'top');
           this.audio?.playTear(this.currentSoundKind, events.length);
+        }
+        if (this.underSolver && this.underSolver !== this.solver) {
+          this.underSolver.step();
+          const underEvents = this.underSolver.takeBreakEvents();
+          if (underEvents.length > 0) {
+            this.view.triggerSnap(underEvents, 'under');
+            this.audio?.playTear(this.underSoundKind, underEvents.length);
+          }
         }
       }
     }
@@ -632,7 +671,7 @@ export class GiftPreview {
     if (this.phase === 'between' && nowPerf >= this.betweenUntil) {
       if (this.betweenTarget === 'layer') {
         this.layerIndex += 1;
-        this.beginLayer();
+        this.beginLayer(true);
       } else if (this.betweenTarget === 'boxless') {
         this.enterBoxlessReveal();
       } else {

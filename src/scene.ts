@@ -9,7 +9,6 @@ import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
 const FILM_Z = 0.0005;
-const FILM_MIN_Z = 0.0002;
 const UNDERLAYER_Z = -0.0015;
 const LID_Z = -0.014;
 const LID_LIFT = 0.06;
@@ -88,7 +87,7 @@ const FLOOR_REFLECTION_SHADER = {
     }
   `,
 };
-const FRINGE_SEGMENTS = 6;
+const FRINGE_SEGMENTS = 8;
 const FRINGE_RINGS = 3;
 const FRINGE_STYLES = 4;
 // Fixed texture spans (world units) so wrapper prints keep the same density on
@@ -1276,29 +1275,29 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
       const u = x / (width - 1);
       let fraction = 0.55;
       if (band === 0) {
-        // Gently irregular clean paper edge.
-        fraction = 0.57
-          + 0.045 * Math.sin(u * Math.PI * 2 * 1.7 + 0.4)
-          + 0.02 * Math.sin(u * Math.PI * 2 * 4.1 + 1.3)
-          + 0.018 * (fbm(u * 12 + 3.7, 0.9, 2) - 0.5);
-      } else if (band === 1) {
-        // Slightly curved peel with a soft wave.
+        // Gently irregular paper edge with a little natural wobble.
         fraction = 0.56
-          + 0.06 * Math.sin(u * Math.PI * 2 * 1.1 + 1.1)
-          + 0.022 * Math.sin(u * Math.PI * 2 * 2.5 + 0.3)
-          + 0.015 * (fbm(u * 8 + 1.7, 2.1, 2) - 0.5);
+          + 0.06 * Math.sin(u * Math.PI * 2 * 1.8 + 0.4)
+          + 0.028 * Math.sin(u * Math.PI * 2 * 4.7 + 1.3)
+          + 0.032 * (fbm(u * 15 + 3.7, 0.9, 2) - 0.5);
+      } else if (band === 1) {
+        // Slightly curved peel with a soft, uneven wave.
+        fraction = 0.55
+          + 0.075 * Math.sin(u * Math.PI * 2 * 1.1 + 1.1)
+          + 0.03 * Math.sin(u * Math.PI * 2 * 2.9 + 0.3)
+          + 0.028 * (fbm(u * 10 + 1.7, 2.1, 2) - 0.5);
       } else if (band === 2) {
         // Shallow irregular tear with soft rounded notches.
         const lobes = Math.pow(Math.abs(Math.sin(u * Math.PI * 2 * 1.35 + 0.8)), 0.8);
-        fraction = 0.45 + 0.12 * lobes + 0.016 * (fbm(u * 11 + 4.3, 1.2, 2) - 0.5);
+        fraction = 0.44 + 0.14 * lobes + 0.034 * (fbm(u * 13 + 4.3, 1.2, 2) - 0.5);
       } else {
         // Broad, nearly intact layer being peeled away.
-        fraction = 0.64
-          + 0.04 * Math.sin(u * Math.PI * 2 * 0.85 + 0.5)
-          + 0.018 * Math.sin(u * Math.PI * 2 * 2.0 + 2.2)
-          + 0.012 * (fbm(u * 9 + 7.1, 2.6, 2) - 0.5);
+        fraction = 0.62
+          + 0.055 * Math.sin(u * Math.PI * 2 * 0.85 + 0.5)
+          + 0.026 * Math.sin(u * Math.PI * 2 * 2.2 + 2.2)
+          + 0.024 * (fbm(u * 11 + 7.1, 2.6, 2) - 0.5);
       }
-      fractions.push(Math.max(0.3, Math.min(0.82, fraction)));
+      fractions.push(Math.max(0.28, Math.min(0.82, fraction)));
     }
 
     ctx.fillStyle = '#ffffff';
@@ -1307,6 +1306,38 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
       ctx.fillRect(x, cutY, 1, yBottom - cutY + 1);
     }
 
+    // Keep a subtle, short fringe: fewer and much shorter paper fibres than
+    // the old fluffy tufts, just enough to break the grid-like contour.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, yTop, width, bandHeight);
+    ctx.clip();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    const fibreCount = band === 3 ? 7 : 14;
+    for (let i = 0; i < fibreCount; i += 1) {
+      const x = hash2(i * 3.7 + band * 11.3, 1.1) * width;
+      const index = Math.min(width - 1, Math.max(0, Math.round(x)));
+      const cutY = yBottom - fractions[index] * bandHeight;
+      const startY = cutY + bandHeight * (0.015 + hash2(i * 2.3 + band, 4.1) * 0.045);
+      const maxLength = Math.max(2, cutY - yTop - 2);
+      const length = Math.min(
+        maxLength,
+        bandHeight * (band === 3 ? 0.035 : 0.055) * (0.55 + hash2(i * 5.3 + band * 3.1, 2.2) * 0.75),
+      );
+      ctx.lineWidth = 0.65 + hash2(i * 7.1 + band, 3.3) * 0.65;
+      ctx.beginPath();
+      ctx.moveTo(x, startY);
+      ctx.quadraticCurveTo(
+        x + (hash2(i * 2.9 + band * 1.7, 4.4) - 0.5) * 3.2,
+        startY - length * 0.55,
+        x + (hash2(i * 4.3 + band * 2.1, 6.2) - 0.5) * 4.5,
+        Math.max(yTop + 1.5, startY - length),
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+
     // A few very short micro-nicks keep the contour from looking vector-perfect
     // without turning the edge into fluffy fibres.
     ctx.save();
@@ -1314,7 +1345,7 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
     ctx.rect(0, yTop, width, bandHeight);
     ctx.clip();
     ctx.fillStyle = '#000000';
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 7; i += 1) {
       const x = hash2(i * 4.7 + band * 9.1, 7.7) * width;
       const index = Math.min(width - 1, Math.max(0, Math.round(x)));
       const cutY = yBottom - fractions[index] * bandHeight;
@@ -1452,6 +1483,14 @@ export class GameView {
   private underlayerMaterial: THREE.MeshStandardMaterial | null = null;
   private underlayerHoloMesh: THREE.Mesh | null = null;
   private underlayerHoloMaterial: THREE.ShaderMaterial | null = null;
+  private underlayerGeometry: THREE.BufferGeometry | null = null;
+  private underlayerSolver: Solver2D | null = null;
+  private underlayerMapping: WrapperMapping | null = null;
+  private underlayerPalette: Palette | null = null;
+  private underlayerIndexVersion = -1;
+  private snowDynamicSolver: Solver2D | null = null;
+  private snowNodeLastX: Float32Array | null = null;
+  private snowNodeLastY: Float32Array | null = null;
   private boxWallMaterial: THREE.MeshStandardMaterial | null = null;
   private readonly boxBaseColor = new THREE.Color(0xf1efea);
   private boxUnwrapPending = false;
@@ -1551,8 +1590,6 @@ export class GameView {
   private snowGroundMaterial: THREE.MeshStandardMaterial | null = null;
   private snowGroundTexture: THREE.CanvasTexture | null = null;
   private snowEraseVersion = -1;
-  private snowLastGrabX: number | null = null;
-  private snowLastGrabY: number | null = null;
   private ribbonGroup: THREE.Group | null = null;
   private ribbonMaterial: THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial | null = null;
   private ribbonShadowGroup: THREE.Group | null = null;
@@ -2042,8 +2079,9 @@ export class GameView {
     this.wrapperFadeActive = false;
     this.wrapperFadeTime = 0;
     this.snowEraseVersion = -1;
-    this.snowLastGrabX = null;
-    this.snowLastGrabY = null;
+    this.snowDynamicSolver = null;
+    this.snowNodeLastX = null;
+    this.snowNodeLastY = null;
 
     this.buildWrapperShadow(solver);
     this.syncWrapper();
@@ -2766,11 +2804,12 @@ export class GameView {
     this.kick(0.9);
   }
 
-  triggerSnap(events: BreakEvent[]): void {
+  triggerSnap(events: BreakEvent[], layer: 'top' | 'under' = 'top'): void {
     if (events.length === 0) return;
-    const color = this.wrapperPalette?.wrap ?? 0xffffff;
+    const isUnder = layer === 'under';
+    const color = (isUnder ? this.underlayerPalette?.wrap : this.wrapperPalette?.wrap) ?? 0xffffff;
     const sample = events.slice(0, 4);
-    const solver = this.wrapperSolver;
+    const solver = isUnder ? this.underlayerSolver : this.wrapperSolver;
     const grabNode = solver && solver.grabIndex !== null ? solver.nodes[solver.grabIndex] : null;
 
     // Snow melts away exactly where the wrapping tears open.
@@ -2790,7 +2829,11 @@ export class GameView {
     }
 
     for (const event of sample) {
-      const mapped = this.mapSheetPoint(event.x, event.y, 0);
+      const mapping = isUnder ? this.underlayerMapping : this.wrapperMapping;
+      const eventSolver = isUnder ? this.underlayerSolver : this.wrapperSolver;
+      const mapped = mapping && eventSolver
+        ? this.mapSheetPointFor(event.x, event.y, 0, false, mapping, eventSolver, isUnder ? UNDERLAYER_Z : FILM_Z)
+        : this.mapSheetPoint(event.x, event.y, 0);
       const world = this.worldPoint.set(mapped.x, mapped.y, mapped.z + 0.02).applyMatrix4(this.stage.matrixWorld);
       let dirX = Math.cos(Math.random() * Math.PI * 2);
       let dirY = Math.sin(Math.random() * Math.PI * 2);
@@ -2824,6 +2867,7 @@ export class GameView {
     this.updateSnow(dt);
     this.updateRibbon(dt);
     this.syncWrapper();
+    this.syncUnderlayer();
     this.updateWall(dt);
     const inspectBlend = 1 - Math.exp(-dt * 14);
     this.inspectYaw += (this.targetInspectYaw - this.inspectYaw) * inspectBlend;
@@ -3186,46 +3230,135 @@ export class GameView {
     if (index >= 0) this.holoMaterials.splice(index, 1);
   }
 
-  setUnderlayer(spec: WrapperSpec | null): void {
+  setUnderlayer(spec: WrapperSpec | null, solver?: Solver2D | null): void {
     this.clearUnderlayer();
     if (!spec || !this.gift) return;
     const preset = PRESETS[spec.presetId];
+    this.underlayerPalette = spec.palette;
+    if (!solver) {
+      const material = this.createCoverMaterial(preset, spec.palette, {
+        transparent: false,
+        vertexColors: false,
+        side: THREE.FrontSide,
+      }, spec.pattern, spec.patternShift);
+      const underlayerGeometry = new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height);
+      applyWorldUv(underlayerGeometry);
+      const mesh = new THREE.Mesh(underlayerGeometry, material);
+      mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
+      mesh.receiveShadow = true;
+      this.stage.add(mesh);
+      this.underlayerMesh = mesh;
+      this.underlayerMaterial = material;
+      this.underlayerGeometry = underlayerGeometry;
+      const holo = this.createHoloOverlay(underlayerGeometry, {
+        normalOffset: 0.0009,
+        depthTest: false,
+        zOffset: UNDERLAYER_Z,
+      });
+      holo.mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
+      this.underlayerHoloMesh = holo.mesh;
+      this.underlayerHoloMaterial = holo.material;
+      return;
+    }
+
+    const nodeCount = solver.nodeCount;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array(nodeCount * 3), 3).setUsage(THREE.DynamicDrawUsage),
+    );
+    geometry.setAttribute(
+      'normal',
+      new THREE.BufferAttribute(new Float32Array(nodeCount * 3), 3).setUsage(THREE.DynamicDrawUsage),
+    );
+    geometry.setAttribute(
+      'color',
+      new THREE.BufferAttribute(new Float32Array(nodeCount * 3), 3).setUsage(THREE.DynamicDrawUsage),
+    );
+    const uvs = new Float32Array(nodeCount * 2);
+    for (let i = 0; i < nodeCount; i += 1) {
+      const col = i % solver.cols;
+      const row = Math.floor(i / solver.cols);
+      const restX = (col / (solver.cols - 1) - 0.5) * solver.config.width;
+      const restY = (0.5 - row / (solver.rows - 1)) * solver.config.height;
+      uvs[i * 2] = 0.5 + restX / UV_SPAN_X;
+      uvs[i * 2 + 1] = 0.5 + restY / UV_SPAN_Y;
+    }
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geometry.setIndex(solver.visibleTriangleIndices());
     const material = this.createCoverMaterial(preset, spec.palette, {
-      transparent: false,
-      vertexColors: false,
-      side: THREE.FrontSide,
-    }, spec.pattern);
-    const underlayerGeometry = new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height);
-    applyWorldUv(underlayerGeometry);
-    const mesh = new THREE.Mesh(underlayerGeometry, material);
-    mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
+      transparent: true,
+      vertexColors: true,
+      side: THREE.DoubleSide,
+    }, spec.pattern, spec.patternShift);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
     mesh.receiveShadow = true;
+    mesh.renderOrder = 2.4;
     this.stage.add(mesh);
     this.underlayerMesh = mesh;
     this.underlayerMaterial = material;
-    const holo = this.createHoloOverlay(underlayerGeometry, {
-      normalOffset: 0.0009,
-      depthTest: false,
-      zOffset: UNDERLAYER_Z,
+    this.underlayerGeometry = geometry;
+    this.underlayerSolver = solver;
+    this.underlayerMapping = preset.mapping;
+    this.underlayerIndexVersion = -1;
+    const holo = this.createHoloOverlay(geometry, {
+      normalOffset: 0.0008,
+      depthTest: true,
     });
-    holo.mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
+    holo.mesh.renderOrder = 3.4;
     this.underlayerHoloMesh = holo.mesh;
     this.underlayerHoloMaterial = holo.material;
+    this.syncUnderlayer();
   }
 
   private clearUnderlayer(): void {
     this.disposeHoloOverlay(this.underlayerHoloMesh, this.underlayerHoloMaterial);
     this.underlayerHoloMesh = null;
     this.underlayerHoloMaterial = null;
-    if (this.underlayerMesh) {
-      this.stage.remove(this.underlayerMesh);
-      this.underlayerMesh.geometry.dispose();
-    }
-    if (this.underlayerMaterial) {
-      this.underlayerMaterial.dispose();
-    }
+    if (this.underlayerMesh) this.stage.remove(this.underlayerMesh);
+    const geometry = this.underlayerGeometry ?? this.underlayerMesh?.geometry ?? null;
+    if (geometry) geometry.dispose();
+    if (this.underlayerMaterial) this.underlayerMaterial.dispose();
     this.underlayerMesh = null;
     this.underlayerMaterial = null;
+    this.underlayerGeometry = null;
+    this.underlayerSolver = null;
+    this.underlayerMapping = null;
+    this.underlayerPalette = null;
+    this.underlayerIndexVersion = -1;
+  }
+
+  private syncUnderlayer(): void {
+    const solver = this.underlayerSolver;
+    const geometry = this.underlayerGeometry;
+    const mapping = this.underlayerMapping;
+    if (!solver || !geometry || !mapping || !this.underlayerMesh) return;
+    if (solver.geometryVersion !== this.underlayerIndexVersion) {
+      geometry.setIndex(solver.visibleTriangleIndices());
+      this.underlayerIndexVersion = solver.geometryVersion;
+    }
+    const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const color = geometry.getAttribute('color') as THREE.BufferAttribute;
+    for (let i = 0; i < solver.nodeCount; i += 1) {
+      const node = solver.nodes[i];
+      const mapped = this.mapSheetPointFor(
+        node.x,
+        node.y,
+        node.strain,
+        node.dangling,
+        mapping,
+        solver,
+        UNDERLAYER_Z,
+      );
+      position.setXYZ(i, mapped.x, mapped.y, mapped.z);
+      const tension = clamp01(node.strain / mapping.tensionRef);
+      const factor = 1 + tension * mapping.highlight;
+      color.setXYZ(i, factor, factor, factor);
+    }
+    position.needsUpdate = true;
+    color.needsUpdate = true;
+    geometry.computeVertexNormals();
   }
 
   unwrapBox(delay = 0): void {
@@ -4156,8 +4289,9 @@ export class GameView {
     this.snowFadeActive = false;
     this.snowFadeTime = 0;
     this.snowEraseVersion = -1;
-    this.snowLastGrabX = null;
-    this.snowLastGrabY = null;
+    this.snowDynamicSolver = null;
+    this.snowNodeLastX = null;
+    this.snowNodeLastY = null;
     this.snowRemaining = this.measureSnow(ctx, size);
     this.snowInitial = Math.max(0.05, this.snowRemaining);
     for (let i = 0; i < this.snowSparkles.length; i += 1) {
@@ -4330,8 +4464,9 @@ export class GameView {
     this.snowCanvas = null;
     this.snowCtx = null;
     this.snowEraseVersion = -1;
-    this.snowLastGrabX = null;
-    this.snowLastGrabY = null;
+    this.snowDynamicSolver = null;
+    this.snowNodeLastX = null;
+    this.snowNodeLastY = null;
     this.snowRemaining = 0;
     this.snowFadeActive = false;
     this.snowFadeTime = 0;
@@ -5622,7 +5757,18 @@ export class GameView {
     const mapping = this.wrapperMapping;
     const solver = this.wrapperSolver;
     if (!mapping || !solver) return { x, y: y + BOX_Y, z: FILM_Z };
+    return this.mapSheetPointFor(x, y, strain, dangling, mapping, solver, FILM_Z);
+  }
 
+  private mapSheetPointFor(
+    x: number,
+    y: number,
+    strain: number,
+    dangling: boolean,
+    mapping: WrapperMapping,
+    solver: Solver2D,
+    zBase: number,
+  ): { x: number; y: number; z: number } {
     const width = solver.config.width;
     const height = solver.config.height;
     const u = clamp01(x / width + 0.5);
@@ -5658,7 +5804,7 @@ export class GameView {
       lift = Math.min(1, lag / 0.5) * mapping.lift * falloff * edgeFade;
     }
 
-    const z = Math.max(FILM_Z + bulge + wrinkle + lift, FILM_MIN_Z) + (dangling ? 0.008 : 0);
+    const z = Math.max(zBase + bulge + wrinkle + lift, zBase - 0.0003) + (dangling ? 0.008 : 0);
     return { x, y: y + BOX_Y, z };
   }
 
@@ -5886,7 +6032,7 @@ export class GameView {
       solver.config.width / Math.max(1, solver.cols - 1),
       solver.config.height / Math.max(1, solver.rows - 1),
     );
-    const baseWidth = Math.max(0.018, Math.min(0.045, cell * 0.4));
+    const baseWidth = Math.max(0.02, Math.min(0.055, cell * 0.46));
 
     for (let edgeIndex = 0; edgeIndex < this.fringeEdges.length; edgeIndex += 1) {
       const edge = this.fringeEdges[edgeIndex];
@@ -5915,13 +6061,13 @@ export class GameView {
         FRINGE_STYLES - 1,
         Math.floor(hash2(seed * 1.93 + 4.1, 5.7) * FRINGE_STYLES),
       );
-      const waveFreq = 0.85 + hash2(seed * 2.7 + 2.2, 4.9) * (style === 2 ? 0.9 : 0.8);
+      const waveFreq = 1.0 + hash2(seed * 2.7 + 2.2, 4.9) * (style === 2 ? 1.2 : 1.05);
       const wavePhase = hash2(seed * 2.3 + 1.1, 8.1) * Math.PI * 2;
-      const skewFreq = 0.7 + hash2(seed * 3.1 + 4.4, 7.2) * 0.8;
+      const skewFreq = 0.9 + hash2(seed * 3.1 + 4.4, 7.2) * 1.1;
       const skewPhase = hash2(seed * 1.7 + 6.3, 2.4) * Math.PI * 2;
-      const amplitude = style === 0 ? 0.14 : style === 1 ? 0.22 : style === 2 ? 0.22 : 0.16;
-      const baseReach = style === 0 ? 0.56 : style === 1 ? 0.7 : style === 2 ? 0.64 : 0.9;
-      const curl = (edge.dangling ? 0.016 : 0.006) + (style === 3 ? 0.004 : 0);
+      const amplitude = style === 0 ? 0.2 : style === 1 ? 0.3 : style === 2 ? 0.3 : 0.24;
+      const baseReach = style === 0 ? 0.64 : style === 1 ? 0.8 : style === 2 ? 0.72 : 1.0;
+      const curl = (edge.dangling ? 0.022 : 0.009) + (style === 3 ? 0.005 : 0);
       const repeats = Math.max(1, Math.round(length / 0.075));
       const vBase = (style + 0.02) / FRINGE_STYLES;
       const vSpan = 0.96 / FRINGE_STYLES;
@@ -5934,15 +6080,15 @@ export class GameView {
         const waveB = Math.sin(along * Math.PI * 2 * (waveFreq * 0.47 + 0.6) + wavePhase * 1.7);
         const crinkle = hash2(edgeIndex * 1.37 + along * 7.3 + seed, 4.7) - 0.5;
         const reach = baseWidth * Math.max(
-          0.36,
-          baseReach + amplitude * waveA + amplitude * 0.3 * waveB + 0.1 * crinkle,
+          0.32,
+          baseReach + amplitude * waveA + amplitude * 0.34 * waveB + 0.18 * crinkle,
         );
         const skew = baseWidth * (
-          0.38 * Math.sin(along * Math.PI * 2 * skewFreq + skewPhase)
-          + 0.42 * (hash2(edgeIndex * 1.93 + along * 9.7 + seed, 6.3) - 0.5)
+          0.52 * Math.sin(along * Math.PI * 2 * skewFreq + skewPhase)
+          + 0.58 * (hash2(edgeIndex * 1.93 + along * 9.7 + seed, 6.3) - 0.5)
         ) * (0.35 + 0.65 * along);
         const lateralWave = (style === 1 || style === 3)
-          ? Math.sin(along * Math.PI * 2 * (waveFreq * 0.8 + 0.4) + skewPhase * 0.8) * baseWidth * 0.12
+          ? Math.sin(along * Math.PI * 2 * (waveFreq * 0.8 + 0.4) + skewPhase * 0.8) * baseWidth * 0.2
           : 0;
         const edgeStrain = na.strain + (nb.strain - na.strain) * along;
 
@@ -5953,9 +6099,9 @@ export class GameView {
           const x = baseX + nx * distance + tx * lateral;
           const y = baseY + ny * distance + ty * lateral;
           const mapped = this.mapSheetPoint(x, y, edgeStrain, edge.dangling);
-          const curlNoise = 0.88
-            + 0.12 * Math.sin(along * Math.PI * 2 * (waveFreq * 0.6 + 0.5) + wavePhase * 1.3);
-          const z = mapped.z + 0.0008 + curl * cross * cross * curlNoise;
+          const curlNoise = 0.82
+            + 0.18 * Math.sin(along * Math.PI * 2 * (waveFreq * 0.6 + 0.5) + wavePhase * 1.3);
+          const z = mapped.z + 0.001 + curl * cross * cross * curlNoise;
           const vertex = edgeIndex * (FRINGE_SEGMENTS + 1) * FRINGE_RINGS
             + alongIndex * FRINGE_RINGS
             + crossIndex;
@@ -5982,39 +6128,106 @@ export class GameView {
     this.updateFringe(solver);
   }
 
+  private eraseSnowDisc(x: number, y: number, radius: number): boolean {
+    if (!this.hasSnow() || !this.snowCtx || !this.snowCanvas) return false;
+    const size = this.snowCanvas.width;
+    const ctx = this.snowCtx;
+    const rx = Math.max(4, (radius / this.snowBoxWidth) * size);
+    const ry = Math.max(4, (radius / this.snowBoxHeight) * size);
+    const px = (x / this.snowBoxWidth + 0.5) * size;
+    const py = (0.5 - y / this.snowBoxHeight) * size;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    const gradient = ctx.createRadialGradient(
+      px,
+      py,
+      Math.min(rx, ry) * 0.45,
+      px,
+      py,
+      Math.max(rx, ry),
+    );
+    gradient.addColorStop(0, 'rgba(0, 0, 0, 1)');
+    gradient.addColorStop(0.72, 'rgba(0, 0, 0, 0.96)');
+    gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    for (const sparkle of this.snowSparkles) {
+      if (Math.hypot(sparkle.localX - x, sparkle.localY - y) <= radius * 1.3) {
+        sparkle.age = sparkle.life;
+      }
+    }
+    return true;
+  }
+
   private syncSnowWithWrapper(solver: Solver2D): void {
     if (!this.snowMesh || !this.snowTexture || !this.snowCtx || !this.snowCanvas || this.snowFadeActive) {
       return;
     }
     let changed = false;
+
+    if (this.snowDynamicSolver !== solver) {
+      this.snowDynamicSolver = solver;
+      this.snowNodeLastX = new Float32Array(solver.nodeCount).fill(Number.NaN);
+      this.snowNodeLastY = new Float32Array(solver.nodeCount).fill(Number.NaN);
+      this.snowEraseVersion = -1;
+    }
+
+    const width = solver.config.width;
+    const height = solver.config.height;
+
+    // Whenever a tear appears, clear snow over every part of the sheet that is
+    // no longer covered by a visible triangle (not just right next to one node).
     if (solver.geometryVersion !== this.snowEraseVersion) {
       this.snowEraseVersion = solver.geometryVersion;
-      let cleared = 0;
-      for (let i = 0; i < solver.nodeCount && cleared < 18; i += 2) {
-        const node = solver.nodes[i];
-        if (!node.dangling) continue;
-        if (this.eraseSnowCluster(node.x, node.y, 0.13, true)) {
-          changed = true;
-          cleared += 1;
+      const cols = 16;
+      const rows = 16;
+      for (let gy = 0; gy < rows; gy += 1) {
+        for (let gx = 0; gx < cols; gx += 1) {
+          const x = ((gx + 0.5) / cols - 0.5) * width;
+          const y = (0.5 - (gy + 0.5) / rows) * height;
+          if (!isSheetPointCovered(solver, x, y)) {
+            this.eraseSnowDisc(x, y, 0.105);
+            changed = true;
+          }
         }
       }
     }
-    if (solver.grabIndex !== null) {
-      const grabbed = solver.nodes[solver.grabIndex];
-      const lastX = this.snowLastGrabX;
-      const lastY = this.snowLastGrabY;
-      const moved = lastX === null || lastY === null
-        || Math.hypot(grabbed.x - lastX, grabbed.y - lastY) > 0.055;
-      const disturbed = solver.grabLag() > 0.02 || grabbed.strain > 0.025;
-      if (moved && disturbed) {
-        if (this.eraseSnowCluster(grabbed.x, grabbed.y, 0.17, true)) changed = true;
-        this.snowLastGrabX = grabbed.x;
-        this.snowLastGrabY = grabbed.y;
+
+    // Stretched, grabbed or displaced film is no longer a static base for the
+    // snow lying on top of it, so melt the snow off that area as soon as it moves.
+    const lastX = this.snowNodeLastX;
+    const lastY = this.snowNodeLastY;
+    if (lastX && lastY) {
+      const cell = Math.min(
+        width / Math.max(1, solver.cols - 1),
+        height / Math.max(1, solver.rows - 1),
+      );
+      const radius = Math.max(0.1, cell * 1.05);
+      for (let i = 0; i < solver.nodeCount; i += 1) {
+        const node = solver.nodes[i];
+        const restX = -width / 2 + (i % solver.cols) * (width / Math.max(1, solver.cols - 1));
+        const row = Math.floor(i / solver.cols);
+        const restY = height / 2 - row * (height / Math.max(1, solver.rows - 1));
+        const moved = Math.hypot(node.x - restX, node.y - restY);
+        const dynamic = node.dangling
+          || !node.active
+          || node.strain > 0.025
+          || moved > cell * 0.12;
+        if (!dynamic) continue;
+        const prevX = lastX[i];
+        const prevY = lastY[i];
+        if (Number.isNaN(prevX) || Math.hypot(node.x - prevX, node.y - prevY) > radius * 0.48) {
+          this.eraseSnowDisc(node.x, node.y, radius);
+          lastX[i] = node.x;
+          lastY[i] = node.y;
+          changed = true;
+        }
       }
-    } else {
-      this.snowLastGrabX = null;
-      this.snowLastGrabY = null;
     }
+
     if (changed) {
       this.snowTexture.needsUpdate = true;
       this.snowRemaining = this.measureSnow(this.snowCtx, this.snowCanvas.width);
