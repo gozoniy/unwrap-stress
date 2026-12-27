@@ -19,6 +19,11 @@ const FRINGE_STYLES = 4;
 // every box size instead of stretching with the box dimensions.
 const UV_SPAN_X = 2.2;
 const UV_SPAN_Y = 1.6;
+const CONTACT_SHADOW_OPACITY = 0.68;
+const RIBBON_COLORS = [
+  0xffd166, 0xff6b6b, 0x4ecdc4, 0xa78bfa, 0xf472b6,
+  0x60a5fa, 0xf97316, 0x34d399, 0xfacc15, 0xfb7185,
+];
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -147,6 +152,27 @@ function applyBoxWorldUv(geometry: THREE.BufferGeometry): void {
     uv.setXY(i, 0.5 + a / UV_SPAN_X, 0.5 + b / UV_SPAN_Y);
   }
   uv.needsUpdate = true;
+}
+
+function pickRibbonColor(): number {
+  return RIBBON_COLORS[Math.floor(Math.random() * RIBBON_COLORS.length)];
+}
+
+function createPerforationTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 16;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = 'rgba(46, 36, 28, 0.72)';
+  for (let x = 4; x < canvas.width; x += 16) {
+    ctx.fillRect(x, 5.5, 8, 4.5);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
 }
 
 function createContactShadowTexture(): THREE.CanvasTexture {
@@ -309,7 +335,7 @@ function createSurfaceTextures(): SurfaceTextures {
       0.3 + 0.44 * ridged(u, v, 18, 15, 4) + 0.18 * (fbm(u * 44, v * 44, 2) - 0.5)
     )),
     foilRough: makeGrayTexture(size, (u, v) => (
-      0.05 + 0.2 * ridged(u, v, 20, 17, 4) + 0.04 * fbm(u * 46, v * 46, 2)
+      0.025 + 0.11 * ridged(u, v, 20, 17, 4) + 0.025 * fbm(u * 46, v * 46, 2)
     )),
     glitterMap: makeGrayTexture(size, (u, v) => {
       const base = 0.68 + 0.15 * fbm(u * 8 + 1.7, v * 8 - 0.6, 3);
@@ -323,7 +349,7 @@ function createSurfaceTextures(): SurfaceTextures {
     }),
     glitterRough: makeGrayTexture(size, (u, v) => {
       const fleck = hash2(Math.floor(u * size), Math.floor(v * size));
-      return 0.14 + 0.1 * fbm(u * 10, v * 10, 2) + (fleck > 0.86 ? 0 : 0.16);
+      return 0.07 + 0.08 * fbm(u * 10, v * 10, 2) + (fleck > 0.86 ? 0 : 0.12);
     }),
     boxMap: createBoxTexture(),
   };
@@ -591,6 +617,10 @@ function createStaticRibbonGroup(
   material: THREE.Material,
 ): THREE.Group {
   const group = new THREE.Group();
+  const bowScale = Math.max(
+    0.35,
+    Math.min(1, (width / 2 - 0.02) / 0.28, (height / 2 - 0.02) / 0.3),
+  );
   const add = (
     curve: THREE.Curve<THREE.Vector3>,
     bandWidth: number,
@@ -620,13 +650,13 @@ function createStaticRibbonGroup(
   ]), 0.125, 18, { cup: 0.008, crossSegments: 2 });
   for (const sign of [-1, 1]) {
     const loopPoints: THREE.Vector3[] = [];
-    const cx = sign * 0.12;
-    const cy = 0.03;
+    const cx = sign * 0.12 * bowScale;
+    const cy = 0.03 * bowScale;
     for (let i = 0; i < 10; i += 1) {
       const angle = (i / 10) * Math.PI * 2;
-      const x = cx + Math.cos(angle) * 0.105;
-      const y = cy + Math.sin(angle) * 0.082;
-      const nearKnot = Math.exp(-(x * x) / 0.018);
+      const x = cx + Math.cos(angle) * 0.105 * bowScale;
+      const y = cy + Math.sin(angle) * 0.082 * bowScale;
+      const nearKnot = Math.exp(-(x * x) / (0.018 * bowScale * bowScale));
       loopPoints.push(new THREE.Vector3(
         x,
         y,
@@ -635,28 +665,28 @@ function createStaticRibbonGroup(
     }
     add(
       new THREE.CatmullRomCurve3(loopPoints, true, 'centripetal', 0.5),
-      0.078,
+      0.078 * bowScale,
       32,
       { cup: 0.01, crossSegments: 2, closed: true },
     );
     add(new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sign * 0.012, -0.008, 0.024),
-      new THREE.Vector3(sign * 0.055, -0.072, 0.022),
-      new THREE.Vector3(sign * 0.092, -0.165, 0.014),
-      new THREE.Vector3(sign * 0.122, -0.28, 0.006),
-    ], false, 'centripetal', 0.5), 0.078, 18, {
+      new THREE.Vector3(sign * 0.012 * bowScale, -0.008 * bowScale, 0.024),
+      new THREE.Vector3(sign * 0.055 * bowScale, -0.072 * bowScale, 0.022),
+      new THREE.Vector3(sign * 0.092 * bowScale, -0.165 * bowScale, 0.014),
+      new THREE.Vector3(sign * 0.122 * bowScale, -0.28 * bowScale, 0.006),
+    ], false, 'centripetal', 0.5), 0.078 * bowScale, 18, {
       cup: 0.005,
-      notch: 0.045,
+      notch: 0.045 * bowScale,
       crossSegments: 2,
     });
   }
   add(new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.005, 0.06, 0.022),
-    new THREE.Vector3(0, 0.03, 0.034),
+    new THREE.Vector3(-0.005 * bowScale, 0.06 * bowScale, 0.022),
+    new THREE.Vector3(0, 0.03 * bowScale, 0.034),
     new THREE.Vector3(0, 0, 0.038),
-    new THREE.Vector3(0, -0.03, 0.034),
-    new THREE.Vector3(0.005, -0.06, 0.024),
-  ]), 0.08, 5, { cup: 0.008, crossSegments: 2 });
+    new THREE.Vector3(0, -0.03 * bowScale, 0.034),
+    new THREE.Vector3(0.005 * bowScale, -0.06 * bowScale, 0.024),
+  ]), 0.08 * bowScale, 5, { cup: 0.008, crossSegments: 2 });
   return group;
 }
 
@@ -1019,6 +1049,9 @@ export class GameView {
   private readonly wallOffset = new THREE.Vector2();
   private readonly wallFrom = new THREE.Vector2();
   private readonly wallTarget = new THREE.Vector2();
+  private wallTearOpen = false;
+  private tearPanels: Array<{ mesh: THREE.Mesh; baseY: number; side: number }> = [];
+  private tearExtras: THREE.Object3D[] = [];
 
   private wrapperMesh: THREE.Mesh | null = null;
   private wrapperGeometry: THREE.BufferGeometry | null = null;
@@ -1046,6 +1079,7 @@ export class GameView {
   private kickAngle = 0;
 
   private readonly ribbonTexture: THREE.CanvasTexture;
+  private readonly perforationTexture: THREE.CanvasTexture;
   private readonly wrapperMaps = new Map<string, THREE.CanvasTexture>();
   private snowMesh: THREE.Mesh | null = null;
   private snowTexture: THREE.CanvasTexture | null = null;
@@ -1059,6 +1093,11 @@ export class GameView {
   private snowFadeTime = 0;
   private snowSideMesh: THREE.Mesh | null = null;
   private snowSideMaterial: THREE.MeshStandardMaterial | null = null;
+  private snowGroundMesh: THREE.Mesh | null = null;
+  private snowGroundMaterial: THREE.MeshStandardMaterial | null = null;
+  private snowEraseVersion = -1;
+  private snowLastGrabX: number | null = null;
+  private snowLastGrabY: number | null = null;
   private ribbonGroup: THREE.Group | null = null;
   private ribbonMaterial: THREE.MeshPhysicalMaterial | null = null;
   private fringeMesh: THREE.Mesh | null = null;
@@ -1170,7 +1209,7 @@ export class GameView {
       new THREE.MeshBasicMaterial({
         map: this.contactShadowMap,
         transparent: true,
-        opacity: 0.68,
+        opacity: CONTACT_SHADOW_OPACITY,
         depthWrite: false,
         toneMapped: false,
       }),
@@ -1181,6 +1220,7 @@ export class GameView {
 
     this.surface = createSurfaceTextures();
     this.ribbonTexture = createRibbonTexture();
+    this.perforationTexture = createPerforationTexture();
     this.fringeAlphaTexture = createFringeAlphaTexture();
 
     this.shimmerScene = new THREE.Scene();
@@ -1300,6 +1340,9 @@ export class GameView {
     this.boxUnwrapActive = false;
     this.wallMode = 'idle';
     this.wallT = 0;
+    this.wallTearOpen = false;
+    this.tearPanels = [];
+    this.tearExtras = [];
     this.wallOffset.set(0, 0);
 
     if (!root) return;
@@ -1476,6 +1519,9 @@ export class GameView {
     this.fringeVersion = -1;
     this.wrapperFadeActive = false;
     this.wrapperFadeTime = 0;
+    this.snowEraseVersion = -1;
+    this.snowLastGrabX = null;
+    this.snowLastGrabY = null;
 
     this.buildWrapperShadow(solver);
     this.syncWrapper();
@@ -1498,6 +1544,19 @@ export class GameView {
     if (this.wallMode === 'opening' || this.wallMode === 'returning') return;
     this.wallMode = 'dragging';
     this.wallOffset.set(dx, dy);
+    if (this.wallTearOpen && this.tearPanels.length === 2) {
+      const magnitude = Math.hypot(dx, dy);
+      const separation = Math.min(0.16, magnitude * 0.3);
+      for (const entry of this.tearPanels) {
+        entry.mesh.position.set(
+          dx * 0.04,
+          entry.baseY + entry.side * separation,
+          LID_Z + Math.min(0.025, magnitude * 0.025),
+        );
+        entry.mesh.rotation.z = entry.side * Math.min(0.06, magnitude * 0.06);
+      }
+      return;
+    }
     this.frontPanel.position.set(dx, dy, LID_Z + LID_LIFT);
   }
 
@@ -1525,6 +1584,9 @@ export class GameView {
     this.wallMode = 'opening';
     this.wallT = 0;
     this.wallFrom.copy(this.wallOffset);
+    if (this.wallTearOpen) {
+      for (const extra of this.tearExtras) extra.visible = false;
+    }
     const length = Math.hypot(dx, dy);
     let ux = 1;
     let uy = 0;
@@ -1734,6 +1796,49 @@ export class GameView {
   private updateWall(dt: number): void {
     if (!this.frontPanel) return;
 
+    if (this.wallTearOpen && this.tearPanels.length === 2) {
+      if (this.wallMode === 'returning') {
+        this.wallT += dt;
+        const k = easeOutCubic(this.wallT / 0.18);
+        const x = lerp(this.wallFrom.x, 0, k);
+        const magnitude = Math.hypot(this.wallFrom.x, this.wallFrom.y) * (1 - k);
+        const separation = Math.min(0.16, magnitude * 0.3);
+        for (const entry of this.tearPanels) {
+          entry.mesh.position.set(x * 0.04, entry.baseY + entry.side * separation, LID_Z);
+          entry.mesh.rotation.z = entry.side * Math.min(0.06, magnitude * 0.06);
+        }
+        this.wallOffset.set(x, lerp(this.wallFrom.y, 0, k));
+        if (k >= 1) {
+          this.wallMode = 'idle';
+          this.wallOffset.set(0, 0);
+        }
+        return;
+      }
+      if (this.wallMode === 'opening') {
+        this.wallT += dt;
+        const raw = clamp01(this.wallT / 0.4);
+        const k = raw * raw;
+        const dirX = this.wallTarget.x / 3.9;
+        for (const entry of this.tearPanels) {
+          entry.mesh.position.set(
+            dirX * 0.52 * k,
+            entry.baseY + entry.side * 0.52 * k,
+            LID_Z + 0.22 * k,
+          );
+          entry.mesh.rotation.z = entry.side * 0.24 * k;
+        }
+        if (this.frontPanelMaterial) {
+          this.frontPanelMaterial.opacity = 1 - clamp01((raw - 0.55) / 0.45);
+        }
+        if (raw >= 1) {
+          for (const entry of this.tearPanels) entry.mesh.visible = false;
+          this.wallMode = 'idle';
+        }
+        return;
+      }
+      return;
+    }
+
     if (this.wallMode === 'returning') {
       this.wallT += dt;
       const k = easeOutCubic(this.wallT / 0.18);
@@ -1776,6 +1881,12 @@ export class GameView {
     const scale = lerp(this.itemStartScale, this.itemEndScale, move);
     this.itemGroup.scale.setScalar(scale);
     if (this.itemIsPainting && this.itemTilt) {
+      if (this.gift?.boxless) {
+        const fade = 1 - clamp01((t - 0.08) / 0.32);
+        const shadowMaterial = this.contactShadow.material as THREE.MeshBasicMaterial;
+        shadowMaterial.opacity = CONTACT_SHADOW_OPACITY * fade;
+        this.contactShadow.visible = fade > 0.01;
+      }
       // Let the painting float out lying flat first, then raise it to face the player.
       const stand = easeInOutCubic((t - 0.14) / 0.6);
       this.itemTilt.rotation.x = (Math.PI / 2) * stand;
@@ -1918,6 +2029,9 @@ export class GameView {
     const d = box.depth;
     const e = INNER_INSET;
     const boxless = gift.boxless;
+    this.wallTearOpen = false;
+    this.tearPanels = [];
+    this.tearExtras = [];
     let coverMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial | null = null;
     let panel: THREE.Mesh | null = null;
     let frontMat: THREE.MeshStandardMaterial | null = null;
@@ -2007,13 +2121,66 @@ export class GameView {
       addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, -w / 2 + e, 0, -d / 2, 0, Math.PI / 2, false);
       addPlane(new THREE.PlaneGeometry(d - 2 * e, h - 2 * e), innerMat, w / 2 - e, 0, -d / 2, 0, -Math.PI / 2, false);
 
-      const panelGeometry = new THREE.PlaneGeometry(w, h);
-      applyWorldUv(panelGeometry);
-      panel = new THREE.Mesh(panelGeometry, frontMat);
-      panel.position.set(0, 0, LID_Z);
-      panel.castShadow = true;
-      panel.receiveShadow = true;
-      root.add(panel);
+      this.wallTearOpen = Boolean(gift.tearOpen);
+      this.tearPanels = [];
+      this.tearExtras = [];
+      if (this.wallTearOpen) {
+        // Perforated tear-open card: two halves split along a dotted seam.
+        const halfH = h / 2;
+        const makeHalf = (yCenter: number, side: number): THREE.Mesh => {
+          const halfGeometry = new THREE.PlaneGeometry(w, halfH);
+          applyWorldUv(halfGeometry);
+          const halfUv = halfGeometry.getAttribute('uv') as THREE.BufferAttribute;
+          for (let i = 0; i < halfUv.count; i += 1) {
+            halfUv.setY(i, halfUv.getY(i) + yCenter / UV_SPAN_Y);
+          }
+          halfUv.needsUpdate = true;
+          const mesh = new THREE.Mesh(halfGeometry, frontMat as THREE.Material);
+          mesh.position.set(0, yCenter, LID_Z);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          root.add(mesh);
+          this.tearPanels.push({ mesh, baseY: yCenter, side });
+          return mesh;
+        };
+        const upper = makeHalf(halfH / 2, 1);
+        makeHalf(-halfH / 2, -1);
+        panel = upper;
+
+        const perfGeometry = new THREE.PlaneGeometry(w - 0.045, 0.045);
+        const perfMaterial = new THREE.MeshBasicMaterial({
+          map: this.perforationTexture,
+          transparent: true,
+          depthWrite: false,
+          toneMapped: false,
+        });
+        const perfMesh = new THREE.Mesh(perfGeometry, perfMaterial);
+        perfMesh.position.set(0, 0, LID_Z + 0.0012);
+        perfMesh.renderOrder = 1;
+        root.add(perfMesh);
+        this.tearExtras.push(perfMesh);
+
+        const tabMaterial = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(gift.boxColor).multiplyScalar(0.82),
+          roughness: 0.72,
+          metalness: 0.02,
+          side: THREE.DoubleSide,
+        });
+        const tabMesh = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.048, 0.012), tabMaterial);
+        tabMesh.position.set(w / 2 + 0.022, 0, LID_Z + 0.004);
+        tabMesh.rotation.z = -0.1;
+        tabMesh.castShadow = true;
+        root.add(tabMesh);
+        this.tearExtras.push(tabMesh);
+      } else {
+        const panelGeometry = new THREE.PlaneGeometry(w, h);
+        applyWorldUv(panelGeometry);
+        panel = new THREE.Mesh(panelGeometry, frontMat);
+        panel.position.set(0, 0, LID_Z);
+        panel.castShadow = true;
+        panel.receiveShadow = true;
+        root.add(panel);
+      }
     }
 
     const item = this.buildItem(gift.item, palette);
@@ -2094,6 +2261,7 @@ export class GameView {
       }, innerLayer.pattern);
       const preview = new THREE.Group();
       const innerDepth = Math.min(inner.box.depth, Math.max(0.1, d - 2 * e - 0.025));
+      const previewCenterZ = (LID_Z - d + e) / 2;
       const previewGeometry = new THREE.BoxGeometry(inner.box.width, inner.box.height, innerDepth);
       applyBoxWorldUv(previewGeometry);
       const previewMesh = new THREE.Mesh(previewGeometry, innerMaterial);
@@ -2101,8 +2269,9 @@ export class GameView {
       previewMesh.receiveShadow = true;
       preview.add(previewMesh);
       if (inner.ribbon) {
+        const previewRibbonColor = pickRibbonColor();
         const previewRibbonMaterial = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color(inner.palette.accent).lerp(new THREE.Color(0xffffff), 0.12),
+          color: new THREE.Color(previewRibbonColor).lerp(new THREE.Color(0xffffff), 0.08),
           map: this.ribbonTexture,
           roughness: 0.32,
           metalness: 0.18,
@@ -2118,12 +2287,15 @@ export class GameView {
           inner.box.height,
           previewRibbonMaterial,
         );
-        previewBow.position.set(0, 0, innerDepth / 2);
-        previewBow.scale.set(1, 1, 0.5);
+        // Keep the bow behind the outer card so it can never show through it.
+        const availableZ = Math.max(0.004, (LID_Z - 0.008 - previewCenterZ) - innerDepth / 2);
+        const bowZScale = Math.max(0.1, Math.min(0.5, availableZ / 0.04));
+        previewBow.position.set(0, 0, innerDepth / 2 - 0.001);
+        previewBow.scale.set(1, 1, bowZScale);
         preview.add(previewBow);
       }
       // Centre the mini box in the depth of the outer cavity.
-      preview.position.set(0, 0, (LID_Z - d + e) / 2);
+      preview.position.set(0, 0, previewCenterZ);
       root.add(preview);
       this.innerPreview = preview;
     }
@@ -2145,6 +2317,7 @@ export class GameView {
     this.stage.add(root);
 
     this.contactShadow.visible = true;
+    (this.contactShadow.material as THREE.MeshBasicMaterial).opacity = CONTACT_SHADOW_OPACITY;
     this.contactShadow.position.set(0.02, BOX_Y - (boxless ? 0.12 : d + 0.03), 0.03);
     this.contactShadow.scale.set(
       (w + 0.06) / CONTACT_SHADOW_FOOTPRINT,
@@ -2445,17 +2618,20 @@ export class GameView {
     // to transparent on the outer slice of the canvas.
     const edgeImage = ctx.getImageData(0, 0, size, size);
     const edgeData = edgeImage.data;
-    const border = 2;
+    const border = 7;
     for (let y = 0; y < size; y += 1) {
       for (let x = 0; x < size; x += 1) {
-        if (x >= border && x < size - border && y >= border && y < size - border) continue;
+        const dist = Math.min(x, size - 1 - x, y, size - 1 - y);
+        if (dist >= border) continue;
         const offset = (y * size + x) * 4;
-        if (edgeData[offset + 3] > 10) {
-          edgeData[offset] = 255;
-          edgeData[offset + 1] = 255;
-          edgeData[offset + 2] = 255;
-          edgeData[offset + 3] = 255;
-        }
+        const alpha = edgeData[offset + 3];
+        if (alpha <= 8) continue;
+        const t = 1 - dist / border;
+        const blended = Math.min(255, Math.round(alpha + (255 - alpha) * Math.pow(t, 1.6) * 0.94));
+        edgeData[offset] = 255;
+        edgeData[offset + 1] = 255;
+        edgeData[offset + 2] = 255;
+        edgeData[offset + 3] = blended;
       }
     }
     ctx.putImageData(edgeImage, 0, 0);
@@ -2516,13 +2692,14 @@ export class GameView {
       x0: number, y0: number, h0: number,
       x1: number, y1: number, h1: number,
       u0: number, v0: number, u1: number, v1: number,
+      ox: number, oy: number,
     ): void => {
-      if (Math.max(h0, h1) < 0.006) return;
+      if (Math.max(h0, h1) < 0.004) return;
       const base = sidePositions.length / 3;
-      const bottomZ = -0.012;
+      const bottomZ = -0.009;
       sidePositions.push(
-        x0, y0, bottomZ,
-        x1, y1, bottomZ,
+        x0 + ox, y0 + oy, bottomZ,
+        x1 + ox, y1 + oy, bottomZ,
         x0, y0, Math.max(0.001, h0 - 0.001),
         x1, y1, Math.max(0.001, h1 - 0.001),
       );
@@ -2538,11 +2715,13 @@ export class GameView {
         x0, -boxH / 2, heightAt(u0, 0),
         x1, -boxH / 2, heightAt(u1, 0),
         u0, 0, u1, 0,
+        0, -0.012,
       );
       addWallSegment(
         x0, boxH / 2, heightAt(u0, 1),
         x1, boxH / 2, heightAt(u1, 1),
         u0, 1, u1, 1,
+        0, 0.012,
       );
     }
     for (let i = 0; i < segY; i += 1) {
@@ -2554,11 +2733,13 @@ export class GameView {
         -boxW / 2, y0, heightAt(0, v0),
         -boxW / 2, y1, heightAt(0, v1),
         0, v0, 0, v1,
+        -0.012, 0,
       );
       addWallSegment(
         boxW / 2, y0, heightAt(1, v0),
         boxW / 2, y1, heightAt(1, v1),
         1, v0, 1, v1,
+        0.012, 0,
       );
     }
     if (sidePositions.length > 0) {
@@ -2590,6 +2771,31 @@ export class GameView {
       this.snowSideMaterial = sideMaterial;
     }
 
+    // A larger, dimmer snow patch on the surface around the gift continues the
+    // top pattern a short distance past the box silhouette.
+    const groundMaterial = new THREE.MeshStandardMaterial({
+      map: texture,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.82,
+      alphaTest: 0.06,
+      roughness: 0.86,
+      metalness: 0,
+      emissive: new THREE.Color(0xdfeeff),
+      emissiveIntensity: 0.05,
+      envMap: this.envMap,
+      envMapIntensity: 0.35,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const groundGeometry = new THREE.PlaneGeometry(boxW + 0.3, boxH + 0.3);
+    const groundMesh = new THREE.Mesh(groundGeometry, groundMaterial);
+    groundMesh.position.set(0, BOX_Y, -gift.box.depth - 0.045);
+    groundMesh.renderOrder = 3;
+    this.stage.add(groundMesh);
+    this.snowGroundMesh = groundMesh;
+    this.snowGroundMaterial = groundMaterial;
+
     this.snowCanvas = canvas;
     this.snowCtx = ctx;
     this.snowTexture = texture;
@@ -2598,6 +2804,9 @@ export class GameView {
     this.snowBoxHeight = boxH;
     this.snowFadeActive = false;
     this.snowFadeTime = 0;
+    this.snowEraseVersion = -1;
+    this.snowLastGrabX = null;
+    this.snowLastGrabY = null;
     this.snowRemaining = this.measureSnow(ctx, size);
     this.snowInitial = Math.max(0.05, this.snowRemaining);
     for (let i = 0; i < this.snowSparkles.length; i += 1) {
@@ -2737,6 +2946,7 @@ export class GameView {
     const opacity = 1 - t;
     (this.snowMesh.material as THREE.MeshStandardMaterial).opacity = opacity;
     if (this.snowSideMaterial) this.snowSideMaterial.opacity = opacity;
+    if (this.snowGroundMaterial) this.snowGroundMaterial.opacity = 0.82 * opacity;
     if (t >= 1) this.disposeSnow();
   }
 
@@ -2752,13 +2962,23 @@ export class GameView {
       this.snowSideMesh.geometry.dispose();
     }
     this.snowSideMaterial?.dispose();
+    if (this.snowGroundMesh) {
+      this.stage.remove(this.snowGroundMesh);
+      this.snowGroundMesh.geometry.dispose();
+    }
+    this.snowGroundMaterial?.dispose();
     if (this.snowTexture) this.snowTexture.dispose();
     this.snowMesh = null;
     this.snowSideMesh = null;
     this.snowSideMaterial = null;
+    this.snowGroundMesh = null;
+    this.snowGroundMaterial = null;
     this.snowTexture = null;
     this.snowCanvas = null;
     this.snowCtx = null;
+    this.snowEraseVersion = -1;
+    this.snowLastGrabX = null;
+    this.snowLastGrabY = null;
     this.snowRemaining = 0;
     this.snowFadeActive = false;
     this.snowFadeTime = 0;
@@ -3005,10 +3225,16 @@ export class GameView {
     if (!this.gift) return;
     const w = this.gift.box.width;
     const h = this.gift.box.height;
+    const d = this.gift.box.depth;
+    const bowScale = Math.max(
+      0.35,
+      Math.min(1, (w / 2 - 0.02) / 0.28, (h / 2 - 0.02) / 0.3),
+    );
     const group = new THREE.Group();
     group.position.set(0, BOX_Y, 0);
+    const ribbonColor = pickRibbonColor();
     const material = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(this.gift.palette.accent).lerp(new THREE.Color(0xffffff), 0.12),
+      color: new THREE.Color(ribbonColor).lerp(new THREE.Color(0xffffff), 0.08),
       map: this.ribbonTexture,
       roughness: 0.32,
       metalness: 0.18,
@@ -3029,41 +3255,41 @@ export class GameView {
       group,
       material,
       new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-w / 2 - 0.02, 0, 0.052),
-        new THREE.Vector3(0, 0, 0.052),
-        new THREE.Vector3(w / 2 + 0.02, 0, 0.052),
+        new THREE.Vector3(-w / 2 - 0.02, 0, 0.008),
+        new THREE.Vector3(0, 0, 0.008),
+        new THREE.Vector3(w / 2 + 0.02, 0, 0.008),
       ]),
       0.132,
       26,
-      { cup: 0.011, crossSegments: 3 },
+      { cup: 0, crossSegments: 3 },
       (row, _col, rows) => row === 0 || row === rows - 1,
     );
     this.addRibbonPiece(
       group,
       material,
       new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, -h / 2 - 0.02, 0.058),
-        new THREE.Vector3(0, 0, 0.058),
-        new THREE.Vector3(0, h / 2 + 0.02, 0.058),
+        new THREE.Vector3(0, -h / 2 - 0.02, 0.013),
+        new THREE.Vector3(0, 0, 0.013),
+        new THREE.Vector3(0, h / 2 + 0.02, 0.013),
       ]),
       0.132,
       22,
-      { cup: 0.012, crossSegments: 3 },
+      { cup: 0, crossSegments: 3 },
       (row, _col, rows) => row === 0 || row === rows - 1,
     );
 
     // Bow loops are closed ribbon lattices anchored near the knot.
     const makeLoop = (sign: number): void => {
       const points: THREE.Vector3[] = [];
-      const cx = sign * 0.125;
-      const cy = 0.03;
-      const rx = 0.112;
-      const ry = 0.086;
+      const cx = sign * 0.125 * bowScale;
+      const cy = 0.03 * bowScale;
+      const rx = 0.112 * bowScale;
+      const ry = 0.086 * bowScale;
       for (let i = 0; i < 10; i += 1) {
         const angle = (i / 10) * Math.PI * 2;
         const x = cx + Math.cos(angle) * rx;
         const y = cy + Math.sin(angle) * ry;
-        const nearKnot = Math.exp(-(x * x) / 0.018);
+        const nearKnot = Math.exp(-(x * x) / (0.018 * bowScale * bowScale));
         const z = 0.074 + 0.024 * (1 - nearKnot) + sign * 0.006 * Math.sin(angle);
         points.push(new THREE.Vector3(x, y, z));
       }
@@ -3073,7 +3299,7 @@ export class GameView {
         group,
         material,
         new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5),
-        0.084,
+        0.084 * bowScale,
         segments,
         { cup: 0.013, crossSegments: 3, closed: true },
         (row) => row === pinRow || row === (pinRow + 1) % segments,
@@ -3088,14 +3314,14 @@ export class GameView {
         group,
         material,
         new THREE.CatmullRomCurve3([
-          new THREE.Vector3(sign * 0.012, -0.008, 0.084),
-          new THREE.Vector3(sign * 0.058, -0.075, 0.082),
-          new THREE.Vector3(sign * 0.098, -0.175, 0.071),
-          new THREE.Vector3(sign * 0.132, -0.30, 0.058),
+          new THREE.Vector3(sign * 0.012 * bowScale, -0.008 * bowScale, 0.084),
+          new THREE.Vector3(sign * 0.058 * bowScale, -0.075 * bowScale, 0.082),
+          new THREE.Vector3(sign * 0.098 * bowScale, -0.175 * bowScale, 0.071),
+          new THREE.Vector3(sign * 0.132 * bowScale, -0.30 * bowScale, 0.058),
         ], false, 'centripetal', 0.5),
-        0.084,
+        0.084 * bowScale,
         22,
-        { cup: 0.007, notch: 0.05, crossSegments: 3 },
+        { cup: 0.007, notch: 0.05 * bowScale, crossSegments: 3 },
         (row) => row === 0,
       );
     };
@@ -3107,17 +3333,31 @@ export class GameView {
       group,
       material,
       new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.005, 0.065, 0.086),
-        new THREE.Vector3(0, 0.032, 0.101),
+        new THREE.Vector3(-0.005 * bowScale, 0.065 * bowScale, 0.086),
+        new THREE.Vector3(0, 0.032 * bowScale, 0.101),
         new THREE.Vector3(0, 0, 0.106),
-        new THREE.Vector3(0, -0.032, 0.101),
-        new THREE.Vector3(0.005, -0.065, 0.088),
+        new THREE.Vector3(0, -0.032 * bowScale, 0.101),
+        new THREE.Vector3(0.005 * bowScale, -0.065 * bowScale, 0.088),
       ], false, 'centripetal', 0.5),
-      0.088,
+      0.088 * bowScale,
       6,
       { cup: 0.012, crossSegments: 3 },
       (row) => row === 3,
     );
+
+    // Thin ribbon bands continue down the four side walls of the gift.
+    const addSideBand = (
+      bx: number, by: number, bz: number, bw: number, bh: number,
+    ): void => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bz), material);
+      mesh.position.set(bx, by, -d / 2);
+      mesh.renderOrder = 5;
+      group.add(mesh);
+    };
+    addSideBand(-w / 2 - 0.003, 0, d, 0.01, 0.132);
+    addSideBand(w / 2 + 0.003, 0, d, 0.01, 0.132);
+    addSideBand(0, -h / 2 - 0.003, d, 0.132, 0.01);
+    addSideBand(0, h / 2 + 0.003, d, 0.132, 0.01);
 
     this.stage.add(group);
     this.ribbonGroup = group;
@@ -3503,6 +3743,9 @@ export class GameView {
     this.boxUnwrapActive = false;
     this.wallMode = 'idle';
     this.wallT = 0;
+    this.wallTearOpen = false;
+    this.tearPanels = [];
+    this.tearExtras = [];
     this.wallOffset.set(0, 0);
   }
 
@@ -3786,7 +4029,7 @@ export class GameView {
     }
 
     if (preset.look.kind === 'foil') {
-      return new THREE.MeshStandardMaterial({
+      return new THREE.MeshPhysicalMaterial({
         ...common,
         color: color.clone().lerp(new THREE.Color(0xffffff), 0.04),
         map,
@@ -3795,7 +4038,9 @@ export class GameView {
         roughnessMap: this.surface.foilRough,
         roughness: 1,
         metalness: 1,
-        envMapIntensity: 1.45,
+        clearcoat: 0.38,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 2.05,
       });
     }
 
@@ -3807,13 +4052,13 @@ export class GameView {
         bumpScale: 0.035,
         roughnessMap: this.surface.glitterRough,
         roughness: 1,
-        metalness: 0.62,
-        clearcoat: 0.5,
-        clearcoatRoughness: 0.22,
+        metalness: 0.7,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.13,
         sheen: 0.9,
         sheenRoughness: 0.3,
         sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.5),
-        envMapIntensity: 1.35,
+        envMapIntensity: 1.85,
       });
     }
 
@@ -3862,7 +4107,11 @@ export class GameView {
       const dx = x - grabNode.x;
       const dy = y - grabNode.y;
       const falloff = Math.exp(-(dx * dx + dy * dy) / (2 * 0.5 * 0.5));
-      lift = Math.min(1, lag / 0.5) * mapping.lift * falloff;
+      // Keep the wrapping glued to the box walls at the perimeter: the lift
+      // from the finger fades to zero before reaching the sheet edges.
+      const edgeBand = clamp01(Math.min(u, 1 - u, v, 1 - v) / 0.11);
+      const edgeFade = edgeBand * edgeBand * (3 - 2 * edgeBand);
+      lift = Math.min(1, lag / 0.5) * mapping.lift * falloff * edgeFade;
     }
 
     const z = Math.max(FILM_Z + bulge + wrinkle + lift, FILM_MIN_Z) + (dangling ? 0.008 : 0);
@@ -4209,6 +4458,48 @@ export class GameView {
     this.updateFringe(solver);
   }
 
+  private syncSnowWithWrapper(solver: Solver2D): void {
+    if (!this.snowMesh || !this.snowTexture || !this.snowCtx || !this.snowCanvas || this.snowFadeActive) {
+      return;
+    }
+    let changed = false;
+    if (solver.geometryVersion !== this.snowEraseVersion) {
+      this.snowEraseVersion = solver.geometryVersion;
+      let cleared = 0;
+      for (let i = 0; i < solver.nodeCount && cleared < 18; i += 2) {
+        const node = solver.nodes[i];
+        if (!node.dangling) continue;
+        if (this.eraseSnowCluster(node.x, node.y, 0.13, true)) {
+          changed = true;
+          cleared += 1;
+        }
+      }
+    }
+    if (solver.grabIndex !== null) {
+      const grabbed = solver.nodes[solver.grabIndex];
+      const lastX = this.snowLastGrabX;
+      const lastY = this.snowLastGrabY;
+      const moved = lastX === null || lastY === null
+        || Math.hypot(grabbed.x - lastX, grabbed.y - lastY) > 0.055;
+      const disturbed = solver.grabLag() > 0.02 || grabbed.strain > 0.025;
+      if (moved && disturbed) {
+        if (this.eraseSnowCluster(grabbed.x, grabbed.y, 0.17, true)) changed = true;
+        this.snowLastGrabX = grabbed.x;
+        this.snowLastGrabY = grabbed.y;
+      }
+    } else {
+      this.snowLastGrabX = null;
+      this.snowLastGrabY = null;
+    }
+    if (changed) {
+      this.snowTexture.needsUpdate = true;
+      this.snowRemaining = this.measureSnow(this.snowCtx, this.snowCanvas.width);
+      if (this.snowRemaining <= Math.max(0.03, this.snowInitial * 0.45)) {
+        this.sweepAwaySnow();
+      }
+    }
+  }
+
   private syncWrapper(): void {
     if (!this.wrapperMesh || !this.wrapperGeometry || !this.wrapperSolver || !this.wrapperMapping) return;
     if (!this.wrapperMesh.visible) return;
@@ -4240,6 +4531,7 @@ export class GameView {
     color.needsUpdate = true;
     geometry.computeVertexNormals();
     this.updateWrapperShadow(solver);
+    this.syncSnowWithWrapper(solver);
     this.syncFringe(solver);
   }
 }

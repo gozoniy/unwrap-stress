@@ -151,7 +151,7 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   headphones: { kind: 'headphones', name: 'Наушники', boxWidth: 1.35, boxHeight: 1.2, boxDepth: 0.55 },
   gamepad: { kind: 'gamepad', name: 'Геймпад', boxWidth: 1.5, boxHeight: 0.95, boxDepth: 0.46 },
   camera: { kind: 'camera', name: 'Фотоаппарат', boxWidth: 1.2, boxHeight: 0.9, boxDepth: 0.5 },
-  painting: { kind: 'painting', name: 'Картина с мемом', boxWidth: 1.36, boxHeight: 1.48, boxDepth: 0.18 },
+  painting: { kind: 'painting', name: 'Картина с мемом', boxWidth: 1.36, boxHeight: 1.48, boxDepth: 0.3 },
 };
 
 export type WrapperPattern = 'plain' | 'stripes' | 'dots' | 'snowflakes' | 'plaid' | 'chevron';
@@ -171,6 +171,8 @@ export interface BoxStage {
   boxColor: number;
   ribbon: boolean;
   snow: boolean;
+  tearOpen?: boolean;
+  inner?: BoxStage;
 }
 
 export interface GiftSpec {
@@ -186,6 +188,8 @@ export interface GiftSpec {
   boxless: boolean;
   /** Optional smaller box hidden inside this one; it has its own wrapping. */
   inner?: BoxStage;
+  /** The box opens by tearing the front card along a perforated strip. */
+  tearOpen?: boolean;
 }
 
 export function revealRectFor(width: number, height: number): CoverageRect {
@@ -309,6 +313,50 @@ export function solverConfigFor(
   return config;
 }
 
+function makeInnerStage(
+  parentBox: BoxSpec,
+  rng: Rng,
+  lowTier: boolean,
+  paletteName: string,
+  remaining: number,
+  chainChance: number,
+): BoxStage {
+  const palette = pickFrom(PALETTES.filter((candidate) => candidate.name !== paletteName), rng);
+  const innerLayerCount = rng() < 0.55 ? 1 : 2;
+  const width = Math.max(0.34, Math.min(
+    parentBox.width - 0.08,
+    Math.round(parentBox.width * 0.72 * 100) / 100,
+  ));
+  const height = Math.max(0.34, Math.min(
+    parentBox.height - 0.08,
+    Math.round(parentBox.height * 0.72 * 100) / 100,
+  ));
+  const depth = Math.max(0.06, Math.min(
+    parentBox.depth - 0.03,
+    Math.round(parentBox.depth * 0.8 * 100) / 100,
+  ));
+  const stage: BoxStage = {
+    layers: makeLayers(innerLayerCount, rng, lowTier, palette),
+    palette,
+    box: { width, height, depth },
+    boxColor: randomPastelColor(rng),
+    ribbon: true,
+    snow: rng() < 0.5,
+    tearOpen: rng() < 0.3,
+  };
+  if (remaining > 1 && rng() < chainChance) {
+    stage.inner = makeInnerStage(
+      stage.box,
+      rng,
+      lowTier,
+      palette.name,
+      remaining - 1,
+      chainChance * 0.8,
+    );
+  }
+  return stage;
+}
+
 export function generateGift(openedCount: number, rng: Rng = Math.random, lowTier = false): GiftSpec {
   const giftNumber = openedCount + 1;
   const palette = pickFrom(PALETTES, rng);
@@ -336,6 +384,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
       ribbon: true,
       snow: false,
       boxless: false,
+      tearOpen: false,
     };
   }
 
@@ -348,29 +397,23 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
 
   const layers = makeLayers(layerCount, rng, lowTier, palette);
   const ribbon = true;
-  const snow = rng() < 0.38;
+  const snow = rng() < 0.5;
+  const tearOpen = !boxless && rng() < 0.3;
 
   const wantsInnerRoll = rng();
   let inner: BoxStage | undefined;
-  const wantsInner = !boxless && (giftNumber % 7 === 0 || wantsInnerRoll < 0.18);
+  const forceInner = giftNumber % 7 === 0;
+  const wantsInner = !boxless && (forceInner || wantsInnerRoll < 0.18);
   if (wantsInner) {
-    const innerPalette = pickFrom(PALETTES.filter((candidate) => candidate.name !== palette.name), rng);
-    const innerLayerCount = rng() < 0.55 ? 1 : 2;
-    inner = {
-      layers: makeLayers(innerLayerCount, rng, lowTier, innerPalette),
-      palette: innerPalette,
-      box: {
-        width: Math.min(box.width - 0.12, Math.max(0.66, Math.round(box.width * 0.72 * 100) / 100)),
-        height: Math.min(box.height - 0.12, Math.max(0.66, Math.round(box.height * 0.72 * 100) / 100)),
-        depth: Math.max(0.12, Math.min(
-          box.depth - 0.04,
-          Math.round(box.depth * 0.8 * 100) / 100,
-        )),
-      },
-      boxColor: randomPastelColor(rng),
-      ribbon: true,
-      snow: rng() < 0.3,
-    };
+    // Up to four boxes total: the outer one plus at most three inner boxes.
+    inner = makeInnerStage(
+      box,
+      rng,
+      lowTier,
+      palette.name,
+      forceInner ? 3 : 2,
+      forceInner ? 0.55 : 0.25,
+    );
   }
 
   return {
@@ -384,6 +427,7 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
     snow,
     boxless,
     inner,
+    tearOpen,
   };
 }
 
@@ -401,6 +445,8 @@ export function innerBoxGift(gift: GiftSpec): GiftSpec | null {
     ribbon: inner.ribbon,
     snow: inner.snow,
     boxless: false,
+    inner: inner.inner,
+    tearOpen: inner.tearOpen ?? false,
   };
 }
 

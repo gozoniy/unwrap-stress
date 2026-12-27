@@ -163,6 +163,10 @@ function comboMultiplier(): number {
   return 1 + 0.25 * Math.min(comboStreak, 8);
 }
 
+function formatMultiplier(value: number): string {
+  return `×${Number(value.toFixed(2))}`;
+}
+
 function updateHud(): void {
   if (countElement) countElement.textContent = String(opened);
   if (scoreElement) scoreElement.textContent = String(score);
@@ -170,19 +174,13 @@ function updateHud(): void {
     comboElement.hidden = comboStreak <= 0;
     comboElement.classList.toggle('is-active', comboStreak > 0);
   }
-  if (comboValueElement) comboValueElement.textContent = `×${comboMultiplier().toFixed(2)}`;
+  if (comboValueElement) comboValueElement.textContent = formatMultiplier(comboMultiplier());
 }
 
-function showScorePop(gained: number, base: number, speedMult: number, elapsed: number): void {
+function showScorePop(gained: number): void {
   if (!scorePopElement) return;
-  const parts = [
-    `+${gained} очков`,
-    `упаковка ${base}`,
-    `скорость ×${speedMult.toFixed(1)}`,
-    `${elapsed.toFixed(1)} с`,
-  ];
-  if (comboStreak > 0) parts.push(`комбо ×${comboMultiplier().toFixed(2)}`);
-  scorePopElement.textContent = parts.join(' · ');
+  const combo = comboStreak > 0 ? ` ${formatMultiplier(comboMultiplier())}` : '';
+  scorePopElement.textContent = `+${gained}${combo}`;
   scorePopElement.hidden = false;
   scorePopElement.classList.remove('is-pop');
   void scorePopElement.offsetWidth;
@@ -357,7 +355,10 @@ function enterWall(): void {
   wallDx = 0;
   wallDy = 0;
   hideButtons();
-  setHint('Потяни стенку и открой подарок', true);
+  setHint(
+    gift?.tearOpen ? 'Потяни за хлястик и оторви по пунктиру' : 'Потяни стенку и открой подарок',
+    true,
+  );
 }
 
 function awardGift(): void {
@@ -377,7 +378,7 @@ function awardGift(): void {
   score += gained;
   saveStoredNumber(SCORE_KEY, score);
   updateHud();
-  showScorePop(gained, base, speedMult, elapsed);
+  showScorePop(gained);
 }
 
 function enterBoxlessReveal(): void {
@@ -554,7 +555,7 @@ view.canvas.addEventListener('pointerup', (event) => {
     if (phase === 'wrapping') {
       if (Math.hypot(ribbonDx, ribbonDy) >= RIBBON_TEAR_DISTANCE) {
         view.tearRibbon();
-        audio.playTear('foil', 3);
+        audio.playTear('satin', 3);
       } else {
         view.returnRibbon();
       }

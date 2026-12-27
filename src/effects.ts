@@ -32,6 +32,42 @@ function channel(hex: number, channelIndex: number): number {
   return ((hex >> (16 - channelIndex * 8)) & 0xff) / 255;
 }
 
+function createScrapTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.clearRect(0, 0, 64, 64);
+  const shape = new Path2D();
+  shape.moveTo(10, 16);
+  shape.lineTo(27, 11);
+  shape.lineTo(33, 15);
+  shape.lineTo(52, 13);
+  shape.lineTo(57, 31);
+  shape.lineTo(53, 38);
+  shape.lineTo(55, 50);
+  shape.lineTo(36, 54);
+  shape.lineTo(28, 50);
+  shape.lineTo(12, 52);
+  shape.lineTo(8, 36);
+  shape.lineTo(13, 28);
+  shape.closePath();
+  const gradient = ctx.createLinearGradient(8, 10, 56, 54);
+  gradient.addColorStop(0, '#ffffff');
+  gradient.addColorStop(0.55, '#f1f0ed');
+  gradient.addColorStop(1, '#d9d7d2');
+  ctx.fillStyle = gradient;
+  ctx.fill(shape);
+  ctx.strokeStyle = 'rgba(40, 36, 30, 0.18)';
+  ctx.lineWidth = 2;
+  ctx.stroke(shape);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 export class ParticleSystem {
   readonly mesh: THREE.InstancedMesh;
 
@@ -40,8 +76,11 @@ export class ParticleSystem {
   constructor() {
     const geometry = new THREE.PlaneGeometry(1, 1);
     const material = new THREE.MeshBasicMaterial({
+      map: createScrapTexture(),
       color: 0xffffff,
       side: THREE.DoubleSide,
+      transparent: true,
+      alphaTest: 0.2,
       depthWrite: false,
       toneMapped: false,
     });
@@ -63,7 +102,7 @@ export class ParticleSystem {
       const speed = 0.7 + Math.random() * 1.7;
       const lighten = Math.random() * 0.28;
       const darken = 1 - Math.random() * 0.16;
-      const size = 0.035 + Math.random() * 0.055;
+      const size = 0.018 + Math.random() * 0.032;
       this.items.push({
         x: x + (Math.random() - 0.5) * 0.06,
         y: y + (Math.random() - 0.5) * 0.06,
@@ -100,7 +139,7 @@ export class ParticleSystem {
         vz: 0.4 + Math.random() * 1.2,
         rot: Math.random() * Math.PI * 2,
         spin: (Math.random() - 0.5) * 10,
-        size: 0.045 + Math.random() * 0.05,
+        size: 0.022 + Math.random() * 0.03,
         r: channel(color, 0),
         g: channel(color, 1),
         b: channel(color, 2),

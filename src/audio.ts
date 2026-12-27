@@ -1,12 +1,60 @@
 export type SoundMaterial = 'satin' | 'paper' | 'foil';
 
+const SAMPLE_URLS = {
+  paper_tear_1: 'paper_tear_1.mp3',
+  paper_tear_2: 'paper_tear_2.mp3',
+  paper_tear_3: 'paper_tear_3.mp3',
+  wrapping_tear_long: 'wrapping_tear_long.mp3',
+  foil_tear_1: 'foil_tear_1.mp3',
+  foil_tear_2: 'foil_tear_2.mp3',
+  foil_tear_3: 'foil_tear_3.mp3',
+  fabric_tear_1: 'fabric_tear_1.mp3',
+  fabric_tear_2: 'fabric_tear_2.mp3',
+  paper_unwrap: 'paper_unwrap.mp3',
+  foil_unwrap: 'foil_unwrap.mp3',
+  fabric_unwrap: 'fabric_unwrap.mp3',
+  candy_wrapper: 'candy_wrapper.mp3',
+  box_open: 'box_open.mp3',
+  cardboard_slide: 'cardboard_slide.mp3',
+  paper_slide: 'paper_slide.mp3',
+  slide_short: 'slide_short.mp3',
+  reveal_chime: 'reveal_chime.mp3',
+  shine_chime: 'shine_chime.mp3',
+  click: 'click.mp3',
+} as const;
+
+export type SampleName = keyof typeof SAMPLE_URLS;
+
+const TEAR_SAMPLES: Record<SoundMaterial, SampleName[]> = {
+  paper: ['paper_tear_1', 'paper_tear_2', 'paper_tear_3'],
+  foil: ['foil_tear_1', 'foil_tear_2', 'foil_tear_3', 'candy_wrapper'],
+  satin: ['fabric_tear_1', 'fabric_tear_2'],
+};
+
+interface PlayOptions {
+  gain?: number;
+  rate?: number;
+  delay?: number;
+  offset?: number;
+  duration?: number;
+  pan?: number;
+}
+
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private lastTear = 0;
   private readonly volume = 0.85;
+  private readonly rawBuffers = new Map<SampleName, Promise<ArrayBuffer | null>>();
+  private readonly buffers = new Map<SampleName, AudioBuffer>();
+  private decodeTask: Promise<void> | null = null;
+
+  constructor() {
+    for (const name of Object.keys(SAMPLE_URLS) as SampleName[]) {
+      this.rawBuffers.set(name, this.fetchRaw(SAMPLE_URLS[name]));
+    }
+  }
 
   get isMuted(): boolean {
     return this.muted;
@@ -27,8 +75,9 @@ export class SoundEngine {
   unlock(): void {
     if (this.muted) return;
     if (!this.ctx) this.init();
-    if (this.ctx && this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    if (this.ctx) {
+      void this.decodeAll();
+      if (this.ctx.state === 'suspended') void this.ctx.resume();
     }
   }
 
@@ -39,118 +88,196 @@ export class SoundEngine {
     if (now - this.lastTear < 0.035) return;
     this.lastTear = now;
     const grains = Math.min(3, 1 + Math.floor(count / 4));
+    const names = TEAR_SAMPLES[kind];
+    const baseGain = kind === 'foil' ? 0.5 : kind === 'satin' ? 0.46 : 0.5;
 
-    for (let i = 0; i < grains; i++) {
-      const when = now + Math.random() * 0.025;
-      if (kind === 'foil') {
-        this.noiseGrain(
-          ctx,
-          when,
-          0.025 + Math.random() * 0.035,
-          0.035 + Math.random() * 0.03,
-          'bandpass',
-          3200 + Math.random() * 3200,
-          1.6,
-        );
-        if (Math.random() < 0.35) {
-          this.tone(
-            ctx,
-            when,
-            'triangle',
-            1800 + Math.random() * 2200,
-            900 + Math.random() * 1200,
-            0.035,
-            0.012,
-          );
-        }
-      } else if (kind === 'satin') {
-        this.noiseGrain(
-          ctx,
-          when,
-          0.07 + Math.random() * 0.07,
-          0.045 + Math.random() * 0.03,
-          'bandpass',
-          520 + Math.random() * 520,
-          0.8,
-          380 + Math.random() * 250,
-        );
-      } else {
-        this.noiseGrain(
-          ctx,
-          when,
-          0.04 + Math.random() * 0.045,
-          0.05 + Math.random() * 0.03,
-          'bandpass',
-          1700 + Math.random() * 1500,
-          1.1,
-          900 + Math.random() * 800,
-        );
-        if (Math.random() < 0.2) {
-          this.tone(ctx, when, 'triangle', 900 + Math.random() * 600, 300, 0.03, 0.012);
-        }
-      }
+    for (let i = 0; i < grains; i += 1) {
+      const name = names[Math.floor(Math.random() * names.length)];
+      const buffer = this.buffers.get(name);
+      const maxDuration = kind === 'satin' ? 0.42 : 0.3;
+      const duration = Math.min(
+        buffer?.duration ?? maxDuration,
+        (i === 0 ? 0.16 : 0.1) + Math.random() * maxDuration,
+      );
+      const maxOffset = buffer ? Math.max(0, buffer.duration - duration - 0.02) : 0;
+      this.playSample(name, {
+        gain: baseGain * (i === 0 ? 1 : 0.55 + Math.random() * 0.25),
+        rate: 0.94 + Math.random() * 0.14,
+        delay: i === 0 ? 0.004 : Math.random() * 0.03,
+        offset: i === 0 ? Math.random() * Math.min(maxOffset, 0.1) : Math.random() * maxOffset,
+        duration,
+        pan: (Math.random() - 0.5) * 0.45,
+      });
     }
 
     if (count >= 5) {
-      this.noiseGrain(ctx, now, 0.09, 0.06, 'lowpass', 700, 0.7, 250);
-      this.tone(ctx, now, 'sine', 160 + Math.random() * 50, 70, 0.12, 0.035);
+      const longName: SampleName = kind === 'foil'
+        ? 'candy_wrapper'
+        : kind === 'satin'
+          ? 'fabric_tear_1'
+          : 'wrapping_tear_long';
+      const buffer = this.buffers.get(longName);
+      this.playSample(longName, {
+        gain: 0.22,
+        rate: 0.92 + Math.random() * 0.12,
+        delay: 0.01,
+        offset: buffer ? Math.random() * Math.max(0, buffer.duration - 0.5) : 0,
+        duration: 0.3 + Math.random() * 0.18,
+      });
     }
   }
 
   playUnwrap(kind: SoundMaterial): void {
     const ctx = this.ready();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    const bright = kind === 'foil' ? 5200 : kind === 'satin' ? 2400 : 3600;
-    this.noiseGrain(ctx, now, 0.42, 0.06, 'bandpass', bright, 0.8, 260);
-    this.noiseGrain(ctx, now + 0.04, 0.32, 0.04, 'highpass', 1200, 0.7);
     if (kind === 'foil') {
-      this.tone(ctx, now + 0.02, 'triangle', 2600, 900, 0.35, 0.02);
+      this.playSample('foil_unwrap', {
+        gain: 0.62,
+        rate: 0.95 + Math.random() * 0.1,
+        offset: 0.04,
+        duration: 0.62,
+        pan: -0.12,
+      });
+      this.playSample('candy_wrapper', {
+        gain: 0.25,
+        rate: 1.02,
+        delay: 0.04,
+        offset: 0.18,
+        duration: 0.5,
+        pan: 0.18,
+      });
+    } else if (kind === 'satin') {
+      this.playSample('fabric_unwrap', {
+        gain: 0.52,
+        rate: 0.92 + Math.random() * 0.08,
+        offset: 0.12,
+        duration: 0.56,
+        pan: 0.1,
+      });
+      this.playSample('fabric_tear_2', {
+        gain: 0.22,
+        rate: 0.94,
+        delay: 0.05,
+        offset: 0.22,
+        duration: 0.42,
+        pan: -0.14,
+      });
+    } else {
+      this.playSample('paper_unwrap', {
+        gain: 1.05,
+        rate: 0.96 + Math.random() * 0.08,
+        offset: 0.45,
+        duration: 0.58,
+        pan: -0.08,
+      });
+      this.playSample('paper_tear_2', {
+        gain: 0.28,
+        rate: 0.9,
+        delay: 0.03,
+        offset: 0.08,
+        duration: 0.34,
+        pan: 0.16,
+      });
     }
   }
 
   playLidLift(): void {
     const ctx = this.ready();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    this.tone(ctx, now, 'sine', 220, 110, 0.09, 0.05);
-    this.noiseGrain(ctx, now, 0.035, 0.04, 'bandpass', 1800, 1.2);
+    this.playSample('box_open', {
+      gain: 0.58,
+      rate: 0.94 + Math.random() * 0.1,
+      duration: 0.38,
+    });
   }
 
   playLidSlide(): void {
     const ctx = this.ready();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    this.noiseGrain(ctx, now, 0.3, 0.06, 'bandpass', 1300, 0.8, 500);
-    this.noiseGrain(ctx, now + 0.02, 0.24, 0.03, 'highpass', 900, 0.7);
+    this.playSample('cardboard_slide', {
+      gain: 0.45,
+      rate: 0.95 + Math.random() * 0.1,
+      offset: 0.12,
+      duration: 0.52,
+      pan: (Math.random() - 0.5) * 0.25,
+    });
   }
 
   playReveal(): void {
     const ctx = this.ready();
     if (!ctx) return;
-    const now = ctx.currentTime + 0.08;
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    for (let i = 0; i < notes.length; i++) {
-      const frequency = notes[i];
-      const when = now + i * 0.075;
-      this.tone(ctx, when, 'sine', frequency, frequency, 0.5, 0.05);
-      this.tone(ctx, when, 'triangle', frequency * 2, frequency * 2, 0.25, 0.015);
-    }
-    this.noiseGrain(ctx, now + 0.1, 0.5, 0.02, 'highpass', 5000, 0.6);
+    this.playSample('reveal_chime', {
+      gain: 0.62,
+      rate: 1,
+      delay: 0.04,
+      duration: 1.35,
+    });
+    this.playSample('shine_chime', {
+      gain: 0.24,
+      rate: 1,
+      delay: 0.12,
+      duration: 1.05,
+      pan: 0.15,
+    });
   }
 
   playNext(): void {
     const ctx = this.ready();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    this.noiseGrain(ctx, now, 0.28, 0.035, 'bandpass', 600, 0.7, 1800);
-    this.tone(ctx, now + 0.02, 'sine', 330, 495, 0.16, 0.025);
+    this.playSample('slide_short', {
+      gain: 0.36,
+      rate: 1.02,
+      duration: 0.3,
+    });
+    this.playSample('paper_slide', {
+      gain: 0.24,
+      rate: 1.05,
+      delay: 0.02,
+      offset: 0.25,
+      duration: 0.28,
+    });
   }
 
   playClick(): void {
     const ctx = this.ready();
     if (!ctx) return;
-    this.tone(ctx, ctx.currentTime, 'triangle', 880, 660, 0.06, 0.03);
+    this.playSample('click', {
+      gain: 0.35,
+      rate: 0.96 + Math.random() * 0.08,
+      duration: 0.055,
+    });
+  }
+
+  private async fetchRaw(file: string): Promise<ArrayBuffer | null> {
+    try {
+      const url = new URL(`./sounds/${file}`, document.baseURI).href;
+      const response = await fetch(url);
+      if (!response.ok) return null;
+      return await response.arrayBuffer();
+    } catch {
+      return null;
+    }
+  }
+
+  private async decodeAll(): Promise<void> {
+    if (!this.ctx) return;
+    if (this.decodeTask) return this.decodeTask;
+    const ctx = this.ctx;
+    this.decodeTask = (async () => {
+      const names = Object.keys(SAMPLE_URLS) as SampleName[];
+      await Promise.all(names.map(async (name) => {
+        if (this.buffers.has(name)) return;
+        const raw = await this.rawBuffers.get(name);
+        if (!raw || raw.byteLength === 0) return;
+        try {
+          const decoded = await ctx.decodeAudioData(raw.slice(0));
+          this.buffers.set(name, decoded);
+        } catch {
+          // A missing codec/sample should never break input handling.
+        }
+      }));
+    })();
+    await this.decodeTask;
   }
 
   private init(): void {
@@ -165,81 +292,49 @@ export class SoundEngine {
     compressor.threshold.value = -18;
     compressor.ratio.value = 4;
     this.master.connect(compressor).connect(this.ctx.destination);
-
-    const length = Math.floor(this.ctx.sampleRate * 1.4);
-    const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    this.noiseBuffer = buffer;
   }
 
   private ready(): AudioContext | null {
-    if (this.muted || !this.ctx || !this.master) return null;
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    if (this.muted) return null;
+    if (!this.ctx || !this.master) {
+      this.init();
+      void this.decodeAll();
     }
+    if (!this.ctx || !this.master) return null;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.buffers.size === 0) void this.decodeAll();
     return this.ctx;
   }
 
-  private noiseGrain(
-    ctx: AudioContext,
-    when: number,
-    duration: number,
-    gain: number,
-    filterType: BiquadFilterType,
-    frequency: number,
-    q: number,
-    sweepTo?: number,
-  ): void {
-    if (!this.noiseBuffer || !this.master) return;
+  private playSample(name: SampleName, options: PlayOptions = {}): void {
+    const ctx = this.ready();
+    if (!ctx || !this.master) return;
+    const buffer = this.buffers.get(name);
+    if (!buffer) return;
+
     const source = ctx.createBufferSource();
-    source.buffer = this.noiseBuffer;
-    source.loop = true;
+    source.buffer = buffer;
+    source.playbackRate.value = options.rate ?? 1;
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = filterType;
-    filter.frequency.setValueAtTime(frequency, when);
-    if (sweepTo !== undefined) {
-      filter.frequency.exponentialRampToValueAtTime(Math.max(40, sweepTo), when + duration);
+    const gain = ctx.createGain();
+    gain.gain.value = options.gain ?? 1;
+
+    let tail: AudioNode = gain;
+    if (options.pan !== undefined && typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, options.pan));
+      gain.connect(panner);
+      tail = panner;
     }
-    filter.Q.value = q;
+    source.connect(gain);
+    tail.connect(this.master);
 
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, when);
-    env.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), when + Math.min(0.015, duration * 0.25));
-    env.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-
-    source.connect(filter).connect(env).connect(this.master);
-    source.start(when, Math.random() * 0.8);
-    source.stop(when + duration + 0.03);
-  }
-
-  private tone(
-    ctx: AudioContext,
-    when: number,
-    type: OscillatorType,
-    frequency: number,
-    frequencyTo: number,
-    duration: number,
-    gain: number,
-  ): void {
-    if (!this.master) return;
-    const oscillator = ctx.createOscillator();
-    oscillator.type = type;
-    oscillator.frequency.setValueAtTime(frequency, when);
-    if (frequencyTo !== frequency) {
-      oscillator.frequency.exponentialRampToValueAtTime(Math.max(30, frequencyTo), when + duration);
-    }
-
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, when);
-    env.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), when + 0.012);
-    env.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-
-    oscillator.connect(env).connect(this.master);
-    oscillator.start(when);
-    oscillator.stop(when + duration + 0.03);
+    const when = ctx.currentTime + Math.max(0, options.delay ?? 0);
+    const offset = Math.max(0, Math.min(buffer.duration - 0.01, options.offset ?? 0));
+    const duration = options.duration !== undefined
+      ? Math.max(0.01, Math.min(options.duration, buffer.duration - offset))
+      : undefined;
+    if (duration !== undefined) source.start(when, offset, duration);
+    else source.start(when, offset);
   }
 }
