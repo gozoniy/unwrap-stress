@@ -411,7 +411,7 @@ function makeGrayTexture(
 }
 
 function createSurfaceTextures(): SurfaceTextures {
-  const size = 256;
+  const size = 512;
   const srgb = THREE.SRGBColorSpace;
   const ridged = (u: number, v: number, fu: number, fv: number, octaves = 4): number => {
     const value = fbm(u * fu + 2.3, v * fv - 1.7, octaves);
@@ -578,7 +578,7 @@ function drawHeartShape(
 
 function drawWrapperPattern(
   ctx: CanvasRenderingContext2D,
-  size: number,
+  canvasSize: number,
   pattern: WrapperPattern,
   darkInk = false,
 ): void {
@@ -588,6 +588,8 @@ function drawWrapperPattern(
   const inkSoft = darkInk ? 'rgba(48, 30, 16, 0.38)' : 'rgba(255, 249, 238, 0.52)';
   const shade = darkInk ? 'rgba(0, 0, 0, 0.16)' : 'rgba(0, 0, 0, 0.1)';
   ctx.save();
+  ctx.scale(canvasSize / 256, canvasSize / 256);
+  const size = 256;
   if (pattern === 'stripes') {
     ctx.translate(size / 2, size / 2);
     ctx.rotate(-Math.PI / 4);
@@ -744,10 +746,11 @@ function createPatternedMap(
 
 function createRibbonTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 32;
+  canvas.width = 256;
+  canvas.height = 64;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D context is unavailable');
+  ctx.scale(2, 2);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, 128, 32);
   ctx.fillStyle = 'rgba(120, 100, 70, 0.22)';
@@ -773,10 +776,11 @@ function createRibbonTexture(): THREE.CanvasTexture {
 
 function createTwineRibbonTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 32;
+  canvas.width = 256;
+  canvas.height = 64;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D context is unavailable');
+  ctx.scale(2, 2);
   ctx.fillStyle = '#f4eadb';
   ctx.fillRect(0, 0, 128, 32);
   for (let x = -16; x < 144; x += 8) {
@@ -805,10 +809,11 @@ function createTwineRibbonTexture(): THREE.CanvasTexture {
 function createPlaidRibbonTexture(color: number): THREE.CanvasTexture {
   const size = 128;
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D context is unavailable');
+  ctx.scale(2, 2);
   ctx.fillStyle = '#f5eddd';
   ctx.fillRect(0, 0, size, size);
   const r = (color >> 16) & 0xff;
@@ -1137,9 +1142,9 @@ function createScreenTexture(base: number, accent: number): THREE.CanvasTexture 
 }
 
 function createFringeAlphaTexture(): THREE.CanvasTexture {
-  const width = 160;
+  const width = 256;
   const bands = 4;
-  const bandHeight = 64;
+  const bandHeight = 128;
   const height = bands * bandHeight;
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -1147,8 +1152,9 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D context is unavailable');
 
-  // Each horizontal band is a different torn-edge style. Canvas bottom of a
-  // band is the attached base (v = band / bands), canvas top is the torn tip.
+  // Each horizontal band is a different clean torn-paper edge style.
+  // Canvas bottom of a band is the attached base (v = band / bands),
+  // canvas top is the torn tip.
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, width, height);
 
@@ -1159,33 +1165,31 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
 
     for (let x = 0; x < width; x += 1) {
       const u = x / (width - 1);
-      let fraction = 0.5;
+      let fraction = 0.55;
       if (band === 0) {
-        // Wavy tufts of short fibres.
-        fraction = 0.5
-          + 0.14 * Math.sin(u * Math.PI * 2 * 2.2 + 0.4)
-          + 0.09 * Math.sin(u * Math.PI * 2 * 5.1 + 1.3)
-          + 0.08 * (fbm(u * 18 + 3.7, 0.9, 2) - 0.5);
+        // Gently irregular clean paper edge.
+        fraction = 0.57
+          + 0.045 * Math.sin(u * Math.PI * 2 * 1.7 + 0.4)
+          + 0.02 * Math.sin(u * Math.PI * 2 * 4.1 + 1.3)
+          + 0.018 * (fbm(u * 12 + 3.7, 0.9, 2) - 0.5);
       } else if (band === 1) {
-        // Rounded, heavily waved curls.
-        fraction = 0.52
-          + 0.2 * Math.sin(u * Math.PI * 2 * 1.2 + 1.1)
-          + 0.12 * Math.sin(u * Math.PI * 2 * 2.9 + 0.3)
-          + 0.06 * (fbm(u * 11 + 1.7, 2.1, 2) - 0.5);
+        // Slightly curved peel with a soft wave.
+        fraction = 0.56
+          + 0.06 * Math.sin(u * Math.PI * 2 * 1.1 + 1.1)
+          + 0.022 * Math.sin(u * Math.PI * 2 * 2.5 + 0.3)
+          + 0.015 * (fbm(u * 8 + 1.7, 2.1, 2) - 0.5);
       } else if (band === 2) {
-        // Deep lobes with torn-out gaps between shreds.
-        const lobes = Math.pow(Math.abs(Math.sin(u * Math.PI * 2 * 1.7 + 0.8)), 0.65);
-        fraction = 0.28
-          + 0.5 * lobes * (0.75 + 0.25 * fbm(u * 15 + 4.3, 1.2, 2))
-          + 0.09 * (fbm(u * 28 + 2.1, 3.3, 2) - 0.5);
+        // Shallow irregular tear with soft rounded notches.
+        const lobes = Math.pow(Math.abs(Math.sin(u * Math.PI * 2 * 1.35 + 0.8)), 0.8);
+        fraction = 0.45 + 0.12 * lobes + 0.016 * (fbm(u * 11 + 4.3, 1.2, 2) - 0.5);
       } else {
-        // Wide layer peeled almost intact.
-        fraction = 0.63
-          + 0.16 * Math.sin(u * Math.PI * 2 * 0.9 + 0.5)
-          + 0.06 * Math.sin(u * Math.PI * 2 * 2.3 + 2.2)
-          + 0.04 * (fbm(u * 13 + 7.1, 2.6, 2) - 0.5);
+        // Broad, nearly intact layer being peeled away.
+        fraction = 0.64
+          + 0.04 * Math.sin(u * Math.PI * 2 * 0.85 + 0.5)
+          + 0.018 * Math.sin(u * Math.PI * 2 * 2.0 + 2.2)
+          + 0.012 * (fbm(u * 9 + 7.1, 2.6, 2) - 0.5);
       }
-      fractions.push(Math.max(0.2, Math.min(0.9, fraction)));
+      fractions.push(Math.max(0.3, Math.min(0.82, fraction)));
     }
 
     ctx.fillStyle = '#ffffff';
@@ -1194,50 +1198,24 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
       ctx.fillRect(x, cutY, 1, yBottom - cutY + 1);
     }
 
-    // Fine fibres reaching out beyond the silhouette.
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineCap = 'round';
-    const fibreCount = band === 3 ? 14 : 38;
-    for (let i = 0; i < fibreCount; i += 1) {
-      const x = hash2(i * 3.7 + band * 11.3, 1.1) * width;
-      const index = Math.min(width - 1, Math.max(0, Math.round(x)));
-      const cutY = yBottom - fractions[index] * bandHeight;
-      const startY = cutY + bandHeight * (0.07 + hash2(i * 2.3 + band, 4.1) * 0.12);
-      const maxLength = Math.max(2, cutY - yTop - 2);
-      const length = Math.min(
-        maxLength,
-        bandHeight * (band === 3 ? 0.11 : 0.17) * (0.5 + hash2(i * 5.3 + band * 3.1, 2.2)),
-      );
-      ctx.lineWidth = 0.8 + hash2(i * 7.1 + band, 3.3) * 1.3;
-      ctx.beginPath();
-      ctx.moveTo(x, startY);
-      ctx.quadraticCurveTo(
-        x + (hash2(i * 2.9 + band * 1.7, 4.4) - 0.5) * 8,
-        startY - length * 0.55,
-        x + (hash2(i * 4.3 + band * 2.1, 6.2) - 0.5) * 10,
-        Math.max(yTop + 1.5, startY - length),
-      );
-      ctx.stroke();
-    }
-
-    // Small gaps near the tips so the edge reads as layered paper.
+    // A few very short micro-nicks keep the contour from looking vector-perfect
+    // without turning the edge into fluffy fibres.
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, yTop, width, bandHeight);
     ctx.clip();
     ctx.fillStyle = '#000000';
-    const holeCount = band === 3 ? 10 : 24;
-    for (let i = 0; i < holeCount; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       const x = hash2(i * 4.7 + band * 9.1, 7.7) * width;
       const index = Math.min(width - 1, Math.max(0, Math.round(x)));
       const cutY = yBottom - fractions[index] * bandHeight;
-      const y = cutY + bandHeight * (0.07 + hash2(i * 3.3 + band, 1.5) * 0.17);
+      const y = cutY + bandHeight * (0.06 + hash2(i * 3.3 + band, 1.5) * 0.09);
       ctx.beginPath();
       ctx.ellipse(
         x,
         y,
-        0.9 + hash2(i * 2.2 + band, 5.5) * 2.3,
-        1.5 + hash2(i * 6.1 + band * 2.3, 2.8) * 3.4,
+        1.4 + hash2(i * 2.2 + band, 5.5) * 1.2,
+        2.2 + hash2(i * 6.1 + band * 2.3, 2.8) * 2.2,
         hash2(i * 1.7, 4.9) * Math.PI,
         0,
         Math.PI * 2,
@@ -3008,7 +2986,7 @@ export class GameView {
       uniforms: {
         uTime: { value: this.holoTime },
         uOpacity: { value: 1 },
-        uStrength: { value: 0.78 },
+        uStrength: { value: 0.9 },
         uNormalOffset: { value: options.normalOffset },
       },
       vertexShader: `
@@ -3045,11 +3023,11 @@ export class GameView {
           );
           // Bright pastel hologram: never darker than the wrapper, so it
           // tints/sheens instead of turning into muddy bald patches.
-          vec3 pastel = mix(vec3(0.93, 0.95, 1.0), rainbow, 0.34);
-          vec3 tint = mix(vec3(0.72, 0.92, 1.0), vec3(0.95, 0.8, 1.0), band2);
-          vec3 color = mix(pastel, tint, 0.35);
+          vec3 pastel = mix(vec3(0.97, 0.98, 1.0), rainbow, 0.36);
+          vec3 tint = mix(vec3(0.8, 0.95, 1.0), vec3(0.98, 0.85, 1.0), band2);
+          vec3 color = mix(pastel, tint, 0.36);
           float alpha = uStrength * uOpacity
-            * (0.075 + 0.27 * pow(band, 1.7))
+            * (0.09 + 0.31 * pow(band, 1.7))
             * (0.85 + 0.3 * (1.0 - facing));
           gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.7));
           #include <colorspace_fragment>
@@ -5071,8 +5049,8 @@ export class GameView {
     ctx.clearRect(0, 0, cw, ch);
 
     // Shift right and down on screen (solver y grows up, canvas y grows down).
-    const offsetX = (0.038 / width) * cw;
-    const offsetY = (0.03 / height) * ch;
+    const offsetX = (0.055 / width) * cw;
+    const offsetY = (0.045 / height) * ch;
     ctx.save();
     if (typeof ctx.filter === 'string') {
       // Almost unblurred polygon silhouette: just enough edge softness to
@@ -5203,7 +5181,7 @@ export class GameView {
     if (cached) return cached;
     const map = createPatternedMap(base.image as HTMLCanvasElement, pattern, wrapColor, darkInk);
     this.wrapperMaps.set(key, map);
-    while (this.wrapperMaps.size > 64) {
+    while (this.wrapperMaps.size > 24) {
       const oldestKey = this.wrapperMaps.keys().next().value;
       if (oldestKey === undefined) break;
       const oldest = this.wrapperMaps.get(oldestKey);
@@ -5688,7 +5666,7 @@ export class GameView {
       solver.config.width / Math.max(1, solver.cols - 1),
       solver.config.height / Math.max(1, solver.rows - 1),
     );
-    const baseWidth = Math.max(0.02, Math.min(0.06, cell * 0.5));
+    const baseWidth = Math.max(0.018, Math.min(0.045, cell * 0.4));
 
     for (let edgeIndex = 0; edgeIndex < this.fringeEdges.length; edgeIndex += 1) {
       const edge = this.fringeEdges[edgeIndex];
@@ -5717,13 +5695,13 @@ export class GameView {
         FRINGE_STYLES - 1,
         Math.floor(hash2(seed * 1.93 + 4.1, 5.7) * FRINGE_STYLES),
       );
-      const waveFreq = 1.0 + hash2(seed * 2.7 + 2.2, 4.9) * (style === 2 ? 1.25 : 1.05);
+      const waveFreq = 0.85 + hash2(seed * 2.7 + 2.2, 4.9) * (style === 2 ? 0.9 : 0.8);
       const wavePhase = hash2(seed * 2.3 + 1.1, 8.1) * Math.PI * 2;
-      const skewFreq = 0.8 + hash2(seed * 3.1 + 4.4, 7.2) * 1.4;
+      const skewFreq = 0.7 + hash2(seed * 3.1 + 4.4, 7.2) * 0.8;
       const skewPhase = hash2(seed * 1.7 + 6.3, 2.4) * Math.PI * 2;
-      const amplitude = style === 0 ? 0.36 : style === 1 ? 0.62 : style === 2 ? 0.58 : 0.46;
-      const baseReach = style === 0 ? 0.74 : style === 1 ? 0.95 : style === 2 ? 0.82 : 1.36;
-      const curl = (edge.dangling ? 0.038 : 0.014) + (style === 3 ? 0.008 : 0);
+      const amplitude = style === 0 ? 0.14 : style === 1 ? 0.22 : style === 2 ? 0.22 : 0.16;
+      const baseReach = style === 0 ? 0.56 : style === 1 ? 0.7 : style === 2 ? 0.64 : 0.9;
+      const curl = (edge.dangling ? 0.016 : 0.006) + (style === 3 ? 0.004 : 0);
       const repeats = Math.max(1, Math.round(length / 0.075));
       const vBase = (style + 0.02) / FRINGE_STYLES;
       const vSpan = 0.96 / FRINGE_STYLES;
@@ -5736,15 +5714,15 @@ export class GameView {
         const waveB = Math.sin(along * Math.PI * 2 * (waveFreq * 0.47 + 0.6) + wavePhase * 1.7);
         const crinkle = hash2(edgeIndex * 1.37 + along * 7.3 + seed, 4.7) - 0.5;
         const reach = baseWidth * Math.max(
-          0.26,
-          baseReach + amplitude * waveA + amplitude * 0.32 * waveB + 0.22 * crinkle,
+          0.36,
+          baseReach + amplitude * waveA + amplitude * 0.3 * waveB + 0.1 * crinkle,
         );
         const skew = baseWidth * (
-          0.8 * Math.sin(along * Math.PI * 2 * skewFreq + skewPhase)
-          + 0.9 * (hash2(edgeIndex * 1.93 + along * 9.7 + seed, 6.3) - 0.5)
+          0.38 * Math.sin(along * Math.PI * 2 * skewFreq + skewPhase)
+          + 0.42 * (hash2(edgeIndex * 1.93 + along * 9.7 + seed, 6.3) - 0.5)
         ) * (0.35 + 0.65 * along);
         const lateralWave = (style === 1 || style === 3)
-          ? Math.sin(along * Math.PI * 2 * (waveFreq * 0.8 + 0.4) + skewPhase * 0.8) * baseWidth * 0.3
+          ? Math.sin(along * Math.PI * 2 * (waveFreq * 0.8 + 0.4) + skewPhase * 0.8) * baseWidth * 0.12
           : 0;
         const edgeStrain = na.strain + (nb.strain - na.strain) * along;
 
@@ -5755,9 +5733,9 @@ export class GameView {
           const x = baseX + nx * distance + tx * lateral;
           const y = baseY + ny * distance + ty * lateral;
           const mapped = this.mapSheetPoint(x, y, edgeStrain, edge.dangling);
-          const curlNoise = 0.72
-            + 0.32 * Math.sin(along * Math.PI * 2 * (waveFreq * 0.6 + 0.5) + wavePhase * 1.3);
-          const z = mapped.z + 0.0012 + curl * cross * cross * curlNoise;
+          const curlNoise = 0.88
+            + 0.12 * Math.sin(along * Math.PI * 2 * (waveFreq * 0.6 + 0.5) + wavePhase * 1.3);
+          const z = mapped.z + 0.0008 + curl * cross * cross * curlNoise;
           const vertex = edgeIndex * (FRINGE_SEGMENTS + 1) * FRINGE_RINGS
             + alongIndex * FRINGE_RINGS
             + crossIndex;
