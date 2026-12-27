@@ -304,6 +304,40 @@ function fbm(x: number, y: number, octaves = 4): number {
   return sum / norm;
 }
 
+function pointInTriangle2D(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+): boolean {
+  const d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+  const d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+  const d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+  const hasNegative = d1 < 0 || d2 < 0 || d3 < 0;
+  const hasPositive = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(hasNegative && hasPositive);
+}
+
+function isSheetPointCovered(solver: Solver2D, x: number, y: number): boolean {
+  for (const triangle of solver.triangles) {
+    const a = solver.nodes[triangle.a];
+    const b = solver.nodes[triangle.b];
+    const c = solver.nodes[triangle.c];
+    if (!solver.links[triangle.ab].alive
+      || !solver.links[triangle.bc].alive
+      || !solver.links[triangle.ca].alive) continue;
+    if (!(a.active || a.dangling)
+      || !(b.active || b.dangling)
+      || !(c.active || c.dangling)) continue;
+    if (pointInTriangle2D(x, y, a.x, a.y, b.x, b.y, c.x, c.y)) return true;
+  }
+  return false;
+}
+
 function makeGrayTexture(
   size: number,
   sampler: (u: number, v: number) => number,
@@ -775,6 +809,7 @@ interface WallCardLink {
   alive: boolean;
   weak: boolean;
   tearGap: number;
+  damage: number;
 }
 
 interface WallCardState {
@@ -1195,9 +1230,8 @@ export class GameView {
     phase: number;
     rotation: number;
     spin: number;
-    nodeIndex: number;
-    u: number;
-    v: number;
+    anchorX: number;
+    anchorY: number;
   }> = [];
   private shimmerLevel = 0.3;
   private shimmerAccumulator = 0;
@@ -1716,6 +1750,7 @@ export class GameView {
         alive: true,
         weak: false,
         tearGap: 0,
+        damage: 0,
       });
     };
     for (let region = 0; region < 3; region += 1) {
@@ -1749,7 +1784,8 @@ export class GameView {
           rest: 0,
           alive: true,
           weak: true,
-          tearGap: 0.022 + Math.random() * 0.032,
+          tearGap: 0.045 + Math.random() * 0.05,
+          damage: 0,
         });
       }
     }
@@ -1942,10 +1978,17 @@ export class GameView {
           link.alive = false;
           continue;
         }
+        if (gap > 0.009) {
+          link.damage += (gap - 0.009) * 7.2;
+          if (link.damage >= 1) {
+            link.alive = false;
+            continue;
+          }
+        }
         if (gap > 1e-6) {
           const aFree = !card.pinned[a];
           const bFree = !card.pinned[b];
-          const share = aFree && bFree ? 0.4 : aFree || bFree ? 0.7 : 0;
+          const share = aFree && bFree ? 0.22 : aFree || bFree ? 0.28 : 0;
           if (share === 0) continue;
           if (aFree) {
             card.x[a] += dx * share;
@@ -2033,7 +2076,10 @@ export class GameView {
     if (this.wallTearOpen && this.wallCard) {
       this.wallCard.grabbed.fill(0);
       for (const link of this.wallCard.links) {
-        if (link.weak) link.alive = true;
+        if (link.weak) {
+          link.alive = true;
+          link.damage = 0;
+        }
       }
       this.wallCardActive = false;
     }
@@ -2308,7 +2354,10 @@ export class GameView {
             card.py[i] = card.y[i];
             card.pz[i] = card.z[i];
           }
-          for (const link of card.links) link.alive = true;
+          for (const link of card.links) {
+            link.alive = true;
+            link.damage = 0;
+          }
           this.updateWallCardGeometry(card);
           this.wallMode = 'idle';
           this.wallT = 0;
@@ -4673,20 +4722,24 @@ export class GameView {
     glint.phase = Math.random() * Math.PI * 2;
     glint.rotation = Math.random() * Math.PI * 2;
     glint.spin = (Math.random() - 0.5) * 0.32;
-    glint.u = Math.random();
-    glint.v = Math.random();
-    glint.nodeIndex = -1;
     const solver = this.wrapperSolver;
-    if (solver && solver.nodeCount > 0) {
-      for (let attempt = 0; attempt < 8; attempt += 1) {
-        const candidate = Math.floor(Math.random() * solver.nodeCount);
-        const node = solver.nodes[candidate];
-        if (node.active || node.dangling) {
-          glint.nodeIndex = candidate;
+    const width = solver?.config.width ?? this.gift?.box.width ?? 2.05;
+    const height = solver?.config.height ?? this.gift?.box.height ?? 1.55;
+    let anchorX = (Math.random() - 0.5) * width * 0.9;
+    let anchorY = (Math.random() - 0.5) * height * 0.9;
+    if (solver) {
+      for (let attempt = 0; attempt < 24; attempt += 1) {
+        const cx = (Math.random() - 0.5) * width * 0.92;
+        const cy = (Math.random() - 0.5) * height * 0.92;
+        if (isSheetPointCovered(solver, cx, cy)) {
+          anchorX = cx;
+          anchorY = cy;
           break;
         }
       }
     }
+    glint.anchorX = anchorX;
+    glint.anchorY = anchorY;
     glint.material.opacity = 0;
     glint.sprite.visible = false;
   }
@@ -4717,9 +4770,8 @@ export class GameView {
         phase: 0,
         rotation: 0,
         spin: 0,
-        nodeIndex: -1,
-        u: Math.random(),
-        v: Math.random(),
+        anchorX: 0,
+        anchorY: 0,
       });
       this.spawnShimmerGlint(index, true);
     }
@@ -4741,8 +4793,6 @@ export class GameView {
     const solver = this.wrapperSolver;
     const wrapperVisible = Boolean(this.wrapperMesh?.visible && this.wrapperMapping && solver);
     const opacityScale = wrapperVisible ? (this.wrapperMaterial?.opacity ?? 1) : 0.85;
-    const width = solver?.config.width ?? this.gift?.box.width ?? 2.05;
-    const height = solver?.config.height ?? this.gift?.box.height ?? 1.55;
     const levelBoost = 0.35 + this.shimmerLevel * 0.9;
     const aspect = this.camera.aspect;
     const visibleHeight = 2
@@ -4767,37 +4817,16 @@ export class GameView {
         continue;
       }
 
-      let valid = false;
-      let px = 0;
-      let py = 0;
-      let pz = 0.04;
-      if (wrapperVisible && solver && glint.nodeIndex >= 0 && glint.nodeIndex < solver.nodeCount) {
-        const node = solver.nodes[glint.nodeIndex];
-        if (node.active || node.dangling) {
-          const mapped = this.mapSheetPoint(node.x, node.y, node.strain, node.dangling);
-          px = mapped.x;
-          py = mapped.y;
-          pz = mapped.z + 0.014;
-          valid = true;
-        }
+      // Sparkles stay fixed on the packaging plane (do not ride the deforming
+      // wrapper) and disappear as soon as wrapping no longer covers that spot.
+      if (wrapperVisible && solver && !isSheetPointCovered(solver, glint.anchorX, glint.anchorY)) {
+        glint.sprite.visible = false;
+        glint.age = glint.life;
+        continue;
       }
-      if (!valid) {
-        if (wrapperVisible && solver) {
-          const mapped = this.mapSheetPoint(
-            (glint.u - 0.5) * width,
-            (glint.v - 0.5) * height,
-            0,
-            false,
-          );
-          px = mapped.x;
-          py = mapped.y;
-          pz = mapped.z + 0.014;
-        } else {
-          px = (glint.u - 0.5) * width;
-          py = BOX_Y + (glint.v - 0.5) * height;
-          pz = 0.03;
-        }
-      }
+      const px = glint.anchorX;
+      const py = BOX_Y + glint.anchorY;
+      const pz = wrapperVisible ? 0.032 : 0.03;
 
       this.shimmerWorld.set(px, py, pz).applyMatrix4(this.stage.matrixWorld);
       // Project the surface anchor into screen space and draw the glint in a
