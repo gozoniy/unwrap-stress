@@ -9,7 +9,7 @@ import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
 const FILM_Z = 0.0005;
-const UNDERLAYER_Z = -0.0015;
+const UNDERLAYER_Z = -0.008;
 const LID_Z = -0.014;
 const LID_LIFT = 0.06;
 const INNER_INSET = 0.018;
@@ -203,13 +203,19 @@ function applyWorldUv(geometry: THREE.BufferGeometry): void {
   uv.needsUpdate = true;
 }
 
-function applyBoxWallUv(
+type WallFace = 'top' | 'bottom' | 'left' | 'right' | 'back';
+
+function applyBoxWrapUv(
   geometry: THREE.BufferGeometry,
   x: number,
   y: number,
-  _z: number,
-  rx = 0,
-  ry = 0,
+  z: number,
+  rx: number,
+  ry: number,
+  face: WallFace,
+  boxWidth: number,
+  boxHeight: number,
+  boxDepth: number,
 ): void {
   const position = geometry.getAttribute('position');
   const uv = geometry.getAttribute('uv');
@@ -218,11 +224,28 @@ function applyBoxWallUv(
   const vertex = new THREE.Vector3();
   for (let i = 0; i < position.count; i += 1) {
     vertex.set(position.getX(i), position.getY(i), position.getZ(i)).applyEuler(euler);
-    uv.setXY(
-      i,
-      0.5 + (vertex.x + x) / UV_SPAN_X,
-      0.5 + (vertex.y + y) / UV_SPAN_Y,
-    );
+    const localX = vertex.x + x;
+    const localY = vertex.y + y;
+    const localZ = vertex.z + z;
+    // Unfold the side walls outward from the front face so the printed
+    // pattern continues across the fold instead of stretching a single line.
+    let ux = localX;
+    let vy = localY;
+    if (face === 'top') {
+      vy = boxHeight / 2 - localZ;
+    } else if (face === 'bottom') {
+      vy = -boxHeight / 2 + localZ;
+    } else if (face === 'left') {
+      ux = -boxWidth / 2 + localZ;
+    } else if (face === 'right') {
+      ux = boxWidth / 2 - localZ;
+    } else if (face === 'back') {
+      ux = localX;
+      vy = localY;
+    }
+    // Keep the depth argument in the signature for clarity across all faces.
+    void boxDepth;
+    uv.setXY(i, 0.5 + ux / UV_SPAN_X, 0.5 + vy / UV_SPAN_Y);
   }
   uv.needsUpdate = true;
 }
@@ -453,8 +476,8 @@ function makeGrayTexture(
   }
   ctx.putImageData(image, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 4;
   if (colorSpace) texture.colorSpace = colorSpace;
   return texture;
@@ -806,8 +829,8 @@ function createPatternedMap(
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 4;
   return texture;
 }
@@ -1473,7 +1496,6 @@ export class GameView {
   private gift: GiftSpec | null = null;
   private boxRoot: THREE.Group | null = null;
   private innerPreview: THREE.Group | null = null;
-  private innerPreviewHoloMaterial: THREE.ShaderMaterial | null = null;
   private itemGroup: THREE.Group | null = null;
   private itemTilt: THREE.Group | null = null;
   private itemIsPainting = false;
@@ -1481,13 +1503,6 @@ export class GameView {
   private frontPanelMaterial: THREE.MeshStandardMaterial | null = null;
   private underlayerMesh: THREE.Mesh | null = null;
   private underlayerMaterial: THREE.MeshStandardMaterial | null = null;
-  private underlayerHoloMesh: THREE.Mesh | null = null;
-  private underlayerHoloMaterial: THREE.ShaderMaterial | null = null;
-  private underlayerGeometry: THREE.BufferGeometry | null = null;
-  private underlayerSolver: Solver2D | null = null;
-  private underlayerMapping: WrapperMapping | null = null;
-  private underlayerPalette: Palette | null = null;
-  private underlayerIndexVersion = -1;
   private snowDynamicSolver: Solver2D | null = null;
   private snowNodeLastX: Float32Array | null = null;
   private snowNodeLastY: Float32Array | null = null;
@@ -1541,9 +1556,7 @@ export class GameView {
   private wallCardBreakTimer = 0;
 
   private wrapperMesh: THREE.Mesh | null = null;
-  private wrapperHoloMesh: THREE.Mesh | null = null;
-  private wrapperHoloMaterial: THREE.ShaderMaterial | null = null;
-  private readonly holoMaterials: THREE.ShaderMaterial[] = [];
+  private readonly holoTimeUniforms: Array<{ value: number }> = [];
   private holoTime = 0;
   private wrapperGeometry: THREE.BufferGeometry | null = null;
   private wrapperMaterial: THREE.MeshStandardMaterial | null = null;
@@ -1641,6 +1654,7 @@ export class GameView {
   private wrapperPreset: WrapperPreset | null = null;
   private wrapperPattern: WrapperPattern = 'plain';
   private wrapperPatternShift: [number, number] = [0, 0];
+  private wrapperCreaseSeed = 0.35;
   private ribbonMode: 'gone' | 'idle' | 'dragging' | 'returning' | 'torn' = 'gone';
   private ribbonT = 0;
   private readonly ribbonOffset = new THREE.Vector2();
@@ -1879,8 +1893,6 @@ export class GameView {
     if (this.itemGroup) this.itemGroup.visible = false;
     if (this.innerPreview) this.innerPreview.visible = false;
     this.innerPreview = null;
-    this.unregisterHoloMaterial(this.innerPreviewHoloMaterial);
-    this.innerPreviewHoloMaterial = null;
     this.boxRoot = null;
     this.itemGroup = null;
     this.itemTilt = null;
@@ -2051,20 +2063,15 @@ export class GameView {
       bumpMap: Boolean(material.bumpMap),
       colorMap: Boolean(material.map),
     };
+    this.attachHoloToMaterial(material, 0.9);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.renderOrder = 3;
     this.stage.add(mesh);
-    const wrapperHolo = this.createHoloOverlay(geometry, {
-      normalOffset: 0.0025,
-      depthTest: false,
-    });
 
     this.wrapperMesh = mesh;
-    this.wrapperHoloMesh = wrapperHolo.mesh;
-    this.wrapperHoloMaterial = wrapperHolo.material;
     this.wrapperGeometry = geometry;
     this.wrapperMaterial = material;
     this.wrapperMapping = preset.mapping;
@@ -2072,6 +2079,8 @@ export class GameView {
     this.wrapperPreset = preset;
     this.wrapperPattern = spec.pattern;
     this.wrapperPatternShift = spec.patternShift ?? [0, 0];
+    this.wrapperCreaseSeed = (((spec.patternShift?.[0] ?? 0.17) * 6.283)
+      + ((spec.patternShift?.[1] ?? 0.36) * 4.712)) % 6.283;
     this.wrapperSolver = solver;
     this.wrapperIndexVersion = solver.geometryVersion;
     this.fringeEdges = [];
@@ -2804,12 +2813,11 @@ export class GameView {
     this.kick(0.9);
   }
 
-  triggerSnap(events: BreakEvent[], layer: 'top' | 'under' = 'top'): void {
+  triggerSnap(events: BreakEvent[]): void {
     if (events.length === 0) return;
-    const isUnder = layer === 'under';
-    const color = (isUnder ? this.underlayerPalette?.wrap : this.wrapperPalette?.wrap) ?? 0xffffff;
+    const color = this.wrapperPalette?.wrap ?? 0xffffff;
     const sample = events.slice(0, 4);
-    const solver = isUnder ? this.underlayerSolver : this.wrapperSolver;
+    const solver = this.wrapperSolver;
     const grabNode = solver && solver.grabIndex !== null ? solver.nodes[solver.grabIndex] : null;
 
     // Snow melts away exactly where the wrapping tears open.
@@ -2829,11 +2837,7 @@ export class GameView {
     }
 
     for (const event of sample) {
-      const mapping = isUnder ? this.underlayerMapping : this.wrapperMapping;
-      const eventSolver = isUnder ? this.underlayerSolver : this.wrapperSolver;
-      const mapped = mapping && eventSolver
-        ? this.mapSheetPointFor(event.x, event.y, 0, false, mapping, eventSolver, isUnder ? UNDERLAYER_Z : FILM_Z)
-        : this.mapSheetPoint(event.x, event.y, 0);
+      const mapped = this.mapSheetPoint(event.x, event.y, 0);
       const world = this.worldPoint.set(mapped.x, mapped.y, mapped.z + 0.02).applyMatrix4(this.stage.matrixWorld);
       let dirX = Math.cos(Math.random() * Math.PI * 2);
       let dirY = Math.sin(Math.random() * Math.PI * 2);
@@ -2855,8 +2859,8 @@ export class GameView {
   update(dt: number): void {
     this.kickTime += dt;
     this.holoTime += dt;
-    for (const material of this.holoMaterials) {
-      material.uniforms.uTime.value = this.holoTime;
+    for (const uniform of this.holoTimeUniforms) {
+      uniform.value = this.holoTime;
     }
     this.particles.update(dt);
 
@@ -2867,7 +2871,6 @@ export class GameView {
     this.updateSnow(dt);
     this.updateRibbon(dt);
     this.syncWrapper();
-    this.syncUnderlayer();
     this.updateWall(dt);
     const inspectBlend = 1 - Math.exp(-dt * 14);
     this.inspectYaw += (this.targetInspectYaw - this.inspectYaw) * inspectBlend;
@@ -2991,10 +2994,8 @@ export class GameView {
     this.wrapperMaterial.opacity = opacity;
     if (this.fringeMaterial) this.fringeMaterial.opacity = opacity;
     if (this.wrapperShadowMaterial) this.wrapperShadowMaterial.opacity = opacity;
-    if (this.wrapperHoloMaterial) this.wrapperHoloMaterial.uniforms.uOpacity.value = opacity;
     if (t >= 1) {
       this.wrapperMesh.visible = false;
-      if (this.wrapperHoloMesh) this.wrapperHoloMesh.visible = false;
       if (this.fringeMesh) this.fringeMesh.visible = false;
       if (this.wrapperShadowMesh) this.wrapperShadowMesh.visible = false;
       this.wrapperFadeActive = false;
@@ -3129,236 +3130,97 @@ export class GameView {
     this.itemGroup.rotation.x = basePitch + this.inspectPitch;
   }
 
-  private createHoloOverlay(
-    geometry: THREE.BufferGeometry,
-    options: {
-      normalOffset: number;
-      depthTest?: boolean;
-      parent?: THREE.Object3D;
-      zOffset?: number;
-    },
-  ): {
-    mesh: THREE.Mesh;
-    material: THREE.ShaderMaterial;
-  } {
-    const material = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: this.holoTime },
-        uOpacity: { value: 1 },
-        uStrength: { value: 0.9 },
-        uNormalOffset: { value: options.normalOffset },
-      },
-      vertexShader: `
-        uniform float uNormalOffset;
-        varying vec2 vHoloUv;
-        varying vec3 vHoloNormal;
-        varying vec3 vHoloViewDir;
-        void main() {
+  private attachHoloToMaterial(
+    material: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
+    strength: number,
+  ): void {
+    const timeUniform = { value: this.holoTime };
+    this.holoTimeUniforms.push(timeUniform);
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uHoloTime = timeUniform;
+      shader.uniforms.uHoloStrength = { value: strength };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec2 vHoloUv;
+          varying vec3 vHoloWorldNormal;
+          varying vec3 vHoloWorldView;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
           vHoloUv = uv;
-          vec3 lifted = position + normalize(normal) * uNormalOffset;
-          vec4 mvPosition = modelViewMatrix * vec4(lifted, 1.0);
-          vHoloNormal = normalize(normalMatrix * normal);
-          vHoloViewDir = normalize(-mvPosition.xyz);
-          gl_Position = projectionMatrix * mvPosition;
-        }
-      `,
-      fragmentShader: `
-        uniform float uTime;
-        uniform float uOpacity;
-        uniform float uStrength;
-        varying vec2 vHoloUv;
-        varying vec3 vHoloNormal;
-        varying vec3 vHoloViewDir;
-        void main() {
-          vec3 n = normalize(vHoloNormal);
-          vec3 v = normalize(vHoloViewDir);
-          float facing = clamp(dot(n, v), 0.0, 1.0);
-          float diagonal = vHoloUv.x * 0.62 - vHoloUv.y * 0.46;
-          float shift = diagonal + (1.0 - facing) * 0.5 + uTime * 0.012;
-          float band = 0.5 + 0.5 * sin((shift * 0.95 + 0.12) * 6.2831853);
-          float band2 = 0.5 + 0.5 * sin((shift * 1.55 - 0.2) * 6.2831853);
-          vec3 rainbow = 0.5 + 0.5 * cos(
-            6.2831853 * (vec3(0.0, 0.33, 0.67) + shift * 1.15 + facing * 0.35)
-          );
-          // Bright pastel hologram: never darker than the wrapper, so it
-          // tints/sheens instead of turning into muddy bald patches.
-          vec3 pastel = mix(vec3(0.97, 0.98, 1.0), rainbow, 0.36);
-          vec3 tint = mix(vec3(0.8, 0.95, 1.0), vec3(0.98, 0.85, 1.0), band2);
-          vec3 color = mix(pastel, tint, 0.36);
-          float alpha = uStrength * uOpacity
-            * (0.09 + 0.31 * pow(band, 1.7))
-            * (0.85 + 0.3 * (1.0 - facing));
-          gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.7));
-          #include <colorspace_fragment>
-        }
-      `,
-      transparent: true,
-      depthWrite: false,
-      depthTest: options.depthTest ?? true,
-      blending: THREE.NormalBlending,
-      toneMapped: false,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 3.5;
-    if (options.parent) {
-      options.parent.add(mesh);
-    } else {
-      mesh.position.z = options.zOffset ?? 0;
-      this.stage.add(mesh);
-    }
-    this.holoMaterials.push(material);
-    return { mesh, material };
+          vHoloWorldNormal = normalize(mat3(modelMatrix) * normal);
+          vHoloWorldView = normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz);`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uHoloTime;
+          uniform float uHoloStrength;
+          varying vec2 vHoloUv;
+          varying vec3 vHoloWorldNormal;
+          varying vec3 vHoloWorldView;`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `{
+            float holoFacing = clamp(dot(normalize(vHoloWorldNormal), normalize(vHoloWorldView)), 0.0, 1.0);
+            float holoDiagonal = vHoloUv.x * 0.62 - vHoloUv.y * 0.46;
+            float holoShift = holoDiagonal + (1.0 - holoFacing) * 0.5 + uHoloTime * 0.012;
+            float holoBand = 0.5 + 0.5 * sin((holoShift * 0.95 + 0.12) * 6.2831853);
+            float holoBand2 = 0.5 + 0.5 * sin((holoShift * 1.55 - 0.2) * 6.2831853);
+            vec3 holoRainbow = 0.5 + 0.5 * cos(
+              6.2831853 * (vec3(0.0, 0.33, 0.67) + holoShift * 1.15 + holoFacing * 0.35)
+            );
+            vec3 holoColor = mix(
+              mix(vec3(0.97, 0.98, 1.0), holoRainbow, 0.36),
+              mix(vec3(0.8, 0.95, 1.0), vec3(0.98, 0.85, 1.0), holoBand2),
+              0.36
+            );
+            float holoAlpha = uHoloStrength
+              * (0.09 + 0.31 * pow(holoBand, 1.7))
+              * (0.85 + 0.3 * (1.0 - holoFacing));
+            outgoingLight = mix(outgoingLight, holoColor, clamp(holoAlpha, 0.0, 0.7));
+          }
+          #include <opaque_fragment>`,
+        );
+    };
+    material.customProgramCacheKey = () => 'holo-cover-v1';
+    material.needsUpdate = true;
   }
 
-  private disposeHoloOverlay(mesh: THREE.Mesh | null, material: THREE.ShaderMaterial | null): void {
-    if (mesh) this.stage.remove(mesh);
-    if (material) {
-      const index = this.holoMaterials.indexOf(material);
-      if (index >= 0) this.holoMaterials.splice(index, 1);
-      material.dispose();
-    }
-  }
-
-  private unregisterHoloMaterial(material: THREE.ShaderMaterial | null): void {
-    if (!material) return;
-    const index = this.holoMaterials.indexOf(material);
-    if (index >= 0) this.holoMaterials.splice(index, 1);
-  }
-
-  setUnderlayer(spec: WrapperSpec | null, solver?: Solver2D | null): void {
+  setUnderlayer(spec: WrapperSpec | null): void {
     this.clearUnderlayer();
     if (!spec || !this.gift) return;
     const preset = PRESETS[spec.presetId];
-    this.underlayerPalette = spec.palette;
-    if (!solver) {
-      const material = this.createCoverMaterial(preset, spec.palette, {
-        transparent: false,
-        vertexColors: false,
-        side: THREE.FrontSide,
-      }, spec.pattern, spec.patternShift);
-      const underlayerGeometry = new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height);
-      applyWorldUv(underlayerGeometry);
-      const mesh = new THREE.Mesh(underlayerGeometry, material);
-      mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
-      mesh.receiveShadow = true;
-      this.stage.add(mesh);
-      this.underlayerMesh = mesh;
-      this.underlayerMaterial = material;
-      this.underlayerGeometry = underlayerGeometry;
-      const holo = this.createHoloOverlay(underlayerGeometry, {
-        normalOffset: 0.0009,
-        depthTest: false,
-        zOffset: UNDERLAYER_Z,
-      });
-      holo.mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
-      this.underlayerHoloMesh = holo.mesh;
-      this.underlayerHoloMaterial = holo.material;
-      return;
-    }
-
-    const nodeCount = solver.nodeCount;
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute(
-      'position',
-      new THREE.BufferAttribute(new Float32Array(nodeCount * 3), 3).setUsage(THREE.DynamicDrawUsage),
-    );
-    geometry.setAttribute(
-      'normal',
-      new THREE.BufferAttribute(new Float32Array(nodeCount * 3), 3).setUsage(THREE.DynamicDrawUsage),
-    );
-    geometry.setAttribute(
-      'color',
-      new THREE.BufferAttribute(new Float32Array(nodeCount * 3), 3).setUsage(THREE.DynamicDrawUsage),
-    );
-    const uvs = new Float32Array(nodeCount * 2);
-    for (let i = 0; i < nodeCount; i += 1) {
-      const col = i % solver.cols;
-      const row = Math.floor(i / solver.cols);
-      const restX = (col / (solver.cols - 1) - 0.5) * solver.config.width;
-      const restY = (0.5 - row / (solver.rows - 1)) * solver.config.height;
-      uvs[i * 2] = 0.5 + restX / UV_SPAN_X;
-      uvs[i * 2 + 1] = 0.5 + restY / UV_SPAN_Y;
-    }
-    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geometry.setIndex(solver.visibleTriangleIndices());
     const material = this.createCoverMaterial(preset, spec.palette, {
-      transparent: true,
-      vertexColors: true,
-      side: THREE.DoubleSide,
+      transparent: false,
+      vertexColors: false,
+      side: THREE.FrontSide,
     }, spec.pattern, spec.patternShift);
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.frustumCulled = false;
+    this.attachHoloToMaterial(material, 0.85);
+    const underlayerGeometry = new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height);
+    applyWorldUv(underlayerGeometry);
+    const mesh = new THREE.Mesh(underlayerGeometry, material);
+    mesh.position.set(0, BOX_Y, UNDERLAYER_Z);
     mesh.receiveShadow = true;
     mesh.renderOrder = 2.4;
     this.stage.add(mesh);
     this.underlayerMesh = mesh;
     this.underlayerMaterial = material;
-    this.underlayerGeometry = geometry;
-    this.underlayerSolver = solver;
-    this.underlayerMapping = preset.mapping;
-    this.underlayerIndexVersion = -1;
-    const holo = this.createHoloOverlay(geometry, {
-      normalOffset: 0.0008,
-      depthTest: true,
-    });
-    holo.mesh.renderOrder = 3.4;
-    this.underlayerHoloMesh = holo.mesh;
-    this.underlayerHoloMaterial = holo.material;
-    this.syncUnderlayer();
   }
 
   private clearUnderlayer(): void {
-    this.disposeHoloOverlay(this.underlayerHoloMesh, this.underlayerHoloMaterial);
-    this.underlayerHoloMesh = null;
-    this.underlayerHoloMaterial = null;
-    if (this.underlayerMesh) this.stage.remove(this.underlayerMesh);
-    const geometry = this.underlayerGeometry ?? this.underlayerMesh?.geometry ?? null;
-    if (geometry) geometry.dispose();
+    if (this.underlayerMesh) {
+      this.stage.remove(this.underlayerMesh);
+      this.underlayerMesh.geometry.dispose();
+    }
     if (this.underlayerMaterial) this.underlayerMaterial.dispose();
     this.underlayerMesh = null;
     this.underlayerMaterial = null;
-    this.underlayerGeometry = null;
-    this.underlayerSolver = null;
-    this.underlayerMapping = null;
-    this.underlayerPalette = null;
-    this.underlayerIndexVersion = -1;
-  }
-
-  private syncUnderlayer(): void {
-    const solver = this.underlayerSolver;
-    const geometry = this.underlayerGeometry;
-    const mapping = this.underlayerMapping;
-    if (!solver || !geometry || !mapping || !this.underlayerMesh) return;
-    if (solver.geometryVersion !== this.underlayerIndexVersion) {
-      geometry.setIndex(solver.visibleTriangleIndices());
-      this.underlayerIndexVersion = solver.geometryVersion;
-    }
-    const position = geometry.getAttribute('position') as THREE.BufferAttribute;
-    const color = geometry.getAttribute('color') as THREE.BufferAttribute;
-    for (let i = 0; i < solver.nodeCount; i += 1) {
-      const node = solver.nodes[i];
-      const mapped = this.mapSheetPointFor(
-        node.x,
-        node.y,
-        node.strain,
-        node.dangling,
-        mapping,
-        solver,
-        UNDERLAYER_Z,
-      );
-      position.setXYZ(i, mapped.x, mapped.y, mapped.z);
-      const tension = clamp01(node.strain / mapping.tensionRef);
-      const factor = 1 + tension * mapping.highlight;
-      color.setXYZ(i, factor, factor, factor);
-    }
-    position.needsUpdate = true;
-    color.needsUpdate = true;
-    geometry.computeVertexNormals();
   }
 
   unwrapBox(delay = 0): void {
@@ -3477,10 +3339,11 @@ export class GameView {
         x: number,
         y: number,
         z: number,
-        rx = 0,
-        ry = 0,
+        rx: number,
+        ry: number,
+        face: WallFace,
       ): void => {
-        applyBoxWallUv(geometry, x, y, z, rx, ry);
+        applyBoxWrapUv(geometry, x, y, z, rx, ry, face, w, h, shellDepth);
         applyBoxShadingGradient(geometry, x, y, z, rx, ry, shellDepth);
         const mesh = new THREE.Mesh(geometry, wrapMat);
         mesh.position.set(x, y, z);
@@ -3489,11 +3352,11 @@ export class GameView {
         mesh.receiveShadow = true;
         shell.add(mesh);
       };
-      addShellWall(new THREE.PlaneGeometry(w, shellDepth), 0, h / 2, -shellDepth / 2, -Math.PI / 2, 0);
-      addShellWall(new THREE.PlaneGeometry(w, shellDepth), 0, -h / 2, -shellDepth / 2, Math.PI / 2, 0);
-      addShellWall(new THREE.PlaneGeometry(shellDepth, h), -w / 2, 0, -shellDepth / 2, 0, -Math.PI / 2);
-      addShellWall(new THREE.PlaneGeometry(shellDepth, h), w / 2, 0, -shellDepth / 2, 0, Math.PI / 2);
-      addShellWall(new THREE.PlaneGeometry(w, h), 0, 0, -shellDepth, 0, Math.PI);
+      addShellWall(new THREE.PlaneGeometry(w, shellDepth), 0, h / 2, -shellDepth / 2, -Math.PI / 2, 0, 'top');
+      addShellWall(new THREE.PlaneGeometry(w, shellDepth), 0, -h / 2, -shellDepth / 2, Math.PI / 2, 0, 'bottom');
+      addShellWall(new THREE.PlaneGeometry(shellDepth, h), -w / 2, 0, -shellDepth / 2, 0, -Math.PI / 2, 'left');
+      addShellWall(new THREE.PlaneGeometry(shellDepth, h), w / 2, 0, -shellDepth / 2, 0, Math.PI / 2, 'right');
+      addShellWall(new THREE.PlaneGeometry(w, h), 0, 0, -shellDepth, 0, Math.PI, 'back');
       root.add(shell);
       this.boxlessShell = shell;
     } else {
@@ -3522,9 +3385,10 @@ export class GameView {
         rx = 0,
         ry = 0,
         cast = true,
+        wrapFace?: WallFace,
       ): THREE.Mesh => {
-        if (material === wrapMat) {
-          applyBoxWallUv(geometry, x, y, z, rx, ry);
+        if (material === wrapMat && wrapFace) {
+          applyBoxWrapUv(geometry, x, y, z, rx, ry, wrapFace, w, h, d);
           applyBoxShadingGradient(geometry, x, y, z, rx, ry, d);
         } else {
           applyWorldUv(geometry);
@@ -3538,11 +3402,11 @@ export class GameView {
         return mesh;
       };
 
-      addPlane(new THREE.PlaneGeometry(w, d), wrapMat, 0, h / 2, -d / 2, -Math.PI / 2, 0);
-      addPlane(new THREE.PlaneGeometry(w, d), wrapMat, 0, -h / 2, -d / 2, Math.PI / 2, 0);
-      addPlane(new THREE.PlaneGeometry(d, h), wrapMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2);
-      addPlane(new THREE.PlaneGeometry(d, h), wrapMat, w / 2, 0, -d / 2, 0, Math.PI / 2);
-      addPlane(new THREE.PlaneGeometry(w, h), wrapMat, 0, 0, -d, 0, Math.PI);
+      addPlane(new THREE.PlaneGeometry(w, d), wrapMat, 0, h / 2, -d / 2, -Math.PI / 2, 0, true, 'top');
+      addPlane(new THREE.PlaneGeometry(w, d), wrapMat, 0, -h / 2, -d / 2, Math.PI / 2, 0, true, 'bottom');
+      addPlane(new THREE.PlaneGeometry(d, h), wrapMat, -w / 2, 0, -d / 2, 0, -Math.PI / 2, true, 'left');
+      addPlane(new THREE.PlaneGeometry(d, h), wrapMat, w / 2, 0, -d / 2, 0, Math.PI / 2, true, 'right');
+      addPlane(new THREE.PlaneGeometry(w, h), wrapMat, 0, 0, -d, 0, Math.PI, true, 'back');
 
       // Permanent cardboard rim around the front opening: closes the wall
       // thickness so an opened or torn lid never reveals a see-through gap,
@@ -3660,6 +3524,7 @@ export class GameView {
         vertexColors: false,
         side: THREE.FrontSide,
       }, innerLayer.pattern, innerLayer.patternShift);
+      this.attachHoloToMaterial(innerMaterial, 0.86);
       const preview = new THREE.Group();
       const innerDepth = Math.min(inner.box.depth, Math.max(0.1, d - 2 * e - 0.025));
       const previewCenterZ = (LID_Z - d + e) / 2;
@@ -3669,11 +3534,6 @@ export class GameView {
       previewMesh.castShadow = true;
       previewMesh.receiveShadow = true;
       preview.add(previewMesh);
-      const previewHolo = this.createHoloOverlay(previewGeometry, {
-        normalOffset: 0.0025,
-        parent: preview,
-      });
-      this.innerPreviewHoloMaterial = previewHolo.material;
       if (inner.ribbon) {
         const previewFallback = defaultRibbonLookFor(inner.boxColor, inner.palette);
         const previewRibbonMaterial = this.createRibbonMaterial(
@@ -4788,19 +4648,38 @@ export class GameView {
       (row, _col, rows) => row === 0 || row === rows - 1,
     );
 
+    // The bow is deliberately a little imperfect: slightly tilted, unequal
+    // loops and tails, with a small offset knot.
+    const bowTilt = (Math.random() - 0.5) * 0.24;
+    const bowShiftX = (Math.random() - 0.5) * 0.022;
+    const bowShiftY = (Math.random() - 0.5) * 0.014;
+    const bowCos = Math.cos(bowTilt);
+    const bowSin = Math.sin(bowTilt);
+    const rotateBow = (x: number, y: number): [number, number] => [
+      x * bowCos - y * bowSin + bowShiftX,
+      x * bowSin + y * bowCos + bowShiftY,
+    ];
+    const loopLeftScale = 0.86 + Math.random() * 0.18;
+    const loopRightScale = 0.86 + Math.random() * 0.18;
+    const tailAsymmetry = (Math.random() - 0.5) * 0.18;
+
     // Bow loops are closed ribbon lattices anchored near the knot.
     const makeLoop = (sign: number): void => {
       const points: THREE.Vector3[] = [];
-      const cx = sign * 0.125 * bowScale;
-      const cy = 0.03 * bowScale;
-      const rx = 0.112 * bowScale;
-      const ry = 0.086 * bowScale;
+      const sideScale = sign < 0 ? loopLeftScale : loopRightScale;
+      const cx = sign * 0.125 * bowScale * sideScale + (sign < 0 ? -0.003 : 0.004);
+      const cy = 0.03 * bowScale + sign * 0.004 * bowScale;
+      const rx = 0.112 * bowScale * sideScale;
+      const ry = 0.086 * bowScale * (sign < 0 ? loopLeftScale : loopRightScale * 0.94 + 0.06);
       for (let i = 0; i < 10; i += 1) {
         const angle = (i / 10) * Math.PI * 2;
-        const x = cx + Math.cos(angle) * rx;
-        const y = cy + Math.sin(angle) * ry;
+        const rawX = cx + Math.cos(angle) * rx;
+        const rawY = cy + Math.sin(angle) * ry;
+        const [x, y] = rotateBow(rawX, rawY);
         const nearKnot = Math.exp(-(x * x) / (0.018 * bowScale * bowScale));
-        const z = 0.074 + 0.024 * (1 - nearKnot) + sign * 0.006 * Math.sin(angle);
+        const z = 0.071 + 0.024 * (1 - nearKnot)
+          + sign * 0.007 * Math.sin(angle)
+          + (sign < 0 ? 0.002 : -0.001);
         points.push(new THREE.Vector3(x, y, z));
       }
       const segments = 44;
@@ -4809,7 +4688,7 @@ export class GameView {
         group,
         material,
         new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5),
-        0.084 * bowScale,
+        0.084 * bowScale * (0.92 + Math.abs(sideScale - 1) * 0.2),
         segments,
         { cup: 0.013, crossSegments: 3, closed: true },
         (row) => row === pinRow || row === (pinRow + 1) % segments,
@@ -4820,15 +4699,21 @@ export class GameView {
 
     // Tails are anchored at the knot and have a swallow-tail cut.
     const makeTail = (sign: number): void => {
+      const tailScale = 1 + (sign < 0 ? -tailAsymmetry : tailAsymmetry);
+      const raw = [
+        [sign * 0.012 * bowScale, -0.008 * bowScale, 0.084],
+        [sign * 0.058 * bowScale, -0.075 * bowScale * tailScale, 0.082],
+        [sign * 0.098 * bowScale * tailScale, -0.175 * bowScale * tailScale, 0.071],
+        [sign * 0.132 * bowScale * tailScale, -0.30 * bowScale * tailScale, 0.058],
+      ] as const;
+      const points = raw.map(([px, py, pz]) => {
+        const [x, y] = rotateBow(px, py);
+        return new THREE.Vector3(x, y, pz);
+      });
       this.addRibbonPiece(
         group,
         material,
-        new THREE.CatmullRomCurve3([
-          new THREE.Vector3(sign * 0.012 * bowScale, -0.008 * bowScale, 0.084),
-          new THREE.Vector3(sign * 0.058 * bowScale, -0.075 * bowScale, 0.082),
-          new THREE.Vector3(sign * 0.098 * bowScale, -0.175 * bowScale, 0.071),
-          new THREE.Vector3(sign * 0.132 * bowScale, -0.30 * bowScale, 0.058),
-        ], false, 'centripetal', 0.5),
+        new THREE.CatmullRomCurve3(points, false, 'centripetal', 0.5),
         0.084 * bowScale,
         22,
         { cup: 0.007, notch: 0.05 * bowScale, crossSegments: 3 },
@@ -4839,16 +4724,21 @@ export class GameView {
     makeTail(1);
 
     // Folded knot strip: the middle ring is anchored, the rest can stretch and break.
+    const knotShift = 0.006 * bowScale * Math.sin(bowTilt * 2.3);
+    const knotPoints = [
+      [-0.005 * bowScale + knotShift, 0.065 * bowScale, 0.086],
+      [knotShift * 0.55, 0.032 * bowScale, 0.101],
+      [knotShift * 0.3, 0.002 * bowScale, 0.106],
+      [-knotShift * 0.2, -0.032 * bowScale, 0.101],
+      [0.005 * bowScale - knotShift, -0.065 * bowScale, 0.088],
+    ].map(([px, py, pz]) => {
+      const [x, y] = rotateBow(px, py);
+      return new THREE.Vector3(x, y, pz);
+    });
     this.addRibbonPiece(
       group,
       material,
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.005 * bowScale, 0.065 * bowScale, 0.086),
-        new THREE.Vector3(0, 0.032 * bowScale, 0.101),
-        new THREE.Vector3(0, 0, 0.106),
-        new THREE.Vector3(0, -0.032 * bowScale, 0.101),
-        new THREE.Vector3(0.005 * bowScale, -0.065 * bowScale, 0.088),
-      ], false, 'centripetal', 0.5),
+      new THREE.CatmullRomCurve3(knotPoints, false, 'centripetal', 0.5),
       0.088 * bowScale,
       6,
       { cup: 0.012, crossSegments: 3 },
@@ -5257,8 +5147,6 @@ export class GameView {
     for (const texture of this.itemTextures) texture.dispose();
     this.itemTextures.length = 0;
     this.revealFitPoints.length = 0;
-    this.unregisterHoloMaterial(this.innerPreviewHoloMaterial);
-    this.innerPreviewHoloMaterial = null;
     this.boxRoot = null;
     this.innerPreview = null;
     this.itemGroup = null;
@@ -5444,9 +5332,6 @@ export class GameView {
   }
 
   private disposeWrapper(): void {
-    this.disposeHoloOverlay(this.wrapperHoloMesh, this.wrapperHoloMaterial);
-    this.wrapperHoloMesh = null;
-    this.wrapperHoloMaterial = null;
     if (this.wrapperMesh) {
       this.stage.remove(this.wrapperMesh);
     }
@@ -5804,7 +5689,23 @@ export class GameView {
       lift = Math.min(1, lag / 0.5) * mapping.lift * falloff * edgeFade;
     }
 
-    const z = Math.max(zBase + bulge + wrinkle + lift, zBase - 0.0003) + (dangling ? 0.008 : 0);
+    // Light diagonal creases and fold lines across the paper. They are
+    // strongest in the middle and flatten out where the wrap is glued to edges.
+    const creaseSeed = this.wrapperCreaseSeed;
+    const diagA = u * 0.78 + v * 0.62 + creaseSeed;
+    const diagB = u * 0.62 - v * 0.78 - creaseSeed * 0.7;
+    const diagC = u * 1.02 - v * 0.58 + creaseSeed * 0.45;
+    const foldA = Math.exp(-Math.pow((diagA - 0.98) / 0.06, 2));
+    const foldB = Math.exp(-Math.pow((diagB - 0.12) / 0.05, 2));
+    const foldC = Math.exp(-Math.pow((diagC - 0.54) / 0.038, 2));
+    const creases = (
+      0.0034 * foldA
+      - 0.0025 * foldB
+      + 0.0019 * foldC
+      + 0.0009 * Math.sin(diagA * 17.0 + creaseSeed * 3.1) * foldA
+    ) * slack * center;
+
+    const z = Math.max(zBase + bulge + wrinkle + creases + lift, zBase - 0.0003) + (dangling ? 0.008 : 0);
     return { x, y: y + BOX_Y, z };
   }
 

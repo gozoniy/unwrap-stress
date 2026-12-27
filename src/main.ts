@@ -157,10 +157,7 @@ let innerUntil = 0;
 
 let layerIndex = 0;
 let currentSoundKind: SoundMaterial = 'paper';
-let underSoundKind: SoundMaterial = 'paper';
 let solver: Solver2D | null = null;
-let underSolver: Solver2D | null = null;
-let grabSolver: Solver2D | null = null;
 let filmRect: CoverageRect = { minX: -1, maxX: 1, minY: -1, maxY: 1 };
 let filmProbes: CoverageProbe[] = [];
 let phase: Phase = 'wrapping';
@@ -396,37 +393,29 @@ function updatePbrDebug(): void {
   ].join('\n');
 }
 
-function baseConfigFor(spec: WrapperSpec, currentGift: GiftSpec): SolverConfig {
-  return solverConfigFor(
+function createSolverFor(spec: WrapperSpec, currentGift: GiftSpec): Solver2D {
+  const config = solverConfigFor(
     spec.presetId,
     spec.lowTier || quality.low,
     currentGift.box.width,
     currentGift.box.height,
   );
-}
-
-function createSolverFor(spec: WrapperSpec, currentGift: GiftSpec, base?: SolverConfig): Solver2D {
-  const config = { ...(base ?? baseConfigFor(spec, currentGift)) };
+  baseSolverConfig = { ...config };
   applyFilmStrength(config, filmStrength);
   const next = new Solver2D(config);
   next.applyPinPattern(spec.pins);
   return next;
 }
 
-function beginLayer(carryUnder = false): void {
+function beginLayer(): void {
   if (!gift) return;
   setInterfaceVisible(false);
   const wrapperSpec = gift.layers[layerIndex];
   currentSoundKind = soundKindFor(wrapperSpec);
-  baseSolverConfig = baseConfigFor(wrapperSpec, gift);
-  const carried = carryUnder ? underSolver : null;
-  solver = carried ?? createSolverFor(wrapperSpec, gift, baseSolverConfig);
-  const nextSpec = gift.layers[layerIndex + 1] ?? null;
-  underSolver = nextSpec ? createSolverFor(nextSpec, gift) : null;
-  underSoundKind = nextSpec ? soundKindFor(nextSpec) : currentSoundKind;
+  solver = createSolverFor(wrapperSpec, gift);
   filmRect = revealRectFor(gift.box.width, gift.box.height);
   filmProbes = makeCoverageProbes(filmRect, 9, 7);
-  view.setUnderlayer(nextSpec, underSolver);
+  view.setUnderlayer(gift.layers[layerIndex + 1] ?? null);
   view.setWrapper(wrapperSpec, solver);
   updatePbrDebug();
   phase = 'wrapping';
@@ -434,7 +423,6 @@ function beginLayer(carryUnder = false): void {
   maxCoverage = 0;
   finishRequested = false;
   grabPointerId = null;
-  grabSolver = null;
   ribbonPointerId = null;
   snowPointerId = null;
   inspectPointerId = null;
@@ -482,8 +470,6 @@ function clearLayer(): void {
   if (!gift || phase !== 'wrapping') return;
   audio.playUnwrap(currentSoundKind);
   solver?.release();
-  underSolver?.release();
-  grabSolver = null;
   releasePointer(grabPointerId);
   releasePointer(ribbonPointerId);
   releasePointer(snowPointerId);
@@ -519,7 +505,6 @@ function clearLayer(): void {
 function enterWall(): void {
   phase = 'wall';
   solver = null;
-  underSolver = null;
   view.setUnderlayer(null);
   wallPointerId = null;
   wallDx = 0;
@@ -664,29 +649,13 @@ view.canvas.addEventListener('pointerdown', (event) => {
       return;
     }
 
-    let targetSolver: Solver2D = solver;
-    let targetSound = currentSoundKind;
-    if (!solver.isPointCovered(point.x, point.y) && underSolver) {
-      if (underSolver.isPointCovered(point.x, point.y)) {
-        targetSolver = underSolver;
-        targetSound = underSoundKind;
-      } else {
-        const topIndex = solver.nearestGrabNode(point.x, point.y, 0.38);
-        const underIndex = underSolver.nearestGrabNode(point.x, point.y, 0.38);
-        if (topIndex === null && underIndex !== null) {
-          targetSolver = underSolver;
-          targetSound = underSoundKind;
-        }
-      }
-    }
-    const index = targetSolver.nearestGrabNode(point.x, point.y, 0.5);
+    const index = solver.nearestGrabNode(point.x, point.y, 0.5);
     if (index === null) return;
-    if (!targetSolver.grab(index)) return;
-    audio.playGrab(targetSound);
+    if (!solver.grab(index)) return;
+    audio.playGrab(currentSoundKind);
 
     grabPointerId = event.pointerId;
-    grabSolver = targetSolver;
-    targetSolver.setGrabTarget(point.x, point.y);
+    solver.setGrabTarget(point.x, point.y);
     view.canvas.setPointerCapture(event.pointerId);
     setHint('', false);
     event.preventDefault();
@@ -752,9 +721,9 @@ view.canvas.addEventListener('pointermove', (event) => {
   }
 
   if (event.pointerId !== grabPointerId) return;
-  if (phase !== 'wrapping' || !grabSolver) return;
+  if (phase !== 'wrapping' || !solver) return;
   const point = view.screenToSheet(event.clientX, event.clientY);
-  if (point) grabSolver.setGrabTarget(point.x, point.y);
+  if (point) solver.setGrabTarget(point.x, point.y);
   event.preventDefault();
 });
 
@@ -808,8 +777,7 @@ view.canvas.addEventListener('pointerup', (event) => {
   }
 
   if (event.pointerId !== grabPointerId) return;
-  grabSolver?.release();
-  grabSolver = null;
+  solver?.release();
   grabPointerId = null;
   releasePointer(event.pointerId);
 });
@@ -843,8 +811,7 @@ view.canvas.addEventListener('pointercancel', (event) => {
   }
 
   if (event.pointerId !== grabPointerId) return;
-  grabSolver?.release();
-  grabSolver = null;
+  solver?.release();
   grabPointerId = null;
   releasePointer(event.pointerId);
 });
@@ -892,16 +859,8 @@ function frame(now: number): void {
       solver.step();
       const events = solver.takeBreakEvents();
       if (events.length > 0) {
-        view.triggerSnap(events, 'top');
+        view.triggerSnap(events);
         audio.playTear(currentSoundKind, events.length);
-      }
-      if (underSolver && underSolver !== solver) {
-        underSolver.step();
-        const underEvents = underSolver.takeBreakEvents();
-        if (underEvents.length > 0) {
-          view.triggerSnap(underEvents, 'under');
-          audio.playTear(underSoundKind, underEvents.length);
-        }
       }
     }
   }
@@ -924,7 +883,7 @@ function frame(now: number): void {
   if (phase === 'between' && nowPerf >= betweenUntil) {
     if (betweenTarget === 'layer') {
       layerIndex += 1;
-      beginLayer(true);
+      beginLayer();
     } else if (betweenTarget === 'boxless') {
       enterBoxlessReveal();
     } else {
