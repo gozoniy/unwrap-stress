@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#dedbd5" />
+    <meta name="description" content="Снимок открытого подарка в стиле полароида." />
+    <title>Снимок подарка</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://mc.yandex.ru" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <script type="module" crossorigin src="./assets/snapshot-CIU84w8z.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/shareGift-BpsVvGmb.js">
+    <link rel="stylesheet" crossorigin href="./assets/snapshot-kwLKWcq1.css">
+  </head>
+  <body>
+    <main id="snapshot-app" class="snapshot">
+      <div id="snapshot-error" class="snapshot-error" hidden role="alertdialog" aria-modal="true" aria-labelledby="snapshot-error-title">
+        <div class="snapshot-error__card">
+          <div class="snapshot-error__icon" aria-hidden="true">!</div>
+          <h1 id="snapshot-error-title">Ссылка на снимок повреждена</h1>
+          <p>Не получилось восстановить снимок подарка. Возможно, ссылка обрезана или скопирована не полностью.</p>
+          <div class="snapshot-error__actions">
+            <a class="snap-btn snap-btn--primary" href="./">На главную</a>
+            <a class="snap-btn" href="./constructor.html">Создать свой</a>
+          </div>
+        </div>
+      </div>
+
+      <div id="snapshot-content" class="snapshot__content" hidden>
+        <figure class="polaroid">
+          <div id="snapshot-stage" class="polaroid__photo"></div>
+          <figcaption id="snapshot-caption" class="polaroid__caption">
+            <div id="snapshot-from" class="polaroid__from"></div>
+            <div id="snapshot-msg" class="polaroid__msg"></div>
+          </figcaption>
+        </figure>
+        <div class="snapshot__actions">
+          <button id="snapshot-share" class="snap-btn snap-btn--primary" type="button">Поделиться снимком</button>
+          <a id="snapshot-open" class="snap-btn" href="./">Открыть подарок</a>
+          <a class="snap-btn" href="./constructor.html">Создать свой</a>
+        </div>
+        <p id="snapshot-status" class="snapshot__status" role="status" hidden></p>
+      </div>
+    </main>
+    <!-- Yandex.Metrika counter -->
+    <script type="text/javascript">
+      (function(m, e, t, r, i, k, a) {
+        m[i] = m[i] || function() { (m[i].a = m[i].a || []).push(arguments); };
+        m[i].l = 1 * new Date();
+        for (var j = 0; j < document.scripts.length; j++) {
+          if (document.scripts[j].src === r) { return; }
+        }
+        k = e.createElement(t);
+        a = e.getElementsByTagName(t)[0];
+        k.async = 1;
+        k.src = r;
+        a.parentNode.insertBefore(k, a);
+      })(window, document, 'script', 'https://mc.yandex.ru/metrika/tag.js', 'ym');
+      ym(115970646, 'init', {
+        clickmap: true,
+        trackLinks: true,
+        accurateTrackBounce: true,
+        webvisor: true,
+      });
+    </script>
+    <noscript>
+      <div>
+        <img src="https://mc.yandex.ru/watch/115970646" style="position:absolute; left:-9999px;" alt="" />
+      </div>
+    </noscript>
+    <!-- /Yandex.Metrika counter -->
+  </body>
+</html>

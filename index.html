@@ -10,9 +10,10 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://mc.yandex.ru" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <script type="module" crossorigin src="./assets/main-Dgk85HUM.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/shareGift-DiP_lTZd.js">
-    <link rel="stylesheet" crossorigin href="./assets/main-B7duryXM.css">
+    <script type="module" crossorigin src="./assets/main-D8JbvWmW.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/shareGift-BpsVvGmb.js">
+    <link rel="modulepreload" crossorigin href="./assets/audio-lV62gWnm.js">
+    <link rel="stylesheet" crossorigin href="./assets/main-qC1AnHTC.css">
   </head>
   <body>
     <div id="app"></div>
@@ -37,8 +38,15 @@
       </div>
       <div id="score-pop" class="score-pop" hidden></div>
       <div id="gift-note" class="gift-note" hidden>
-        <div id="gift-note-from" class="gift-note__from"></div>
-        <div id="gift-note-text" class="gift-note__text"></div>
+        <div id="gift-note-scroll" class="gift-note__scroll">
+          <div id="gift-note-from" class="gift-note__from"></div>
+          <div id="gift-note-text" class="gift-note__text"></div>
+        </div>
+        <div id="gift-note-actions" class="gift-note__actions" hidden>
+          <button id="share-snapshot" class="gift-note__action gift-note__action--primary" type="button">Поделиться снимком</button>
+          <a class="gift-note__action" href="./constructor.html">Создать свой</a>
+        </div>
+        <p id="gift-note-status" class="gift-note__status" role="status" hidden></p>
       </div>
       <div class="controls">
         <button id="finish" class="btn" type="button" hidden>Сорвать остаток</button>
@@ -68,6 +76,14 @@
         <div id="pbr-debug" class="pbr-debug">PBR: —</div>
       </div>
     </details>
+    <div id="link-error" class="link-error" hidden role="alertdialog" aria-modal="true" aria-labelledby="link-error-title">
+      <div class="link-error__card">
+        <div class="link-error__icon" aria-hidden="true">!</div>
+        <h2 id="link-error-title">Ссылка на подарок повреждена</h2>
+        <p>Не получилось восстановить подарок. Возможно, ссылка обрезана или скопирована не полностью.</p>
+        <button id="link-error-home" class="btn" type="button">На главную</button>
+      </div>
+    </div>
     <!-- Yandex.Metrika counter -->
     <script type="text/javascript">
       (function(m, e, t, r, i, k, a) {
