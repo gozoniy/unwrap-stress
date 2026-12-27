@@ -1617,7 +1617,7 @@ export class GameView {
     mesh.receiveShadow = true;
     mesh.renderOrder = 3;
     this.stage.add(mesh);
-    const wrapperHolo = this.createHoloOverlay(geometry);
+    const wrapperHolo = this.createHoloOverlay(geometry, 0.0022);
 
     this.wrapperMesh = mesh;
     this.wrapperHoloMesh = wrapperHolo.mesh;
@@ -1791,7 +1791,7 @@ export class GameView {
           rest: 0,
           alive: true,
           weak: true,
-          tearGap: 0.16 + Math.random() * 0.08,
+          tearGap: 0.11 + Math.random() * 0.06,
           damage: 0,
         });
       }
@@ -2065,10 +2065,10 @@ export class GameView {
           card.z[b] - card.z[a],
         );
         const strain = (distance - link.rest) / Math.max(1e-4, link.rest);
-        if (strain > 0.34) {
-          link.damage += (strain - 0.34) * 4.0;
+        if (strain > 0.28) {
+          link.damage += (strain - 0.28) * 4.5;
         }
-        if (strain > 0.7 || link.damage >= 1) {
+        if (strain > 0.6 || link.damage >= 1) {
           link.alive = false;
           card.indexDirty = true;
         }
@@ -2089,8 +2089,8 @@ export class GameView {
           const gap = Math.hypot(card.x[b] - card.x[a], card.y[b] - card.y[a], card.z[b] - card.z[a]);
           if (this.wallMode === 'opening') {
             link.damage += 0.55 * clampedDt;
-          } else if (gap > 0.005) {
-            link.damage += Math.min(0.55, (gap - 0.005) * 7.0 * clampedDt);
+          } else if (gap > 0.003) {
+            link.damage += Math.min(0.68, (gap - 0.003) * 9.0 * clampedDt);
           }
           if (gap > link.tearGap) link.damage = 1;
           if (link.damage >= 1) candidates.push({ seamIndex, col, link });
@@ -2100,7 +2100,7 @@ export class GameView {
         candidates.sort((a, b) => b.link.damage - a.link.damage);
         const chosen = candidates[0];
         chosen.link.alive = false;
-        this.wallCardBreakTimer = 0.04;
+        this.wallCardBreakTimer = 0.03;
         const front = card.fronts[chosen.seamIndex];
         if (front.left === chosen.col && front.right === chosen.col) {
           front.left = chosen.col - 1;
@@ -2122,7 +2122,7 @@ export class GameView {
         if (gap > 1e-6) {
           const aFree = !card.pinned[a];
           const bFree = !card.pinned[b];
-          const share = aFree && bFree ? 0.22 : aFree || bFree ? 0.28 : 0;
+          const share = aFree && bFree ? 0.16 : aFree || bFree ? 0.22 : 0;
           if (share === 0) continue;
           if (aFree) {
             card.x[a] += dx * share;
@@ -2677,7 +2677,10 @@ export class GameView {
     this.itemGroup.rotation.x = basePitch + this.inspectPitch;
   }
 
-  private createHoloOverlay(geometry: THREE.BufferGeometry): {
+  private createHoloOverlay(
+    geometry: THREE.BufferGeometry,
+    zOffset: number,
+  ): {
     mesh: THREE.Mesh;
     material: THREE.ShaderMaterial;
   } {
@@ -2685,7 +2688,7 @@ export class GameView {
       uniforms: {
         uTime: { value: this.holoTime },
         uOpacity: { value: 1 },
-        uStrength: { value: 0.62 },
+        uStrength: { value: 0.9 },
       },
       vertexShader: `
         varying vec2 vHoloUv;
@@ -2710,27 +2713,30 @@ export class GameView {
           vec3 n = normalize(vHoloNormal);
           vec3 v = normalize(vHoloViewDir);
           float facing = clamp(dot(n, v), 0.0, 1.0);
-          float diagonal = vHoloUv.x * 1.1 - vHoloUv.y * 0.8;
-          float shift = diagonal * 1.45 + (1.0 - facing) * 0.85 + uTime * 0.055;
-          float band = 0.5 + 0.5 * sin(shift * 6.2831853 * 1.2);
-          float band2 = 0.5 + 0.5 * sin((shift * 2.15 + 0.3) * 6.2831853);
+          // Large diagonal gradient that drifts slowly and shifts with the
+          // viewing angle; colors stay saturated under alpha blending.
+          float diagonal = vHoloUv.x * 0.62 - vHoloUv.y * 0.46;
+          float shift = diagonal + (1.0 - facing) * 0.5 + uTime * 0.012;
+          float band = 0.5 + 0.5 * sin((shift * 0.95 + 0.12) * 6.2831853);
+          float band2 = 0.5 + 0.5 * sin((shift * 1.55 - 0.2) * 6.2831853);
           vec3 rainbow = 0.5 + 0.5 * cos(
-            6.2831853 * (vec3(0.0, 0.33, 0.67) + shift + facing * 0.55)
+            6.2831853 * (vec3(0.0, 0.33, 0.67) + shift * 1.15 + facing * 0.35)
           );
-          vec3 tint = mix(vec3(0.42, 0.78, 1.0), vec3(0.82, 0.5, 1.0), band2);
-          vec3 color = mix(rainbow, tint, 0.6);
+          rainbow = clamp(mix(vec3(0.5), rainbow, 1.55), 0.0, 1.0);
+          vec3 tint = mix(vec3(0.22, 0.72, 1.0), vec3(0.96, 0.32, 1.0), band2);
+          vec3 color = mix(rainbow, tint, 0.4);
           float alpha = uStrength * uOpacity
-            * (0.10 + 0.34 * pow(band, 2.2))
-            * (0.7 + 0.55 * (1.0 - facing));
-          gl_FragColor = vec4(color * (0.72 + 0.45 * band), clamp(alpha, 0.0, 0.8));
-          #include <tonemapping_fragment>
+            * (0.07 + 0.34 * pow(band, 1.7))
+            * (0.85 + 0.3 * (1.0 - facing));
+          gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.78));
           #include <colorspace_fragment>
         }
       `,
       transparent: true,
       depthWrite: false,
       depthTest: true,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
+      toneMapped: false,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -2738,6 +2744,7 @@ export class GameView {
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
+    mesh.position.z = zOffset;
     mesh.renderOrder = 3.5;
     this.stage.add(mesh);
     this.holoMaterials.push(material);
@@ -2770,8 +2777,9 @@ export class GameView {
     this.stage.add(mesh);
     this.underlayerMesh = mesh;
     this.underlayerMaterial = material;
-    const holo = this.createHoloOverlay(underlayerGeometry);
+    const holo = this.createHoloOverlay(underlayerGeometry, 0.0008);
     holo.mesh.position.copy(mesh.position);
+    holo.mesh.position.z += 0.0008;
     this.underlayerHoloMesh = holo.mesh;
     this.underlayerHoloMaterial = holo.material;
   }
