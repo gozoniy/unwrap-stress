@@ -789,6 +789,15 @@ interface WallCardLink {
   damage: number;
 }
 
+interface WallCardTriangle {
+  a: number;
+  b: number;
+  c: number;
+  ab: number;
+  bc: number;
+  ca: number;
+}
+
 interface WallCardState {
   cols: number;
   rowsHalf: number;
@@ -808,6 +817,8 @@ interface WallCardState {
   grabOffX: Float32Array;
   grabOffY: Float32Array;
   links: WallCardLink[];
+  triangles: WallCardTriangle[];
+  indexDirty: boolean;
   seams: number[][];
   fronts: Array<{ left: number; right: number }>;
   geometry: THREE.BufferGeometry;
@@ -1692,12 +1703,14 @@ export class GameView {
 
     const links: WallCardLink[] = [];
     const linkMap = new Map<number, number>();
-    const addInternal = (a: number, b: number): void => {
+    const addInternal = (a: number, b: number): number => {
       const lo = Math.min(a, b);
       const hi = Math.max(a, b);
       const key = lo * nodeCount + hi;
-      if (linkMap.has(key)) return;
-      linkMap.set(key, links.length);
+      const existing = linkMap.get(key);
+      if (existing !== undefined) return existing;
+      const index = links.length;
+      linkMap.set(key, index);
       links.push({
         a: lo,
         b: hi,
@@ -1707,17 +1720,24 @@ export class GameView {
         tearGap: 0,
         damage: 0,
       });
+      return index;
     };
+    const triangles: WallCardTriangle[] = [];
     for (let region = 0; region < regionCount; region += 1) {
       const rowStart = region * rowsInRegion;
-      for (let row = 0; row < rowsInRegion; row += 1) {
-        for (let col = 0; col < cols; col += 1) {
-          const node = (rowStart + row) * cols + col;
-          if (col < colsSeg) addInternal(node, node + 1);
-          if (row < rowsInRegion - 1) {
-            addInternal(node, node + cols);
-            if (col < colsSeg) addInternal(node, node + cols + 1);
-          }
+      for (let row = 0; row < rowsInRegion - 1; row += 1) {
+        for (let col = 0; col < colsSeg; col += 1) {
+          const a = (rowStart + row) * cols + col;
+          const b = a + 1;
+          const c = a + cols;
+          const d = c + 1;
+          const ab = addInternal(a, b);
+          const ac = addInternal(a, c);
+          const bc = addInternal(b, c);
+          const bd = addInternal(b, d);
+          const cd = addInternal(c, d);
+          triangles.push({ a, b: c, c: b, ab: ac, bc, ca: ab });
+          triangles.push({ a: b, b: c, c: d, ab: bc, bc: cd, ca: bd });
         }
       }
       // Cross-links keep every cardboard piece stiff like cardboard.
@@ -1760,17 +1780,8 @@ export class GameView {
       uvs[i * 2 + 1] = 0.5 + restY[i] / UV_SPAN_Y;
     }
     const indices: number[] = [];
-    for (let region = 0; region < regionCount; region += 1) {
-      const rowStart = region * rowsInRegion;
-      for (let row = 0; row < rowsInRegion - 1; row += 1) {
-        for (let col = 0; col < colsSeg; col += 1) {
-          const a = (rowStart + row) * cols + col;
-          const b = a + 1;
-          const c = a + cols;
-          const d = c + 1;
-          indices.push(a, c, b, b, c, d);
-        }
-      }
+    for (const triangle of triangles) {
+      indices.push(triangle.a, triangle.b, triangle.c);
     }
     const geometry = new THREE.BufferGeometry();
     const position = new THREE.BufferAttribute(positions, 3);
@@ -1845,6 +1856,8 @@ export class GameView {
       grabOffX: new Float32Array(nodeCount),
       grabOffY: new Float32Array(nodeCount),
       links,
+      triangles,
+      indexDirty: false,
       seams,
       fronts: seams.map(() => ({ left: 0, right: 0 })),
       geometry,
@@ -1865,6 +1878,18 @@ export class GameView {
       card.position.setXYZ(i, card.x[i], card.y[i], card.z[i]);
     }
     card.position.needsUpdate = true;
+    if (card.indexDirty) {
+      const indices: number[] = [];
+      for (const triangle of card.triangles) {
+        if (card.links[triangle.ab].alive
+          && card.links[triangle.bc].alive
+          && card.links[triangle.ca].alive) {
+          indices.push(triangle.a, triangle.b, triangle.c);
+        }
+      }
+      card.geometry.setIndex(indices);
+      card.indexDirty = false;
+    }
     card.geometry.computeVertexNormals();
 
     const halfWidth = 0.009;
@@ -1984,6 +2009,25 @@ export class GameView {
     }
 
     if (!returning) {
+      // Cardboard itself can also tear if overstretched, not only along perforation.
+      for (const link of card.links) {
+        if (!link.alive || link.weak) continue;
+        const a = link.a;
+        const b = link.b;
+        const distance = Math.hypot(
+          card.x[b] - card.x[a],
+          card.y[b] - card.y[a],
+          card.z[b] - card.z[a],
+        );
+        const strain = (distance - link.rest) / Math.max(1e-4, link.rest);
+        if (strain > 0.18) {
+          link.damage += (strain - 0.18) * 4.5;
+        }
+        if (strain > 0.48 || link.damage >= 1) {
+          link.alive = false;
+          card.indexDirty = true;
+        }
+      }
       this.wallCardBreakTimer = Math.max(0, this.wallCardBreakTimer - dt);
       const clampedDt = Math.min(2.2, Math.max(0.35, dt * 60));
       const candidates: Array<{ seamIndex: number; col: number; link: WallCardLink }> = [];
@@ -2154,11 +2198,10 @@ export class GameView {
     if (this.wallTearOpen && this.wallCard) {
       this.wallCard.grabbed.fill(0);
       for (const link of this.wallCard.links) {
-        if (link.weak) {
-          link.alive = true;
-          link.damage = 0;
-        }
+        link.alive = true;
+        link.damage = 0;
       }
+      this.wallCard.indexDirty = true;
       this.wallCardActive = false;
     }
   }
@@ -2447,6 +2490,7 @@ export class GameView {
             link.alive = true;
             link.damage = 0;
           }
+          card.indexDirty = true;
           card.overlayMesh.visible = true;
           this.updateWallCardGeometry(card);
           this.wallMode = 'idle';

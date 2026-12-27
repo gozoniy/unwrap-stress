@@ -196,8 +196,8 @@ export function revealRectFor(width: number, height: number): CoverageRect {
   return { minX: -width / 2, maxX: width / 2, minY: -height / 2, maxY: height / 2 };
 }
 
-export const AUTO_REVEAL_COVERAGE = 0.4;
-export const BUTTON_REVEAL_COVERAGE = 0.14;
+export const AUTO_REVEAL_COVERAGE = 0.27;
+export const BUTTON_REVEAL_COVERAGE = 0.095;
 
 function hueToRgb(p: number, q: number, t: number): number {
   let value = t;
