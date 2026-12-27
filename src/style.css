@@ -378,6 +378,11 @@ body::before {
   font-variant-numeric: tabular-nums;
 }
 
+.debug label .debug__label-text {
+  color: var(--ink);
+  font-variant: normal;
+}
+
 .debug input[type='range'] {
   width: 100%;
   margin: 0;
@@ -809,4 +814,49 @@ body.ui-hidden .controls {
     transition: none;
     animation: none;
   }
+}
+
+.lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--paper);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgba(70, 60, 45, 0.1);
+  color: var(--pine);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 150ms ease, transform 120ms ease;
+}
+
+.lang-toggle svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lang-toggle:active {
+  transform: scale(0.95);
+}
+
+.lang-toggle--hud {
+  flex: none;
+  order: 0;
+  width: 32px;
+  height: 32px;
+  box-shadow: 0 8px 24px rgba(70, 60, 45, 0.1);
+}
+
+.lang-toggle--hud svg {
+  width: 17px;
+  height: 17px;
 }

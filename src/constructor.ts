@@ -15,11 +15,14 @@ import {
   type SharedGiftLayerConfig,
 } from './shareGift.ts';
 import { GiftPreview } from './preview.ts';
+import { initI18n, onLanguageChange, t } from './i18n.ts';
 import './constructor.css';
+
+initI18n();
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const element = document.getElementById(id);
-  if (!element) throw new Error(`Не найден элемент #${id}`);
+  if (!element) throw new Error(`Missing element #${id}`);
   return element as T;
 };
 
@@ -51,66 +54,26 @@ const shareButton = $<HTMLButtonElement>('share');
 const statusElement = $<HTMLElement>('status');
 const openLink = $<HTMLAnchorElement>('open-link');
 
-const KIND_LABELS: Record<ItemKind, string> = {
-  painting: 'Картина в рамке',
-  gpu: 'Видеокарта',
-  cpu: 'Процессор',
-  smartphone: 'Смартфон',
-  headphones: 'Наушники',
-  gamepad: 'Геймпад',
-  camera: 'Фотоаппарат',
-};
-
-const PRESET_LABELS: Record<PresetId, string> = {
-  satin: 'Атласная плёнка',
-  mattePaper: 'Матовая бумага',
-  mirrorFoil: 'Зеркальная фольга',
-  glitter: 'Глиттер',
-  kraft: 'Крафтовая бумага',
-};
-
-const PATTERN_LABELS: Record<WrapperPattern, string> = {
-  plain: 'Однотонный',
-  stripes: 'Полосы',
-  dots: 'Точки',
-  snowflakes: 'Снежинки',
-  plaid: 'Клетка',
-  chevron: 'Зигзаг',
-  stars: 'Звёзды',
-  hearts: 'Сердечки',
-  gingham: 'Гингам',
-};
-
-const PATTERNS = Object.keys(PATTERN_LABELS) as WrapperPattern[];
-
-const PALETTE_LABELS: Record<string, string> = {
-  ruby: 'Рубиновая',
-  emerald: 'Изумрудная',
-  sapphire: 'Сапфировая',
-  amber: 'Янтарная',
-  plum: 'Сливовая',
-  coral: 'Коралловая',
-  lagoon: 'Лагуна',
-  orchid: 'Орхидея',
-  sage: 'Шалфейная',
-  berry: 'Ягодная',
-  midnight: 'Полночная',
-  terracotta: 'Терракотовая',
-  burgundy: 'Бордовая',
-  forest: 'Лесная зелень',
-  navy: 'Тёмно-синяя',
-  graphite: 'Графит',
-  champagne: 'Шампань',
-  olive: 'Оливковая',
-  dustyBlue: 'Пыльно-голубая',
-  dustyRose: 'Пыльно-розовая',
-  cocoa: 'Какао',
-  kraft: 'Крафт',
-  slate: 'Сланцевая',
-  ivory: 'Слоновая кость',
-};
+const PATTERNS: WrapperPattern[] = [
+  'plain',
+  'stripes',
+  'dots',
+  'snowflakes',
+  'plaid',
+  'chevron',
+  'stars',
+  'hearts',
+  'gingham',
+];
 
 const PALETTE_NAMES = PALETTES.map((palette) => palette.name);
+
+const kindLabel = (kind: ItemKind): string => t(`kind.${kind}`);
+const presetLabel = (preset: PresetId): string => t(`preset.${preset}`);
+const patternLabel = (pattern: WrapperPattern): string => t(`pattern.${pattern}`);
+const paletteLabel = (palette: string): string => (
+  PALETTE_NAMES.includes(palette) ? t(`palette.${palette}`) : palette
+);
 
 function pick<T>(values: readonly T[]): T {
   return values[Math.min(values.length - 1, Math.floor(Math.random() * values.length))];
@@ -222,8 +185,12 @@ function renderBoxes(): void {
     const head = makeElement('div', 'box-card__head');
     const title = makeElement('div', 'box-card__title');
     title.append(
-      makeElement('span', undefined, `Коробка ${boxIndex + 1}`),
-      makeElement('span', 'box-card__badge', boxIndex === 0 ? 'внешняя' : 'вложенная'),
+      makeElement('span', undefined, t('constructor.boxTitle', { n: boxIndex + 1 })),
+      makeElement(
+        'span',
+        'box-card__badge',
+        boxIndex === 0 ? t('constructor.outerBox') : t('constructor.innerBox'),
+      ),
     );
 
     const controls = makeElement('div', 'box-card__controls');
@@ -233,7 +200,7 @@ function renderBoxes(): void {
     colorInput.value = box.color;
     colorInput.dataset.box = String(boxIndex);
     colorInput.dataset.field = 'boxColor';
-    colorInput.setAttribute('aria-label', `Цвет коробки ${boxIndex + 1}`);
+    colorInput.setAttribute('aria-label', t('constructor.boxColorAria', { n: boxIndex + 1 }));
 
     const layerCountSelect = makeSelect(
       ['1', '2', '3'],
@@ -241,11 +208,11 @@ function renderBoxes(): void {
       String(box.layers.length),
       { box: boxIndex, field: 'layerCount' },
     );
-    layerCountSelect.setAttribute('aria-label', `Слоёв обёртки у коробки ${boxIndex + 1}`);
+    layerCountSelect.setAttribute('aria-label', t('constructor.layersAria', { n: boxIndex + 1 }));
 
     controls.append(
-      makeField('Цвет коробки', colorInput, 'compact-field'),
-      makeField('Слоёв', layerCountSelect, 'compact-field'),
+      makeField(t('constructor.boxColor'), colorInput, 'compact-field'),
+      makeField(t('constructor.layersCount'), layerCountSelect, 'compact-field'),
     );
     head.append(title, controls);
     card.append(head);
@@ -256,20 +223,20 @@ function renderBoxes(): void {
 
       const presetSelect = makeSelect(
         PRESET_IDS,
-        (preset) => PRESET_LABELS[preset],
+        (preset) => presetLabel(preset),
         layer.preset,
         { box: boxIndex, layer: layerIndex, field: 'layerPreset' },
       );
       const patternSelect = makeSelect(
         PATTERNS,
-        (pattern) => PATTERN_LABELS[pattern],
+        (pattern) => patternLabel(pattern),
         layer.pattern,
         { box: boxIndex, layer: layerIndex, field: 'layerPattern' },
       );
 
       const palettePicker = makeElement('div', 'palette-picker');
       palettePicker.setAttribute('role', 'group');
-      palettePicker.setAttribute('aria-label', `Цвет плёнки, слой ${layerIndex + 1}`);
+      palettePicker.setAttribute('aria-label', t('constructor.paletteAria', { n: layerIndex + 1 }));
       for (const palette of PALETTES) {
         const swatch = makeElement('button', 'palette-swatch');
         swatch.type = 'button';
@@ -278,7 +245,7 @@ function renderBoxes(): void {
         swatch.dataset.field = 'layerPalette';
         swatch.dataset.value = palette.name;
         swatch.style.setProperty('--swatch-color', hexColor(palette.wrap));
-        const label = PALETTE_LABELS[palette.name] ?? palette.name;
+        const label = paletteLabel(palette.name);
         swatch.title = label;
         swatch.setAttribute('aria-label', label);
         const selected = layer.palette === palette.name;
@@ -288,15 +255,15 @@ function renderBoxes(): void {
       }
       const paletteField = makeElement('div', 'compact-field compact-field--palette');
       paletteField.append(
-        makeElement('span', undefined, 'Цвет плёнки'),
+        makeElement('span', undefined, t('constructor.layerPalette')),
         palettePicker,
       );
 
       row.append(
-        makeElement('div', 'layer-row__title', `Слой ${layerIndex + 1}`),
-        makeField('Тип плёнки', presetSelect, 'compact-field'),
+        makeElement('div', 'layer-row__title', t('constructor.layerTitle', { n: layerIndex + 1 })),
+        makeField(t('constructor.layerPreset'), presetSelect, 'compact-field'),
         paletteField,
-        makeField('Узор', patternSelect, 'compact-field'),
+        makeField(t('constructor.layerPattern'), patternSelect, 'compact-field'),
       );
       layers.append(row);
     });
@@ -307,7 +274,7 @@ function renderBoxes(): void {
     boxesConfigElement.append(makeElement(
       'p',
       'help',
-      'Режим «без коробки»: используется упаковка только первой коробки, вложенные коробки скрыты.',
+      t('constructor.boxlessHelp'),
     ));
   }
 }
@@ -339,18 +306,20 @@ function syncBoxCount(): void {
   updateLink();
 }
 
-function fillSelects(): void {
-  addOptions(kindSelect, Object.keys(ITEMS) as ItemKind[], (kind) => KIND_LABELS[kind]);
+function fillSelects(preserveValues = false): void {
+  const currentKind = preserveValues ? kindSelect.value : 'painting';
+  const currentMeme = preserveValues ? memeSelect.value : '0';
+  addOptions(kindSelect, Object.keys(ITEMS) as ItemKind[], (kind) => kindLabel(kind));
 
   memeSelect.textContent = '';
   for (let index = 0; index < MEME_COUNT; index += 1) {
     const option = document.createElement('option');
     option.value = String(index);
-    option.textContent = `Картинка ${index + 1}`;
+    option.textContent = t('constructor.memeOption', { n: index + 1 });
     memeSelect.appendChild(option);
   }
-  kindSelect.value = 'painting';
-  memeSelect.value = '0';
+  kindSelect.value = currentKind;
+  memeSelect.value = currentMeme;
 }
 
 function readConfig(): SharedGiftConfig {
@@ -382,29 +351,41 @@ function readConfig(): SharedGiftConfig {
 }
 
 function renderPreview(config: SharedGiftConfig): void {
-  const details: string[] = [`Внутри: ${KIND_LABELS[config.kind]}`];
+  const details: string[] = [
+    t('constructor.summaryInside', { kind: kindLabel(config.kind) }),
+  ];
   const layerTotal = config.boxes.reduce((sum, box) => sum + box.layers.length, 0);
   details.push(
     config.boxless
-      ? `Без коробки · Слоёв обёртки: ${layerTotal}`
-      : `Коробок: ${config.boxes.length} · Слоёв обёртки всего: ${layerTotal}`,
+      ? t('constructor.summaryBoxless', { count: layerTotal })
+      : t('constructor.summaryCount', { boxes: config.boxes.length, layers: layerTotal }),
   );
   config.boxes.forEach((box, boxIndex) => {
-    const boxLabel = `Коробка ${boxIndex + 1}${boxIndex === 0 ? ' (внешняя)' : ''}`;
+    const boxLabel = t('constructor.summaryBox', { n: boxIndex + 1 })
+      + (boxIndex === 0 ? t('constructor.summaryOuter') : '');
     const layers = box.layers.map((layer, layerIndex) => (
-      `слой ${layerIndex + 1}: ${PRESET_LABELS[layer.preset]} · ${PALETTE_LABELS[layer.palette] ?? layer.palette} · ${PATTERN_LABELS[layer.pattern]}`
+      t('constructor.summaryLayer', {
+        n: layerIndex + 1,
+        preset: presetLabel(layer.preset),
+        palette: paletteLabel(layer.palette),
+        pattern: patternLabel(layer.pattern),
+      })
     )).join('; ');
     details.push(`${boxLabel} [${box.color}]: ${layers}`);
   });
 
   const extras: string[] = [];
-  if (config.ribbon) extras.push('лента с бантом');
-  if (config.snow) extras.push('снег');
-  if (config.tearOpen) extras.push('отрывная перфорация');
-  if (config.boxless) extras.push('без коробки');
-  if (extras.length > 0) details.push(`Дополнительно: ${extras.join(', ')}`);
+  if (config.ribbon) extras.push(t('constructor.extraRibbon'));
+  if (config.snow) extras.push(t('constructor.extraSnow'));
+  if (config.tearOpen) extras.push(t('constructor.extraTear'));
+  if (config.boxless) extras.push(t('constructor.extraBoxless'));
+  if (extras.length > 0) details.push(t('constructor.summaryExtras', { extras: extras.join(', ') }));
   if (config.kind === 'painting') {
-    details.push(config.photo ? 'Фото для рамки: своё загруженное' : `Фото для рамки: картинка ${config.meme + 1}`);
+    details.push(
+      config.photo
+        ? t('constructor.summaryPhotoCustom')
+        : t('constructor.summaryPhotoMeme', { n: config.meme + 1 }),
+    );
   }
   summary.textContent = details.join('\n');
   summary.style.whiteSpace = 'pre-line';
@@ -453,7 +434,7 @@ function updateLink(immediatePreview = false): void {
   statusElement.textContent = '';
   statusElement.classList.remove('is-warn');
   if (link.href.length > 4000) {
-    statusElement.textContent = `Ссылка получилась длинной (${link.href.length} знаков) — Telegram или другой мессенджер может её обрезать. Можно сократить поздравление или отправить через «Поделиться».`;
+    statusElement.textContent = t('constructor.longLink', { count: link.href.length });
     statusElement.classList.add('is-warn');
   }
 }
@@ -462,7 +443,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error('Не удалось прочитать файл'));
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read file'));
     reader.readAsDataURL(file);
   });
 }
@@ -471,7 +452,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Не удалось открыть изображение'));
+    image.onerror = () => reject(new Error('Could not open image'));
     image.src = src;
   });
 }
@@ -598,7 +579,7 @@ photoInput.addEventListener('change', () => {
   const file = photoInput.files?.[0];
   if (!file) return;
   const token = ++photoLoadToken;
-  statusElement.textContent = 'Готовим фото…';
+  statusElement.textContent = t('constructor.photoPreparing');
   statusElement.classList.remove('is-warn');
   compressPhoto(file)
     .then((dataUrl) => {
@@ -609,7 +590,7 @@ photoInput.addEventListener('change', () => {
     })
     .catch(() => {
       if (token !== photoLoadToken) return;
-      statusElement.textContent = 'Не получилось загрузить это изображение.';
+      statusElement.textContent = t('constructor.photoError');
       statusElement.classList.add('is-warn');
     });
 });
@@ -651,13 +632,15 @@ copyButton.addEventListener('click', async () => {
   const value = linkInput.value;
   try {
     await navigator.clipboard.writeText(value);
-    statusElement.textContent = 'Ссылка скопирована';
+    statusElement.textContent = t('constructor.copied');
     statusElement.classList.remove('is-warn');
   } catch {
     linkInput.focus();
     linkInput.select();
     const copied = document.execCommand('copy');
-    statusElement.textContent = copied ? 'Ссылка скопирована' : 'Выдели ссылку и скопируй вручную';
+    statusElement.textContent = copied
+      ? t('constructor.copied')
+      : t('constructor.copyManual');
     statusElement.classList.toggle('is-warn', !copied);
   }
 });
@@ -673,15 +656,15 @@ if (typeof shareNavigator.share === 'function') {
     if (typeof shareNavigator.share !== 'function') return;
     try {
       await shareNavigator.share({
-        title: 'Подарок',
-        text: 'Тебе подарок!',
+        title: t('share.giftTitle'),
+        text: t('share.giftText'),
         url: linkInput.value,
       });
-      statusElement.textContent = 'Ссылка отправлена';
+      statusElement.textContent = t('constructor.shareSent');
       statusElement.classList.remove('is-warn');
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      statusElement.textContent = 'Не получилось поделиться — скопируй ссылку кнопкой выше.';
+      statusElement.textContent = t('constructor.shareFailed');
       statusElement.classList.add('is-warn');
     }
   });
@@ -691,19 +674,25 @@ openLink.addEventListener('click', () => {
   statusElement.textContent = '';
 });
 
+onLanguageChange(() => {
+  fillSelects(true);
+  syncFrameSection();
+  updateLink();
+});
+
 fillSelects();
 renderBoxes();
 syncFrameSection();
 try {
   preview = new GiftPreview(previewStage, previewHint, previewReset, previewFinish);
 } catch (error) {
-  console.error('Не удалось запустить 3D-превью', error);
+  console.error('Could not start 3D preview', error);
   previewStage.classList.add('is-unavailable');
   previewStage.textContent = '';
   previewStage.append(makeElement(
     'div',
     'preview-fallback',
-    '3D-превью недоступно на этом устройстве. Настройки и ссылку на подарок можно использовать как обычно.',
+    t('constructor.previewFallback'),
   ));
   previewReset.hidden = true;
   previewFinish.hidden = true;

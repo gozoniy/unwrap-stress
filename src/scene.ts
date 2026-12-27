@@ -87,7 +87,7 @@ const FLOOR_REFLECTION_SHADER = {
     }
   `,
 };
-const FRINGE_SEGMENTS = 8;
+const FRINGE_SEGMENTS = 10;
 const FRINGE_RINGS = 3;
 const FRINGE_STYLES = 4;
 // Fixed texture spans (world units) so wrapper prints keep the same density on
@@ -1327,7 +1327,10 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
           + 0.026 * Math.sin(u * Math.PI * 2 * 2.2 + 2.2)
           + 0.024 * (fbm(u * 11 + 7.1, 2.6, 2) - 0.5);
       }
-      fractions.push(Math.max(0.28, Math.min(0.82, fraction)));
+      // Small per-pixel jitter breaks the smooth vector contour into a more
+      // natural ragged paper edge.
+      fraction += (hash2(x * 1.31 + band * 17.7, 5.3) - 0.5) * 0.045;
+      fractions.push(Math.max(0.22, Math.min(0.84, fraction)));
     }
 
     ctx.fillStyle = '#ffffff';
@@ -1365,6 +1368,24 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
         Math.max(yTop + 1.5, startY - length),
       );
       ctx.stroke();
+    }
+    // A few random deeper notches so neighbouring edges do not share the
+    // same evenly trimmed shape.
+    ctx.fillStyle = '#000000';
+    const deepNotchCount = band === 3 ? 4 : 7;
+    for (let i = 0; i < deepNotchCount; i += 1) {
+      const x = hash2(i * 6.3 + band * 4.7, 9.1) * width;
+      const index = Math.min(width - 1, Math.max(0, Math.round(x)));
+      const cutY = yBottom - fractions[index] * bandHeight;
+      const notchWidth = 2 + hash2(i * 2.1 + band * 3.7, 2.9) * 4.5;
+      const notchDepth = bandHeight * (0.08 + hash2(i * 3.7 + band, 7.3) * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(x - notchWidth, cutY - 1);
+      ctx.lineTo(x + notchWidth, cutY - 1);
+      ctx.lineTo(x + notchWidth * 0.25, Math.min(yBottom - 2, cutY + notchDepth));
+      ctx.lineTo(x - notchWidth * 0.2, Math.min(yBottom - 2, cutY + notchDepth * 0.72));
+      ctx.closePath();
+      ctx.fill();
     }
     ctx.restore();
 
@@ -5982,9 +6003,12 @@ export class GameView {
       const amplitude = style === 0 ? 0.2 : style === 1 ? 0.3 : style === 2 ? 0.3 : 0.24;
       const baseReach = style === 0 ? 0.64 : style === 1 ? 0.8 : style === 2 ? 0.72 : 1.0;
       const curl = (edge.dangling ? 0.022 : 0.009) + (style === 3 ? 0.005 : 0);
-      const repeats = Math.max(1, Math.round(length / 0.075));
+      const repeats = Math.max(1, Math.round(length / 0.06));
+      const edgePhase = hash2(seed * 3.7 + 5.1, 7.9);
+      const edgeScale = 0.68 + hash2(seed * 4.7 + 1.9, 6.3) * 0.7;
+      const edgeVShift = hash2(seed * 5.3 + 2.8, 4.4);
       const vBase = (style + 0.02) / FRINGE_STYLES;
-      const vSpan = 0.96 / FRINGE_STYLES;
+      const vSpan = (0.9 - edgeVShift * 0.07) / FRINGE_STYLES;
 
       for (let alongIndex = 0; alongIndex <= FRINGE_SEGMENTS; alongIndex += 1) {
         const along = alongIndex / FRINGE_SEGMENTS;
@@ -5993,16 +6017,21 @@ export class GameView {
         const waveA = Math.sin(along * Math.PI * 2 * waveFreq + wavePhase);
         const waveB = Math.sin(along * Math.PI * 2 * (waveFreq * 0.47 + 0.6) + wavePhase * 1.7);
         const crinkle = hash2(edgeIndex * 1.37 + along * 7.3 + seed, 4.7) - 0.5;
-        const reach = baseWidth * Math.max(
-          0.32,
-          baseReach + amplitude * waveA + amplitude * 0.34 * waveB + 0.18 * crinkle,
+        const tatter = hash2(edgeIndex * 2.17 + along * 14.3 + seed, 8.3) - 0.5;
+        // Thin the fringe near triangle vertices and vary every edge's length;
+        // this keeps the torn rim from tracing the solver grid.
+        const vertexPinch = 0.45 + 0.55 * Math.pow(Math.max(0, Math.sin(Math.PI * along)), 0.45);
+        const reach = baseWidth * edgeScale * vertexPinch * Math.max(
+          0.24,
+          baseReach + amplitude * waveA + amplitude * 0.34 * waveB + 0.2 * crinkle + 0.34 * tatter,
         );
         const skew = baseWidth * (
           0.52 * Math.sin(along * Math.PI * 2 * skewFreq + skewPhase)
           + 0.58 * (hash2(edgeIndex * 1.93 + along * 9.7 + seed, 6.3) - 0.5)
+          + 0.22 * tatter
         ) * (0.35 + 0.65 * along);
         const lateralWave = (style === 1 || style === 3)
-          ? Math.sin(along * Math.PI * 2 * (waveFreq * 0.8 + 0.4) + skewPhase * 0.8) * baseWidth * 0.2
+          ? Math.sin(along * Math.PI * 2 * (waveFreq * 0.8 + 0.4) + skewPhase * 0.8) * baseWidth * 0.22
           : 0;
         const edgeStrain = na.strain + (nb.strain - na.strain) * along;
 
@@ -6022,7 +6051,9 @@ export class GameView {
           this.fringePosition.setXYZ(vertex, mapped.x, mapped.y, z);
           const shade = 1 + tension * (1 - 0.1 * cross);
           this.fringeColor.setXYZ(vertex, shade, shade, shade);
-          this.fringeUv.setXY(vertex, along * repeats, vBase + cross * vSpan);
+          // Vary the horizontal phase of the alpha texture per edge too, so
+          // every edge gets a different random torn silhouette.
+          this.fringeUv.setXY(vertex, along * repeats + edgePhase, vBase + cross * vSpan);
         }
       }
     }

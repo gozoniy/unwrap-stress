@@ -4,62 +4,65 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#dedbd5" />
-    <meta name="description" content="Собери подарок: выбери рамку, упаковку, коробки и поздравление, получи ссылку." />
-    <title>Собрать подарок</title>
+    <meta name="description" content="Build a gift: choose a frame, wrapping, boxes and a message, then get a shareable link." data-i18n-content="meta.constructorDescription" />
+    <title data-i18n="meta.constructorTitle">Build a gift</title>
     <link rel="preconnect" href="https://mc.yandex.ru" crossorigin />
   </head>
   <body class="builder-page">
     <main class="builder">
       <header class="builder__header">
-        <a class="builder__back" href="./">← К игре</a>
-        <h1>Собрать подарок</h1>
-        <p>Выбери, что внутри и как упаковано, добавь поздравление и получи ссылку, по которой подарок откроет кто угодно.</p>
+        <div class="builder__topbar">
+          <a class="builder__back" href="./" data-i18n="common.backToGame">← Back to game</a>
+          <button class="lang-toggle" type="button" data-lang-toggle aria-label="Switch language" title="Switch language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.2 3.2 4.8 6.2 4.8 9s-1.6 5.8-4.8 9c-3.2-3.2-4.8-6.2-4.8-9S8.8 6.2 12 3Z"/></svg></button>
+        </div>
+        <h1 data-i18n="constructor.title">Build a gift</h1>
+        <p data-i18n="constructor.intro">Choose what's inside and how it's wrapped, add a message and get a link anyone can open.</p>
       </header>
 
       <div class="builder__grid">
         <section class="panel">
-          <h2>Подарок</h2>
+          <h2 data-i18n="constructor.sectionGift">Gift</h2>
 
           <label class="field">
-            <span>Что внутри</span>
+            <span data-i18n="constructor.kindLabel">What is inside</span>
             <select id="kind"></select>
           </label>
 
           <div id="frame-section" class="frame-section">
             <label class="field">
-              <span>Фото для рамки из набора</span>
+              <span data-i18n="constructor.frameMeme">Frame photo from the set</span>
               <select id="meme"></select>
             </label>
             <div class="meme-preview-wrap">
-              <img id="meme-preview" class="meme-preview" alt="Превью фото для рамки" />
+              <img id="meme-preview" class="meme-preview" alt="Frame photo preview" data-i18n-alt="constructor.framePreviewAlt" />
             </div>
             <label class="field file-field">
-              <span>Или загрузи своё фото</span>
+              <span data-i18n="constructor.uploadPhoto">Or upload your own photo</span>
               <input id="photo" type="file" accept="image/*" />
             </label>
             <div id="photo-row" class="photo-row" hidden>
-              <img id="photo-preview" class="photo-preview" alt="Загруженное фото" />
-              <button id="photo-clear" class="btn-secondary" type="button">Убрать фото</button>
+              <img id="photo-preview" class="photo-preview" alt="Uploaded photo" data-i18n-alt="constructor.uploadedPhotoAlt" />
+              <button id="photo-clear" class="btn-secondary" type="button" data-i18n="constructor.removePhoto">Remove photo</button>
             </div>
-            <p class="help">Своё фото автоматически сжимается, чтобы ссылка оставалась рабочей.</p>
+            <p class="help" data-i18n="constructor.photoHelp">Your photo is compressed automatically so the link keeps working.</p>
           </div>
 
           <label class="field">
-            <span>От кого</span>
-            <input id="from" type="text" maxlength="80" placeholder="Например, Аня" />
+            <span data-i18n="constructor.fromLabel">From</span>
+            <input id="from" type="text" maxlength="80" placeholder="For example, Anna" data-i18n-placeholder="constructor.fromPlaceholder" />
           </label>
 
           <label class="field">
-            <span>Поздравление</span>
-            <textarea id="msg" rows="4" maxlength="800" placeholder="С днём рождения!"></textarea>
+            <span data-i18n="constructor.messageLabel">Message</span>
+            <textarea id="msg" rows="4" maxlength="800" placeholder="Happy birthday!" data-i18n-placeholder="constructor.messagePlaceholder"></textarea>
           </label>
         </section>
 
         <section class="panel">
-          <h2>Упаковка и коробки</h2>
+          <h2 data-i18n="constructor.sectionPackaging">Wrapping and boxes</h2>
 
           <label class="field">
-            <span>Сколько коробок (вложенных друг в друга)</span>
+            <span data-i18n="constructor.boxesCount">How many nested boxes</span>
             <select id="boxes">
               <option value="1">1</option>
               <option value="2">2</option>
@@ -71,41 +74,41 @@
           <div id="boxes-config" class="boxes-config"></div>
 
           <div class="toggles">
-            <label class="check"><input id="ribbon" type="checkbox" checked /> <span>Лента и бант</span></label>
-            <label class="check"><input id="snow" type="checkbox" /> <span>Снег</span></label>
-            <label class="check"><input id="tearOpen" type="checkbox" /> <span>Отрывная перфорация</span></label>
-            <label id="boxless-row" class="check"><input id="boxless" type="checkbox" /> <span>Без коробки (только картина)</span></label>
+            <label class="check"><input id="ribbon" type="checkbox" checked /> <span data-i18n="constructor.ribbon">Ribbon and bow</span></label>
+            <label class="check"><input id="snow" type="checkbox" /> <span data-i18n="constructor.snow">Snow</span></label>
+            <label class="check"><input id="tearOpen" type="checkbox" /> <span data-i18n="constructor.tearOpen">Tear-open perforation</span></label>
+            <label id="boxless-row" class="check"><input id="boxless" type="checkbox" /> <span data-i18n="constructor.boxless">No box (painting only)</span></label>
           </div>
         </section>
 
         <section class="panel preview-panel">
           <div class="preview-panel__head">
             <div>
-              <h2>Превью подарка</h2>
-              <p class="help">Это та же 3D-модель, что откроется по ссылке. Потяни за ленточку или плёнку, чтобы сразу начать вскрытие.</p>
+              <h2 data-i18n="constructor.sectionPreview">Gift preview</h2>
+              <p class="help" data-i18n="constructor.previewHelp">This is the same 3D model that opens from the link. Pull the ribbon or film to start unwrapping right away.</p>
             </div>
           </div>
           <div id="preview-stage" class="preview-stage">
-            <div id="preview-hint" class="preview-hint">Потяни и порви плёнку</div>
+            <div id="preview-hint" class="preview-hint" data-i18n="hint.pullFilm">Pull and tear the film</div>
           </div>
           <div class="preview-panel__actions">
-            <button id="preview-reset" class="btn-primary" type="button">Сбросить подарок</button>
-            <button id="preview-finish" class="btn-secondary" type="button" hidden>Сорвать остаток</button>
+            <button id="preview-reset" class="btn-primary" type="button" data-i18n="constructor.resetGift">Reset gift</button>
+            <button id="preview-finish" class="btn-secondary" type="button" hidden data-i18n="controls.finish">Tear the rest</button>
           </div>
         </section>
 
         <section class="panel panel--preview">
-          <h2>Ссылка на подарок</h2>
+          <h2 data-i18n="constructor.sectionLink">Gift link</h2>
           <p id="summary" class="summary"></p>
 
           <div class="link-row">
-            <input id="link" class="link-input" type="text" readonly aria-label="Ссылка на подарок" />
-            <button id="copy" class="btn-primary" type="button">Скопировать</button>
+            <input id="link" class="link-input" type="text" readonly aria-label="Gift link" data-i18n-aria-label="constructor.linkAria" />
+            <button id="copy" class="btn-primary" type="button" data-i18n="constructor.copy">Copy</button>
           </div>
-          <button id="share" class="btn-secondary share-button" type="button" hidden>Поделиться…</button>
+          <button id="share" class="btn-secondary share-button" type="button" hidden data-i18n="constructor.share">Share…</button>
           <p id="status" class="status" role="status"></p>
-          <a id="open-link" class="btn-secondary open-link" href="./">Открыть подарок</a>
-          <p class="help">Ссылка содержит все настройки подарка и фото — её можно отправить в мессенджер или соцсеть.</p>
+          <a id="open-link" class="btn-secondary open-link" href="./" data-i18n="constructor.openGift">Open gift</a>
+          <p class="help" data-i18n="constructor.linkHelp">The link contains all gift settings and the photo — you can send it in a messenger or social network.</p>
         </section>
       </div>
     </main>

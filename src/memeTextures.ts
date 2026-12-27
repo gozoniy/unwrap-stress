@@ -26,7 +26,7 @@ function drawPlaceholder(ctx: CanvasRenderingContext2D): void {
   ctx.font = '700 42px Formular, Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('МЕМ 2026', PHOTO_TEXTURE_WIDTH / 2, PHOTO_TEXTURE_HEIGHT / 2);
+  ctx.fillText('MEME 2026', PHOTO_TEXTURE_WIDTH / 2, PHOTO_TEXTURE_HEIGHT / 2);
 }
 
 function drawMeme(ctx: CanvasRenderingContext2D, image: HTMLImageElement): void {

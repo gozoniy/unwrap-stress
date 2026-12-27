@@ -42,6 +42,42 @@ html, body {
   margin-bottom: 20px;
 }
 
+.builder__topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--pine);
+  cursor: pointer;
+  transition: background 150ms ease, transform 120ms ease;
+}
+
+.lang-toggle svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lang-toggle:active {
+  transform: scale(0.95);
+}
+
 .builder__back {
   display: inline-flex;
   align-items: center;

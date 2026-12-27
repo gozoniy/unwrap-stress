@@ -16,6 +16,7 @@ import {
 import { GameView } from './scene.ts';
 import { applyFilmStrength, PRESETS } from './presets.ts';
 import { SoundEngine, type SoundMaterial } from './audio.ts';
+import { onLanguageChange, t } from './i18n.ts';
 
 const STEP = 1 / 60;
 const REVEAL_READY_MS = 1000;
@@ -105,7 +106,7 @@ export class GiftPreview {
     this.view = new GameView(container);
     this.view.setQuality(this.lowTier);
     this.view.canvas.classList.add('preview-canvas');
-    this.view.canvas.setAttribute('aria-label', 'Интерактивное превью подарка');
+    this.view.canvas.setAttribute('aria-label', t('aria.previewCanvas'));
 
     this.view.canvas.addEventListener('touchmove', (event) => {
       if (event.cancelable) event.preventDefault();
@@ -149,6 +150,15 @@ export class GiftPreview {
       syncActivity();
     }
     document.addEventListener('visibilitychange', syncActivity);
+    onLanguageChange(() => {
+      this.view.canvas.setAttribute('aria-label', t('aria.previewCanvas'));
+      this.renderHint();
+    });
+  }
+
+  private renderHint(): void {
+    this.hintElement.textContent = this.hintKey && this.hintVisible ? t(this.hintKey) : '';
+    this.hintElement.classList.toggle('is-hidden', !this.hintVisible);
   }
 
   private setActive(active: boolean): void {
@@ -205,9 +215,13 @@ export class GiftPreview {
     this.audio.unlock();
   }
 
-  private setHint(text: string, visible: boolean): void {
-    this.hintElement.textContent = text;
-    this.hintElement.classList.toggle('is-hidden', !visible);
+  private hintKey: string | null = null;
+  private hintVisible = false;
+
+  private setHint(key: string, visible: boolean): void {
+    this.hintKey = visible && key ? key : null;
+    this.hintVisible = visible && Boolean(key);
+    this.renderHint();
   }
 
   private setFinishVisible(visible: boolean): void {
@@ -271,15 +285,15 @@ export class GiftPreview {
     this.inspectPointerId = null;
     this.setFinishVisible(false);
     if (this.layerIndex > 0) {
-      this.setHint('Под обёрткой ещё один слой', true);
+      this.setHint('hint.oneMoreLayer', true);
     } else if (this.innerStage) {
-      this.setHint('Коробка в коробке! Снимай упаковку', true);
+      this.setHint('hint.boxInBox', true);
     } else if (this.gift.snow) {
-      this.setHint('Смахни снег и потяни плёнку', true);
+      this.setHint('hint.wipeSnow', true);
     } else if (this.gift.ribbon) {
-      this.setHint('Потяни за ленточку или плёнку', true);
+      this.setHint('hint.pullRibbonOrFilm', true);
     } else {
-      this.setHint('Потяни и порви плёнку', true);
+      this.setHint('hint.pullFilm', true);
     }
   }
 
@@ -337,7 +351,7 @@ export class GiftPreview {
     this.wallDy = 0;
     this.setFinishVisible(false);
     this.setHint(
-      this.gift?.tearOpen ? 'Потяни и оторви картон по пунктиру' : 'Потяни стенку и открой подарок',
+      this.gift?.tearOpen ? 'hint.tearPerforation' : 'hint.pullWall',
       true,
     );
   }
@@ -644,7 +658,7 @@ export class GiftPreview {
     }
     if (this.phase === 'reveal' && nowPerf - this.revealStart >= REVEAL_READY_MS) {
       this.phase = 'next';
-      this.setHint('Потяни подарок, чтобы осмотреть, или сбрось его кнопкой ниже', true);
+      this.setHint('hint.inspectOrReset', true);
     }
 
     this.view.update(dt);

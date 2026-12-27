@@ -12,7 +12,10 @@ import {
   readSharedGiftStateFromLocation,
   type SharedGiftConfig,
 } from './shareGift.ts';
+import { initI18n, onLanguageChange, t } from './i18n.ts';
 import './snapshot.css';
+
+initI18n();
 
 const errorElement = document.querySelector<HTMLDivElement>('#snapshot-error');
 const contentElement = document.querySelector<HTMLDivElement>('#snapshot-content');
@@ -31,10 +34,13 @@ function detectLowTier(): boolean {
   return cores <= 4 || memory <= 4;
 }
 
-function setStatus(text: string, warn = false): void {
+let statusState: { key: string; warn: boolean } | null = null;
+
+function setStatus(key: string, warn = false): void {
+  statusState = key ? { key, warn } : null;
   if (!statusElement) return;
-  statusElement.textContent = text;
-  statusElement.hidden = !text;
+  statusElement.textContent = key ? t(key) : '';
+  statusElement.hidden = !key;
   statusElement.classList.toggle('is-warn', warn);
 }
 
@@ -151,31 +157,46 @@ async function renderSnapshotScene(container: HTMLDivElement, gift: GiftSpec): P
       view.render();
     });
   } catch (error) {
-    console.error('Не удалось показать снимок подарка', error);
+    console.error('Could not render gift snapshot', error);
     container.classList.add('is-unavailable');
-    container.textContent = 'Не удалось показать 3D-снимок на этом устройстве. Подарок можно открыть по кнопке ниже.';
+    container.textContent = t('snapshot.photoUnavailable');
   }
+}
+
+let activeConfig: SharedGiftConfig | null = null;
+let brokenPage = false;
+
+function updateCaption(): void {
+  if (!activeConfig) return;
+  if (fromElement) {
+    fromElement.textContent = activeConfig.from
+      ? t('note.from', { name: activeConfig.from })
+      : t('note.forYou');
+    fromElement.hidden = !activeConfig.from && !activeConfig.msg;
+  }
+  if (msgElement) {
+    msgElement.textContent = activeConfig.msg;
+    msgElement.hidden = !activeConfig.msg;
+  }
+  if (captionElement) captionElement.hidden = !activeConfig.from && !activeConfig.msg;
 }
 
 function showBrokenLink(): void {
+  brokenPage = true;
+  activeConfig = null;
   if (contentElement) contentElement.hidden = true;
   if (errorElement) errorElement.hidden = false;
-  document.title = 'Ссылка повреждена — Снимок подарка';
+  document.title = t('snapshot.brokenPageTitle');
 }
 
 function showSnapshot(config: SharedGiftConfig): void {
+  brokenPage = false;
+  activeConfig = config;
+  document.title = t('snapshot.title');
   if (errorElement) errorElement.hidden = true;
   if (contentElement) contentElement.hidden = false;
 
-  if (fromElement) {
-    fromElement.textContent = config.from ? `От: ${config.from}` : 'Подарок для тебя';
-    fromElement.hidden = !config.from && !config.msg;
-  }
-  if (msgElement) {
-    msgElement.textContent = config.msg;
-    msgElement.hidden = !config.msg;
-  }
-  if (captionElement) captionElement.hidden = !config.from && !config.msg;
+  updateCaption();
   if (openLink) {
     openLink.href = `./index.html#gift=${encodeSharedGift(config)}`;
   }
@@ -189,24 +210,34 @@ function showSnapshot(config: SharedGiftConfig): void {
     if (typeof nav.share === 'function') {
       try {
         await nav.share({
-          title: 'Снимок подарка',
-          text: 'Смотри, какой подарок я открыл!',
+          title: t('share.snapshotTitle'),
+          text: t('share.snapshotText'),
           url,
         });
-        setStatus('Ссылка на снимок отправлена');
+        setStatus('snapshot.statusSent');
         return;
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') return;
       }
     }
     if (await copyText(url)) {
-      setStatus('Ссылка на снимок скопирована');
+      setStatus('snapshot.statusCopied');
     } else {
-      setStatus('Не получилось скопировать ссылку на снимок', true);
-      window.prompt('Скопируй ссылку на снимок:', url);
+      setStatus('snapshot.statusCopyFailed', true);
+      window.prompt(t('snapshot.promptCopy'), url);
     }
   });
 }
+
+onLanguageChange(() => {
+  if (brokenPage) {
+    document.title = t('snapshot.brokenPageTitle');
+    return;
+  }
+  document.title = t('snapshot.title');
+  updateCaption();
+  if (statusState) setStatus(statusState.key, statusState.warn);
+});
 
 const state = readSharedGiftStateFromLocation();
 if (state.status === 'ok') {

@@ -14,6 +14,7 @@ import { GameView } from './scene.ts';
 import { applyFilmStrength, PRESETS } from './presets.ts';
 import { SoundEngine, type SoundMaterial } from './audio.ts';
 import { encodeSharedGift, giftFromSharedConfig, readSharedGiftStateFromLocation, type SharedGiftConfig } from './shareGift.ts';
+import { initI18n, onLanguageChange, t } from './i18n.ts';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -31,6 +32,8 @@ const strengthInput = document.querySelector<HTMLInputElement>('#strength');
 const strengthValue = document.querySelector<HTMLSpanElement>('#strength-value');
 const pbrDebugElement = document.querySelector<HTMLDivElement>('#pbr-debug');
 const soundButton = document.querySelector<HTMLButtonElement>('#sound');
+initI18n();
+
 const giftNoteElement = document.querySelector<HTMLDivElement>('#gift-note');
 const giftNoteScrollElement = document.querySelector<HTMLDivElement>('#gift-note-scroll');
 const giftNoteFromElement = document.querySelector<HTMLDivElement>('#gift-note-from');
@@ -96,9 +99,9 @@ try {
   const fallback = document.createElement('div');
   fallback.className = 'webgl-fallback';
   const title = document.createElement('h2');
-  title.textContent = 'Не удалось запустить 3D';
+  title.textContent = t('webgl.title');
   const text = document.createElement('p');
-  text.textContent = 'Похоже, на этом устройстве недоступен WebGL. Попробуй открыть игру в другом браузере или включить аппаратное ускорение.';
+  text.textContent = t('webgl.text');
   fallback.append(title, text);
   app.append(fallback);
   throw error;
@@ -193,6 +196,7 @@ let pendingSharedGift: SharedGiftConfig | null = initialSharedState.status === '
 let currentSharedConfig: SharedGiftConfig | null = null;
 let brokenSharedGift = initialSharedState.status === 'invalid';
 let giftNote: { from: string; msg: string } | null = null;
+let snapshotStatusState: { key: string; warn: boolean } | null = null;
 
 function setInterfaceVisible(visible: boolean): void {
   document.body.classList.toggle('ui-hidden', !visible);
@@ -204,6 +208,7 @@ function hideGiftNote(): void {
     giftNoteStatusElement.hidden = true;
     giftNoteStatusElement.textContent = '';
   }
+  snapshotStatusState = null;
 }
 
 function showGiftNote(): void {
@@ -215,7 +220,9 @@ function showGiftNote(): void {
     return;
   }
   if (giftNoteFromElement) {
-    giftNoteFromElement.textContent = giftNote?.from ? `От: ${giftNote.from}` : 'Подарок для тебя';
+    giftNoteFromElement.textContent = giftNote?.from
+      ? t('note.from', { name: giftNote.from })
+      : t('note.forYou');
     giftNoteFromElement.hidden = !giftNote?.from && !giftNote?.msg;
   }
   if (giftNoteTextElement) {
@@ -264,10 +271,11 @@ function snapshotUrlFor(config: SharedGiftConfig): string {
   return url.href;
 }
 
-function setSnapshotStatus(text: string, warn = false): void {
+function setSnapshotStatus(key: string, warn = false): void {
+  snapshotStatusState = key ? { key, warn } : null;
   if (!giftNoteStatusElement) return;
-  giftNoteStatusElement.textContent = text;
-  giftNoteStatusElement.hidden = !text;
+  giftNoteStatusElement.textContent = key ? t(key) : '';
+  giftNoteStatusElement.hidden = !key;
   giftNoteStatusElement.classList.toggle('is-warn', warn);
 }
 
@@ -280,11 +288,11 @@ async function shareSnapshot(): Promise<void> {
   if (typeof nav.share === 'function') {
     try {
       await nav.share({
-        title: 'Снимок подарка',
-        text: 'Смотри, какой подарок я открыл!',
+        title: t('share.snapshotTitle'),
+        text: t('share.snapshotText'),
         url,
       });
-      setSnapshotStatus('Ссылка на снимок отправлена');
+      setSnapshotStatus('snapshot.statusSent');
       return;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
@@ -292,10 +300,10 @@ async function shareSnapshot(): Promise<void> {
   }
   const copied = await copyText(url);
   if (copied) {
-    setSnapshotStatus('Ссылка на снимок скопирована');
+    setSnapshotStatus('snapshot.statusCopied');
   } else {
-    setSnapshotStatus('Не получилось скопировать ссылку на снимок', true);
-    window.prompt('Скопируй ссылку на снимок:', url);
+    setSnapshotStatus('snapshot.statusCopyFailed', true);
+    window.prompt(t('snapshot.promptCopy'), url);
   }
 }
 
@@ -340,10 +348,19 @@ function releasePointer(pointerId: number | null): void {
   }
 }
 
-function setHint(text: string, visible: boolean): void {
+let currentHintKey: string | null = null;
+let currentHintVisible = false;
+
+function renderHint(): void {
   if (!hintElement) return;
-  hintElement.textContent = text;
-  hintElement.classList.toggle('is-hidden', !visible);
+  hintElement.textContent = currentHintKey && currentHintVisible ? t(currentHintKey) : '';
+  hintElement.classList.toggle('is-hidden', !currentHintVisible);
+}
+
+function setHint(key: string, visible: boolean): void {
+  currentHintKey = visible && key ? key : null;
+  currentHintVisible = visible && Boolean(key);
+  renderHint();
 }
 
 function hideButtons(): void {
@@ -428,15 +445,15 @@ function beginLayer(): void {
   inspectPointerId = null;
   hideButtons();
   if (layerIndex > 0) {
-    setHint('Под обёрткой ещё один слой', true);
+    setHint('hint.oneMoreLayer', true);
   } else if (innerStage) {
-    setHint('Коробка в коробке! Снимай упаковку', true);
+    setHint('hint.boxInBox', true);
   } else if (gift.snow) {
-    setHint('Смахни снег и потяни плёнку', true);
+    setHint('hint.wipeSnow', true);
   } else if (gift.ribbon) {
-    setHint('Потяни за ленточку или плёнку', true);
+    setHint('hint.pullRibbonOrFilm', true);
   } else {
-    setHint('Потяни и порви плёнку', true);
+    setHint('hint.pullFilm', true);
   }
 }
 
@@ -511,7 +528,7 @@ function enterWall(): void {
   wallDy = 0;
   hideButtons();
   setHint(
-    gift?.tearOpen ? 'Потяни и оторви картон по пунктиру' : 'Потяни стенку и открой подарок',
+    gift?.tearOpen ? 'hint.tearPerforation' : 'hint.pullWall',
     true,
   );
 }
@@ -896,7 +913,7 @@ function frame(now: number): void {
   if (phase === 'reveal' && nowPerf - revealStart >= REVEAL_READY_MS) {
     phase = 'next';
     if (nextButton) nextButton.hidden = false;
-    setHint('Потяни подарок, чтобы осмотреть', true);
+    setHint('hint.inspect', true);
   }
 
   view.update(dt);
@@ -911,6 +928,15 @@ function frame(now: number): void {
   view.render();
   requestAnimationFrame(frame);
 }
+
+onLanguageChange(() => {
+  renderHint();
+  if (giftNoteElement && !giftNoteElement.hidden) {
+    const savedStatus = snapshotStatusState;
+    showGiftNote();
+    if (savedStatus) setSnapshotStatus(savedStatus.key, savedStatus.warn);
+  }
+});
 
 updateHud();
 if (brokenSharedGift) {
