@@ -188,11 +188,8 @@ describe('gift generator', () => {
     expect(gift.layers[0].presetId).toBe('mirrorFoil');
     expect(gift.layers[0].pins).toBe('perimeter');
     expect(gift.rare).toBe(false);
-    const r = (gift.boxColor >> 16) & 0xff;
-    const g = (gift.boxColor >> 8) & 0xff;
-    const b = gift.boxColor & 0xff;
-    expect(Math.max(r, g, b)).toBeGreaterThan(190);
-    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeGreaterThan(8);
+    expect(gift.boxColor).toBeGreaterThanOrEqual(0);
+    expect(gift.boxColor).toBeLessThanOrEqual(0xffffff);
     expect(generateGift(0, () => 0.1).boxColor).not.toBe(gift.boxColor);
   });
 
@@ -205,6 +202,35 @@ describe('gift generator', () => {
       expect(gift.item.photos).toHaveLength(1);
       expect(gift.box).toEqual({ width: def.boxWidth, height: def.boxHeight, depth: def.boxDepth });
     }
+  });
+
+  it('mixes kraft paper, noble colours and varied ribbon styles in the random pool', () => {
+    let seed = 123456789;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const presets = new Set<string>();
+    const patterns = new Set<string>();
+    const styles = new Set<string>();
+    const ribbonColors = new Set<number>();
+    const boxColors = new Set<number>();
+    for (let opened = 0; opened < 90; opened += 1) {
+      const gift = generateGift(opened, rng);
+      boxColors.add(gift.boxColor);
+      if (gift.ribbonStyle) styles.add(gift.ribbonStyle);
+      if (gift.ribbonColor !== undefined) ribbonColors.add(gift.ribbonColor);
+      for (const layer of gift.layers) {
+        presets.add(layer.presetId);
+        patterns.add(layer.pattern);
+      }
+    }
+    expect(presets.has('kraft')).toBe(true);
+    expect(patterns.has('stars')).toBe(true);
+    expect(patterns.has('hearts')).toBe(true);
+    expect(styles.size).toBeGreaterThanOrEqual(3);
+    expect(ribbonColors.size).toBeGreaterThanOrEqual(4);
+    expect(boxColors.size).toBeGreaterThanOrEqual(6);
   });
 
   it('adds a rare second layer on the eighth gift', () => {

@@ -1,0 +1,39 @@
+@font-face {
+  font-family: 'Formular';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/Formular-Regular.woff') format('woff');
+}
+
+@font-face {
+  font-family: 'Formular';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./fonts/Formular-Medium.woff') format('woff');
+}
+
+@font-face {
+  font-family: 'Formular';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/Formular-Medium.woff') format('woff');
+}
+
+@font-face {
+  font-family: 'Formular';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/Formular-Medium.woff') format('woff');
+}
+
+@font-face {
+  font-family: 'Formular';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('./fonts/Formular-Medium.woff') format('woff');
+}

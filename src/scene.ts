@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { PRESETS, type WrapperMapping, type WrapperPreset } from './presets.ts';
 import type { BreakEvent, Solver2D, TornBoundaryEdge } from './solver2d.ts';
-import type { GiftSpec, ItemSpec, Palette, WrapperPattern, WrapperSpec } from './generator.ts';
+import { defaultRibbonLookFor } from './generator.ts';
+import type { GiftSpec, ItemSpec, Palette, RibbonStyle, WrapperPattern, WrapperSpec } from './generator.ts';
 import { getCustomPhotoTexture, getMemeTexture } from './memeTextures.ts';
 import { ParticleSystem } from './effects.ts';
 
@@ -13,6 +15,77 @@ const LID_Z = -0.014;
 const LID_LIFT = 0.06;
 const INNER_INSET = 0.018;
 const BOXLESS_SHELL_DEPTH = 0.112;
+
+const FLOOR_REFLECTION_SHADER = {
+  name: 'FloorReflectionShader',
+  uniforms: {
+    color: { value: null },
+    tDiffuse: { value: null },
+    textureMatrix: { value: null },
+    uBlur: { value: 0.008 },
+    uOpacity: { value: 0.52 },
+    uContactCenter: { value: new THREE.Vector2(0, 0.05) },
+    uContactHalf: { value: new THREE.Vector2(0.68, 0.74) },
+    uFadeStart: { value: 0.2 },
+    uFadeEnd: { value: 0.9 },
+  },
+  vertexShader: /* glsl */ `
+    uniform mat4 textureMatrix;
+    varying vec4 vReflectUv;
+    varying vec2 vWorldXZ;
+
+    void main() {
+      vReflectUv = textureMatrix * vec4(position, 1.0);
+      vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+      vWorldXZ = worldPosition.xz;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uBlur;
+    uniform float uOpacity;
+    uniform vec2 uContactCenter;
+    uniform vec2 uContactHalf;
+    uniform float uFadeStart;
+    uniform float uFadeEnd;
+    varying vec4 vReflectUv;
+    varying vec2 vWorldXZ;
+
+    vec4 sampleReflection(vec2 offset) {
+      return texture2DProj(tDiffuse, vReflectUv + vec4(offset * vReflectUv.w, 0.0, 0.0));
+    }
+
+    void addTap(vec2 offset, inout vec3 colorSum, inout float alphaSum) {
+      vec4 sampleColor = sampleReflection(offset);
+      colorSum += sampleColor.rgb * sampleColor.a;
+      alphaSum += sampleColor.a;
+    }
+
+    void main() {
+      vec2 outside = max(abs(vWorldXZ - uContactCenter) - uContactHalf, vec2(0.0));
+      float distanceFromContact = length(outside);
+      float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, distanceFromContact);
+      if (fade <= 0.001) discard;
+
+      float blur = uBlur * clamp(distanceFromContact / 0.55, 0.0, 1.0);
+      vec3 colorSum = vec3(0.0);
+      float alphaSum = 0.0;
+      addTap(vec2(0.0), colorSum, alphaSum);
+      addTap(vec2(1.0, 0.0) * blur, colorSum, alphaSum);
+      addTap(vec2(-1.0, 0.0) * blur, colorSum, alphaSum);
+      addTap(vec2(0.0, 1.0) * blur, colorSum, alphaSum);
+      addTap(vec2(0.0, -1.0) * blur, colorSum, alphaSum);
+
+      float alpha = (alphaSum / 5.0) * uOpacity * fade;
+      if (alpha <= 0.002) discard;
+      vec3 color = colorSum / max(alphaSum, 0.0001);
+      gl_FragColor = vec4(color, alpha);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `,
+};
 const FRINGE_SEGMENTS = 6;
 const FRINGE_RINGS = 3;
 const FRINGE_STYLES = 4;
@@ -21,10 +94,6 @@ const FRINGE_STYLES = 4;
 const UV_SPAN_X = 2.2;
 const UV_SPAN_Y = 1.6;
 const CONTACT_SHADOW_OPACITY = 0.68;
-const RIBBON_COLORS = [
-  0xffd166, 0xff6b6b, 0x4ecdc4, 0xa78bfa, 0xf472b6,
-  0x60a5fa, 0xf97316, 0x34d399, 0xfacc15, 0xfb7185,
-];
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -155,17 +224,6 @@ function applyBoxWorldUv(geometry: THREE.BufferGeometry): void {
   uv.needsUpdate = true;
 }
 
-function ribbonColorFor(
-  boxColor: number,
-  accent: number,
-  width: number,
-  height: number,
-): number {
-  const seed = Math.sin(boxColor * 0.173 + accent * 0.317 + width * 12.91 + height * 37.17) * 43758.5453;
-  const index = Math.abs(Math.floor(seed)) % RIBBON_COLORS.length;
-  return RIBBON_COLORS[index];
-}
-
 function createDashLineTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -246,6 +304,9 @@ interface SurfaceTextures {
   glitterMap: THREE.CanvasTexture;
   glitterBump: THREE.CanvasTexture;
   glitterRough: THREE.CanvasTexture;
+  kraftMap: THREE.CanvasTexture;
+  kraftBump: THREE.CanvasTexture;
+  kraftRough: THREE.CanvasTexture;
   boxMap: THREE.CanvasTexture;
 }
 
@@ -398,6 +459,21 @@ function createSurfaceTextures(): SurfaceTextures {
       const fleck = hash2(Math.floor(u * size), Math.floor(v * size));
       return 0.07 + 0.08 * fbm(u * 10, v * 10, 2) + (fleck > 0.86 ? 0 : 0.12);
     }),
+    kraftMap: makeGrayTexture(size, (u, v) => (
+      0.87
+      + 0.09 * (fbm(u * 11, v * 58, 3) - 0.5)
+      + 0.06 * (fbm(u * 44, v * 19, 2) - 0.5)
+      + 0.025 * (hash2(Math.floor(u * size), Math.floor(v * size)) - 0.5)
+    ), srgb),
+    kraftBump: makeGrayTexture(size, (u, v) => (
+      0.5
+      + 0.35 * (fbm(u * 13, v * 64, 3) - 0.5)
+      + 0.22 * (fbm(u * 48, v * 22, 2) - 0.5)
+      + 0.1 * (hash2(Math.floor(u * size), Math.floor(v * size)) - 0.5)
+    )),
+    kraftRough: makeGrayTexture(size, (u, v) => (
+      0.9 + 0.07 * fbm(u * 20, v * 42, 2) + 0.03 * fbm(u * 50, v * 14, 2)
+    )),
     boxMap: createBoxTexture(),
   };
 }
@@ -456,18 +532,69 @@ function createBoxTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function drawWrapperPattern(ctx: CanvasRenderingContext2D, size: number, pattern: WrapperPattern): void {
+function drawStarShape(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  spikes: number,
+  outer: number,
+  inner: number,
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < spikes * 2; i += 1) {
+    const radius = i % 2 === 0 ? outer : inner;
+    const angle = (i * Math.PI) / spikes - Math.PI / 2;
+    const x = cx + Math.cos(angle) * radius;
+    const y = cy + Math.sin(angle) * radius;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+function drawHeartShape(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+): void {
+  const top = cy - size * 0.32;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + size * 0.72);
+  ctx.bezierCurveTo(
+    cx - size * 1.25, cy - size * 0.05,
+    cx - size * 0.62, top - size * 0.58,
+    cx, top,
+  );
+  ctx.bezierCurveTo(
+    cx + size * 0.62, top - size * 0.58,
+    cx + size * 1.25, cy - size * 0.05,
+    cx, cy + size * 0.72,
+  );
+  ctx.closePath();
+}
+
+function drawWrapperPattern(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  pattern: WrapperPattern,
+  darkInk = false,
+): void {
   if (pattern === 'plain') return;
+  const ink = darkInk ? 'rgba(48, 30, 16, 0.8)' : 'rgba(255, 249, 238, 0.88)';
+  const inkStrong = darkInk ? 'rgba(48, 30, 16, 0.9)' : 'rgba(255, 249, 238, 0.94)';
+  const inkSoft = darkInk ? 'rgba(48, 30, 16, 0.38)' : 'rgba(255, 249, 238, 0.52)';
+  const shade = darkInk ? 'rgba(0, 0, 0, 0.16)' : 'rgba(0, 0, 0, 0.1)';
   ctx.save();
   if (pattern === 'stripes') {
     ctx.translate(size / 2, size / 2);
     ctx.rotate(-Math.PI / 4);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.fillStyle = ink;
     for (let x = -size * 2; x < size * 2; x += 64) ctx.fillRect(x, -size * 2, 22, size * 4);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+    ctx.fillStyle = shade;
     for (let x = -size * 2 + 32; x < size * 2; x += 64) ctx.fillRect(x, -size * 2, 4, size * 4);
   } else if (pattern === 'dots') {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+    ctx.fillStyle = ink;
     for (let row = 0; row < 8; row += 1) {
       for (let col = 0; col < 8; col += 1) {
         const x = col * 36 + (row % 2) * 18;
@@ -478,7 +605,7 @@ function drawWrapperPattern(ctx: CanvasRenderingContext2D, size: number, pattern
       }
     }
   } else if (pattern === 'snowflakes') {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.strokeStyle = inkStrong;
     ctx.lineCap = 'round';
     for (let row = 0; row < 4; row += 1) {
       for (let col = 0; col < 4; col += 1) {
@@ -507,12 +634,12 @@ function drawWrapperPattern(ctx: CanvasRenderingContext2D, size: number, pattern
       }
     }
   } else if (pattern === 'plaid') {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.fillStyle = inkSoft;
     for (let pos = 0; pos < size; pos += 56) {
       ctx.fillRect(pos, 0, 20, size);
       ctx.fillRect(0, pos + 18, size, 20);
     }
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.12)';
+    ctx.strokeStyle = shade;
     ctx.lineWidth = 2;
     for (let pos = 0; pos < size; pos += 56) {
       ctx.beginPath();
@@ -523,7 +650,7 @@ function drawWrapperPattern(ctx: CanvasRenderingContext2D, size: number, pattern
       ctx.stroke();
     }
   } else if (pattern === 'chevron') {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 11;
     ctx.lineJoin = 'miter';
     for (let row = -20; row < size + 30; row += 40) {
@@ -536,18 +663,75 @@ function drawWrapperPattern(ctx: CanvasRenderingContext2D, size: number, pattern
       }
       ctx.stroke();
     }
+  } else if (pattern === 'stars') {
+    ctx.fillStyle = ink;
+    for (let row = 0; row < 4; row += 1) {
+      for (let col = 0; col < 4; col += 1) {
+        const cx = col * 64 + (row % 2) * 22 + 20;
+        const cy = row * 64 + 28;
+        const outer = 10 + ((row + col) % 3) * 2.2;
+        drawStarShape(ctx, cx, cy, 5, outer, outer * 0.44);
+        ctx.fill();
+      }
+    }
+    ctx.fillStyle = inkSoft;
+    for (let row = 0; row < 4; row += 1) {
+      for (let col = 0; col < 4; col += 1) {
+        ctx.beginPath();
+        ctx.arc(col * 64 + (row % 2) * 22 + 48, row * 64 + 52, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (pattern === 'hearts') {
+    ctx.fillStyle = ink;
+    for (let row = 0; row < 4; row += 1) {
+      for (let col = 0; col < 4; col += 1) {
+        const cx = col * 64 + (row % 2) * 20 + 20;
+        const cy = row * 64 + 28;
+        const size = 9 + ((row + col) % 2) * 2;
+        drawHeartShape(ctx, cx, cy, size);
+        ctx.fill();
+      }
+    }
+  } else if (pattern === 'gingham') {
+    const step = 48;
+    const stripe = 22;
+    ctx.fillStyle = inkSoft;
+    for (let x = 0; x < size; x += step) ctx.fillRect(x, 0, stripe, size);
+    for (let y = 0; y < size; y += step) ctx.fillRect(0, y, size, stripe);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.5;
+    for (let pos = 0; pos <= size; pos += step) {
+      ctx.beginPath();
+      ctx.moveTo(pos + 0.5, 0);
+      ctx.lineTo(pos + 0.5, size);
+      ctx.moveTo(0, pos + 0.5);
+      ctx.lineTo(size, pos + 0.5);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
 
-function createPatternedMap(baseCanvas: HTMLCanvasElement, pattern: WrapperPattern): THREE.CanvasTexture {
+function createPatternedMap(
+  baseCanvas: HTMLCanvasElement,
+  pattern: WrapperPattern,
+  baseColor: number,
+  darkInk = false,
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = baseCanvas.width;
   canvas.height = baseCanvas.height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D context is unavailable');
   ctx.drawImage(baseCanvas, 0, 0, canvas.width, canvas.height);
-  drawWrapperPattern(ctx, canvas.width, pattern);
+  // Bake the palette tint into the texture so contrasting printed patterns
+  // (white stars on red, dark snowflakes on kraft, etc.) stay visible.
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = `#${baseColor.toString(16).padStart(6, '0')}`;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.globalCompositeOperation = 'source-over';
+  drawWrapperPattern(ctx, canvas.width, pattern, darkInk);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.ClampToEdgeWrapping;
@@ -581,6 +765,68 @@ function createRibbonTexture(): THREE.CanvasTexture {
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(4, 1);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function createTwineRibbonTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.fillStyle = '#f4eadb';
+  ctx.fillRect(0, 0, 128, 32);
+  for (let x = -16; x < 144; x += 8) {
+    ctx.strokeStyle = 'rgba(72, 48, 28, 0.42)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x, 32);
+    ctx.lineTo(x + 10, 0);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 250, 238, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x + 4, 32);
+    ctx.lineTo(x + 14, 0);
+    ctx.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(10, 2);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function createPlaidRibbonTexture(color: number): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.fillStyle = '#f5eddd';
+  ctx.fillRect(0, 0, size, size);
+  const r = (color >> 16) & 0xff;
+  const g = (color >> 8) & 0xff;
+  const b = color & 0xff;
+  const stripe = (alpha: number): string => `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  const step = 32;
+  const width = 16;
+  ctx.fillStyle = stripe(0.72);
+  for (let x = 0; x < size; x += step) ctx.fillRect(x, 0, width, size);
+  ctx.fillStyle = stripe(0.5);
+  for (let y = 0; y < size; y += step) ctx.fillRect(0, y, size, width);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+  for (let x = 0; x < size; x += step) ctx.fillRect(x + width, 0, 2, size);
+  for (let y = 0; y < size; y += step) ctx.fillRect(0, y + width, size, 2);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(6, 1);
   texture.anisotropy = 4;
   return texture;
 }
@@ -1149,6 +1395,8 @@ export class GameView {
   private readonly itemTextures: THREE.Texture[] = [];
   private readonly contactShadow: THREE.Mesh;
   private readonly contactShadowMap: THREE.CanvasTexture;
+  private readonly floorReflection: Reflector;
+  private reflectionSkip = false;
   private wallMode: WallMode = 'idle';
   private wallT = 0;
   private readonly wallOffset = new THREE.Vector2();
@@ -1196,6 +1444,8 @@ export class GameView {
   private readonly ribbonTexture: THREE.CanvasTexture;
   private readonly dashLineTexture: THREE.CanvasTexture;
   private readonly wrapperMaps = new Map<string, THREE.CanvasTexture>();
+  private readonly ribbonMaps = new Map<string, THREE.CanvasTexture>();
+  private ribbonWidthScale = 1;
   private snowMesh: THREE.Mesh | null = null;
   private snowTexture: THREE.CanvasTexture | null = null;
   private snowCanvas: HTMLCanvasElement | null = null;
@@ -1215,7 +1465,7 @@ export class GameView {
   private snowLastGrabX: number | null = null;
   private snowLastGrabY: number | null = null;
   private ribbonGroup: THREE.Group | null = null;
-  private ribbonMaterial: THREE.MeshPhysicalMaterial | null = null;
+  private ribbonMaterial: THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial | null = null;
   private fringeMesh: THREE.Mesh | null = null;
   private fringeMaterial: THREE.MeshStandardMaterial | null = null;
   private fringeGeometry: THREE.BufferGeometry | null = null;
@@ -1373,6 +1623,34 @@ export class GameView {
     pmrem.dispose();
 
     this.scene.add(this.particles.mesh);
+
+    this.floorReflection = new Reflector(new THREE.PlaneGeometry(3.9, 4.1), {
+      clipBias: 0.003,
+      textureWidth: 320,
+      textureHeight: 320,
+      color: 0xffffff,
+      multisample: 0,
+      shader: FLOOR_REFLECTION_SHADER,
+    });
+    this.floorReflection.rotation.x = -Math.PI / 2;
+    this.floorReflection.visible = false;
+    this.floorReflection.renderOrder = 1;
+    const reflectionMaterial = this.floorReflection.material as THREE.ShaderMaterial;
+    reflectionMaterial.transparent = true;
+    reflectionMaterial.depthWrite = false;
+    const originalReflectRender = this.floorReflection.onBeforeRender.bind(this.floorReflection);
+    this.floorReflection.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+      if (this.lowTier) {
+        // Low-tier devices still get a reflection, refreshed at half rate.
+        if (this.reflectionSkip) {
+          this.reflectionSkip = false;
+          return;
+        }
+        this.reflectionSkip = true;
+      }
+      originalReflectRender(renderer, scene, camera, geometry, material, group);
+    };
+    this.scene.add(this.floorReflection);
     this.resize(true);
   }
 
@@ -1396,6 +1674,8 @@ export class GameView {
     this.renderer.setPixelRatio(ratio);
     const { width, height } = this.viewportSize();
     this.renderer.setSize(width, height, false);
+    const reflectionSize = low ? 160 : 288;
+    this.floorReflection.getRenderTarget().setSize(reflectionSize, reflectionSize);
     this.resize();
   }
 
@@ -1413,6 +1693,15 @@ export class GameView {
     this.updateCameraFit(instant);
   }
 
+  private updateFloorReflection(gift: GiftSpec): void {
+    const floorY = -(gift.boxless ? BOXLESS_SHELL_DEPTH : gift.box.depth);
+    this.floorReflection.position.set(0, floorY, -BOX_Y);
+    const material = this.floorReflection.material as THREE.ShaderMaterial;
+    material.uniforms.uContactCenter.value.set(0, -BOX_Y);
+    material.uniforms.uContactHalf.value.set(gift.box.width / 2, gift.box.height / 2);
+    this.floorReflection.visible = true;
+  }
+
   setGift(gift: GiftSpec): void {
     this.clearUnderlayer();
     this.disposeWrapper();
@@ -1425,6 +1714,7 @@ export class GameView {
     this.gift = gift;
     this.buildBox(gift);
     this.buildSnow(gift);
+    this.updateFloorReflection(gift);
     this.updateCameraFit(true);
   }
 
@@ -1444,6 +1734,7 @@ export class GameView {
     this.gift = gift;
     this.buildBox(gift);
     this.buildSnow(gift);
+    this.updateFloorReflection(gift);
     this.updateCameraFit(false);
 
     const origin = this.worldPoint.set(0, BOX_Y, 0.2).applyMatrix4(this.stage.matrixWorld);
@@ -3134,24 +3425,11 @@ export class GameView {
       });
       this.innerPreviewHoloMaterial = previewHolo.material;
       if (inner.ribbon) {
-        const previewRibbonColor = ribbonColorFor(
-          inner.boxColor,
-          inner.palette.accent,
-          inner.box.width,
-          inner.box.height,
+        const previewFallback = defaultRibbonLookFor(inner.boxColor, inner.palette);
+        const previewRibbonMaterial = this.createRibbonMaterial(
+          inner.ribbonStyle ?? previewFallback.style,
+          inner.ribbonColor ?? previewFallback.color,
         );
-        const previewRibbonMaterial = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color(previewRibbonColor).lerp(new THREE.Color(0xffffff), 0.08),
-          map: this.ribbonTexture,
-          roughness: 0.32,
-          metalness: 0.18,
-          sheen: 0.85,
-          sheenRoughness: 0.3,
-          sheenColor: new THREE.Color(0xfff1d6),
-          envMap: this.envMap,
-          envMapIntensity: 0.85,
-          side: THREE.DoubleSide,
-        });
         const previewBow = createStaticRibbonGroup(
           inner.box.width,
           inner.box.height,
@@ -4059,14 +4337,14 @@ export class GameView {
 
   private addRibbonPiece(
     group: THREE.Group,
-    material: THREE.MeshPhysicalMaterial,
+    material: THREE.Material,
     curve: THREE.Curve<THREE.Vector3>,
     width: number,
     segments: number,
     options: { cup?: number; notch?: number; crossSegments?: number; closed?: boolean },
     pinPredicate: (row: number, col: number, rows: number, cols: number) => boolean,
   ): void {
-    const lattice = createRibbonLattice(curve, width, segments, options);
+    const lattice = createRibbonLattice(curve, width * this.ribbonWidthScale, segments, options);
     const nodeCount = lattice.rows * lattice.cols;
     const restX = new Float32Array(nodeCount);
     const restY = new Float32Array(nodeCount);
@@ -4187,28 +4465,11 @@ export class GameView {
     );
     const group = new THREE.Group();
     group.position.set(0, BOX_Y, 0);
-    const ribbonColor = ribbonColorFor(
-      this.gift.boxColor,
-      this.gift.palette.accent,
-      w,
-      h,
-    );
-    const material = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(ribbonColor).lerp(new THREE.Color(0xffffff), 0.08),
-      map: this.ribbonTexture,
-      roughness: 0.32,
-      metalness: 0.18,
-      clearcoat: 0.32,
-      clearcoatRoughness: 0.32,
-      sheen: 0.85,
-      sheenRoughness: 0.3,
-      sheenColor: new THREE.Color(0xfff1d6),
-      envMap: this.envMap,
-      envMapIntensity: 0.85,
-      transparent: true,
-      opacity: 1,
-      side: THREE.DoubleSide,
-    });
+    const fallbackLook = defaultRibbonLookFor(this.gift.boxColor, this.gift.palette);
+    const ribbonStyle = this.gift.ribbonStyle ?? fallbackLook.style;
+    const ribbonColor = this.gift.ribbonColor ?? fallbackLook.color;
+    this.ribbonWidthScale = ribbonStyle === 'twine' ? 0.55 : ribbonStyle === 'plaid' ? 0.94 : 1;
+    const material = this.createRibbonMaterial(ribbonStyle, ribbonColor);
 
     // Cross bands are anchored at the box edges and will stretch/tear like the film.
     this.addRibbonPiece(
@@ -4309,6 +4570,8 @@ export class GameView {
     // A boxless painting is wrapped in a thin parcel instead of the full box,
     // so its side ribbons must use the parcel thickness rather than box.depth.
     const sideDepth = this.gift.boxless ? BOXLESS_SHELL_DEPTH : d;
+    const bandWidth = 0.132 * this.ribbonWidthScale;
+    const edgeWidth = Math.max(0.006, 0.01 * this.ribbonWidthScale);
     const addSideBand = (
       bx: number, by: number, bw: number, bh: number, topZ: number,
     ): void => {
@@ -4318,10 +4581,10 @@ export class GameView {
       mesh.renderOrder = 5;
       group.add(mesh);
     };
-    addSideBand(-w / 2 - 0.003, 0, 0.01, 0.132, 0.03);
-    addSideBand(w / 2 + 0.003, 0, 0.01, 0.132, 0.03);
-    addSideBand(0, -h / 2 - 0.003, 0.132, 0.01, 0.036);
-    addSideBand(0, h / 2 + 0.003, 0.132, 0.01, 0.036);
+    addSideBand(-w / 2 - 0.003, 0, edgeWidth, bandWidth, 0.03);
+    addSideBand(w / 2 + 0.003, 0, edgeWidth, bandWidth, 0.03);
+    addSideBand(0, -h / 2 - 0.003, bandWidth, edgeWidth, 0.036);
+    addSideBand(0, h / 2 + 0.003, bandWidth, edgeWidth, 0.036);
 
     this.stage.add(group);
     this.ribbonGroup = group;
@@ -4917,18 +5180,114 @@ export class GameView {
     if (preset.look.kind === 'satin') return this.surface.satinMap;
     if (preset.look.kind === 'foil') return this.surface.foilMap;
     if (preset.look.kind === 'glitter') return this.surface.glitterMap;
+    if (preset.look.kind === 'kraft') return this.surface.kraftMap;
     return this.surface.paperMap;
   }
 
-  private getWrapperMap(preset: WrapperPreset, pattern: WrapperPattern): THREE.CanvasTexture {
+  private getWrapperMap(
+    preset: WrapperPreset,
+    pattern: WrapperPattern,
+    wrapColor: number,
+  ): THREE.CanvasTexture {
     const base = this.baseMapFor(preset);
     if (pattern === 'plain') return base;
-    const key = `${preset.id}:${pattern}`;
+    const r = (wrapColor >> 16) & 0xff;
+    const g = (wrapColor >> 8) & 0xff;
+    const b = wrapColor & 0xff;
+    const luminance = (r * 299 + g * 587 + b * 114) / 1000;
+    const darkInk = preset.look.kind === 'kraft' || luminance > 158;
+    const key = `${preset.id}:${pattern}:${wrapColor}:${darkInk ? 'dark' : 'light'}`;
     const cached = this.wrapperMaps.get(key);
     if (cached) return cached;
-    const map = createPatternedMap(base.image as HTMLCanvasElement, pattern);
+    const map = createPatternedMap(base.image as HTMLCanvasElement, pattern, wrapColor, darkInk);
     this.wrapperMaps.set(key, map);
+    while (this.wrapperMaps.size > 64) {
+      const oldestKey = this.wrapperMaps.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.wrapperMaps.get(oldestKey);
+      oldest?.dispose();
+      this.wrapperMaps.delete(oldestKey);
+    }
     return map;
+  }
+
+  private getRibbonMap(style: RibbonStyle, color: number): THREE.CanvasTexture {
+    if (style === 'satin' || style === 'foil') return this.ribbonTexture;
+    const key = `${style}:${color}`;
+    const cached = this.ribbonMaps.get(key);
+    if (cached) return cached;
+    const map = style === 'twine'
+      ? createTwineRibbonTexture()
+      : createPlaidRibbonTexture(color);
+    this.ribbonMaps.set(key, map);
+    return map;
+  }
+
+  private createRibbonMaterial(
+    style: RibbonStyle,
+    color: number,
+  ): THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial {
+    const base = new THREE.Color(color);
+    if (style === 'twine') {
+      return new THREE.MeshStandardMaterial({
+        color: base.clone().lerp(new THREE.Color(0xffffff), 0.05),
+        map: this.getRibbonMap('twine', color),
+        roughness: 0.94,
+        metalness: 0,
+        envMap: this.envMap,
+        envMapIntensity: 0.12,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 1,
+      });
+    }
+    if (style === 'plaid') {
+      return new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: this.getRibbonMap('plaid', color),
+        roughness: 0.82,
+        metalness: 0.02,
+        envMap: this.envMap,
+        envMapIntensity: 0.2,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 1,
+      });
+    }
+    if (style === 'foil') {
+      return new THREE.MeshPhysicalMaterial({
+        color: base.clone().lerp(new THREE.Color(0xffffff), 0.12),
+        map: this.ribbonTexture,
+        roughness: 0.24,
+        metalness: 0.86,
+        clearcoat: 0.28,
+        clearcoatRoughness: 0.18,
+        sheen: 0.35,
+        sheenRoughness: 0.3,
+        sheenColor: new THREE.Color(0xfff3d8),
+        envMap: this.envMap,
+        envMapIntensity: 1.5,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 1,
+      });
+    }
+    return new THREE.MeshPhysicalMaterial({
+      color: base.clone().lerp(new THREE.Color(0xffffff), 0.05),
+      map: this.ribbonTexture,
+      roughness: 0.3,
+      metalness: 0.16,
+      clearcoat: 0.34,
+      clearcoatRoughness: 0.28,
+      sheen: 0.88,
+      sheenRoughness: 0.28,
+      sheenColor: base.clone().lerp(new THREE.Color(0xffffff), 0.45),
+      envMap: this.envMap,
+      envMapIntensity: 0.75,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 1,
+    });
   }
 
   private syncBoxWallMaterial(spec: WrapperSpec): void {
@@ -4954,7 +5313,11 @@ export class GameView {
     options: { transparent: boolean; vertexColors: boolean; side: THREE.Side },
     pattern: WrapperPattern = 'plain',
   ): THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial {
-    const color = new THREE.Color(palette.wrap);
+    const baseColor = new THREE.Color(palette.wrap);
+    const map = this.getWrapperMap(preset, pattern, palette.wrap);
+    // Patterned maps already contain the palette tint; keep the material white
+    // so the ink colour is not multiplied by the wrap colour a second time.
+    const color = pattern === 'plain' ? baseColor : new THREE.Color(0xffffff);
     const common = {
       color,
       vertexColors: options.vertexColors,
@@ -4965,7 +5328,6 @@ export class GameView {
       emissiveIntensity: 0,
       envMap: this.envMap,
     };
-    const map = this.getWrapperMap(preset, pattern);
 
     if (preset.look.kind === 'satin') {
       if (this.lowTier) {
@@ -4992,7 +5354,7 @@ export class GameView {
         clearcoatRoughness: 0.3,
         sheen: 0.8,
         sheenRoughness: 0.35,
-        sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.4),
+        sheenColor: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.4),
         envMapIntensity: 0.55,
       });
     }
@@ -5026,8 +5388,21 @@ export class GameView {
         clearcoatRoughness: 0.13,
         sheen: 0.9,
         sheenRoughness: 0.3,
-        sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.5),
+        sheenColor: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.5),
         envMapIntensity: 1.85,
+      });
+    }
+
+    if (preset.look.kind === 'kraft') {
+      return new THREE.MeshStandardMaterial({
+        ...common,
+        map,
+        bumpMap: this.surface.kraftBump,
+        bumpScale: 0.024,
+        roughnessMap: this.surface.kraftRough,
+        roughness: 1,
+        metalness: 0,
+        envMapIntensity: 0.08,
       });
     }
 

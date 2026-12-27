@@ -121,6 +121,114 @@ export const PALETTES: Palette[] = [
     item: 0xe3a380,
     confetti: [0xe3a380, 0xe2c185, 0xfffcf8, 0xf0c6ad],
   },
+  {
+    name: 'burgundy',
+    wrap: 0x6f1f2e,
+    box: 0xf1e6e3,
+    boxInner: 0x2b1118,
+    accent: 0xd4af6b,
+    item: 0xd7a4a7,
+    confetti: [0xd7a4a7, 0xd4af6b, 0xfffaf6, 0xa85260],
+  },
+  {
+    name: 'forest',
+    wrap: 0x1f4d3a,
+    box: 0xe8ede7,
+    boxInner: 0x11261d,
+    accent: 0xd6b46c,
+    item: 0x9cc4ab,
+    confetti: [0x9cc4ab, 0xd6b46c, 0xfffdf8, 0xc0d8c9],
+  },
+  {
+    name: 'navy',
+    wrap: 0x1d2c4f,
+    box: 0xe9ecf2,
+    boxInner: 0x0f1627,
+    accent: 0xd8b56d,
+    item: 0xa4b7db,
+    confetti: [0xa4b7db, 0xd8b56d, 0xfffdf8, 0xc4d0e8],
+  },
+  {
+    name: 'graphite',
+    wrap: 0x2c3034,
+    box: 0xebebe8,
+    boxInner: 0x131416,
+    accent: 0xd4af62,
+    item: 0xb9bec5,
+    confetti: [0xb9bec5, 0xd4af62, 0xfffdf8, 0xdadde0],
+  },
+  {
+    name: 'champagne',
+    wrap: 0xd2b98f,
+    box: 0xf7f0e4,
+    boxInner: 0x443728,
+    accent: 0x7e2630,
+    item: 0xe8d2ab,
+    confetti: [0xe8d2ab, 0x9a3b45, 0xfffdf8, 0xf1e2c7],
+  },
+  {
+    name: 'olive',
+    wrap: 0x55613c,
+    box: 0xeff0e7,
+    boxInner: 0x232819,
+    accent: 0xd6b46b,
+    item: 0xaeb78a,
+    confetti: [0xaeb78a, 0xd6b46b, 0xfffdf8, 0xcbd2b2],
+  },
+  {
+    name: 'dustyBlue',
+    wrap: 0x647b97,
+    box: 0xecf0f4,
+    boxInner: 0x26313e,
+    accent: 0xd9bd82,
+    item: 0xa9bdd2,
+    confetti: [0xa9bdd2, 0xd9bd82, 0xfffdf8, 0xc8d5e2],
+  },
+  {
+    name: 'dustyRose',
+    wrap: 0x9d6b75,
+    box: 0xf4e9e8,
+    boxInner: 0x3b2328,
+    accent: 0xd5b27b,
+    item: 0xc9a2a8,
+    confetti: [0xc9a2a8, 0xd5b27b, 0xfffdf8, 0xdec1c5],
+  },
+  {
+    name: 'cocoa',
+    wrap: 0x7a5038,
+    box: 0xf3eae0,
+    boxInner: 0x2d1d13,
+    accent: 0xd8b36f,
+    item: 0xc39a78,
+    confetti: [0xc39a78, 0xd8b36f, 0xfffdf8, 0xd8b99f],
+  },
+  {
+    name: 'kraft',
+    wrap: 0xb98d62,
+    box: 0xefe2cf,
+    boxInner: 0x4a3320,
+    accent: 0x9b2d2f,
+    item: 0xd0aa7c,
+    confetti: [0xd0aa7c, 0xa7393c, 0xfffdf8, 0xe3c7a5],
+  },
+  {
+    name: 'slate',
+    wrap: 0x4c5a63,
+    box: 0xeaeeee,
+    boxInner: 0x1c2328,
+    accent: 0xd7b571,
+    item: 0xa7b7bf,
+    confetti: [0xa7b7bf, 0xd7b571, 0xfffdf8, 0xc7d1d6],
+  },
+  {
+    name: 'ivory',
+    wrap: 0xe7dcc8,
+    box: 0xfbf7ef,
+    boxInner: 0x4a4034,
+    accent: 0x9b2d38,
+    item: 0xd9c7ad,
+    confetti: [0xd9c7ad, 0xa53a44, 0xfffdf8, 0xf0e7d8],
+  },
 ];
 
 export interface BoxSpec {
@@ -156,7 +264,23 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   painting: { kind: 'painting', name: 'Картина с мемом', boxWidth: 1.36, boxHeight: 1.48, boxDepth: 0.3 },
 };
 
-export type WrapperPattern = 'plain' | 'stripes' | 'dots' | 'snowflakes' | 'plaid' | 'chevron';
+export type WrapperPattern =
+  | 'plain'
+  | 'stripes'
+  | 'dots'
+  | 'snowflakes'
+  | 'plaid'
+  | 'chevron'
+  | 'stars'
+  | 'hearts'
+  | 'gingham';
+
+export type RibbonStyle = 'satin' | 'foil' | 'twine' | 'plaid';
+
+export interface RibbonLook {
+  style: RibbonStyle;
+  color: number;
+}
 
 export interface WrapperSpec {
   presetId: PresetId;
@@ -172,6 +296,8 @@ export interface BoxStage {
   box: BoxSpec;
   boxColor: number;
   ribbon: boolean;
+  ribbonStyle?: RibbonStyle;
+  ribbonColor?: number;
   snow: boolean;
   tearOpen?: boolean;
   inner?: BoxStage;
@@ -185,6 +311,8 @@ export interface GiftSpec {
   item: ItemSpec;
   rare: boolean;
   ribbon: boolean;
+  ribbonStyle?: RibbonStyle;
+  ribbonColor?: number;
   snow: boolean;
   /** A painting wrapped on its own, with no cardboard box around it. */
   boxless: boolean;
@@ -201,36 +329,120 @@ export function revealRectFor(width: number, height: number): CoverageRect {
 export const AUTO_REVEAL_COVERAGE = 0.53;
 export const BUTTON_REVEAL_COVERAGE = 0.19;
 
-function hueToRgb(p: number, q: number, t: number): number {
-  let value = t;
-  if (value < 0) value += 1;
-  if (value > 1) value -= 1;
-  if (value < 1 / 6) return p + (q - p) * 6 * value;
-  if (value < 1 / 2) return q;
-  if (value < 2 / 3) return p + (q - p) * (2 / 3 - value) * 6;
-  return p;
-}
-
-function hslToHex(hue: number, saturation: number, lightness: number): number {
-  const h = ((hue % 360) + 360) % 360 / 360;
-  const q = lightness < 0.5
-    ? lightness * (1 + saturation)
-    : lightness + saturation - lightness * saturation;
-  const p = 2 * lightness - q;
-  const r = Math.round(hueToRgb(p, q, h + 1 / 3) * 255);
-  const g = Math.round(hueToRgb(p, q, h) * 255);
-  const b = Math.round(hueToRgb(p, q, h - 1 / 3) * 255);
-  return (r << 16) | (g << 8) | b;
-}
-
-function randomPastelColor(rng: Rng): number {
-  const hue = rng() * 360;
-  const saturation = 0.3 + rng() * 0.13;
-  const lightness = 0.83 + rng() * 0.05;
-  return hslToHex(hue, saturation, lightness);
-}
-
 export type Rng = () => number;
+
+const RIBBON = {
+  red: 0xa8232e,
+  wine: 0x6d1f2b,
+  burgundy: 0x5e1f2a,
+  gold: 0xd4a24a,
+  champagne: 0xe6c78f,
+  ivory: 0xf2eadc,
+  black: 0x1b1c1f,
+  forest: 0x1d4a36,
+  emerald: 0x1f6650,
+  navy: 0x1f2d4a,
+  silver: 0xc9ced3,
+  terracotta: 0xb45f42,
+  cocoa: 0x5a3d2b,
+  blush: 0xd9aaa8,
+  twine: 0xc59a66,
+} as const;
+
+const RIBBON_BY_PALETTE: Record<string, RibbonLook> = {
+  ruby: { style: 'satin', color: RIBBON.red },
+  emerald: { style: 'foil', color: RIBBON.gold },
+  sapphire: { style: 'foil', color: RIBBON.silver },
+  amber: { style: 'satin', color: RIBBON.burgundy },
+  plum: { style: 'foil', color: RIBBON.gold },
+  coral: { style: 'satin', color: RIBBON.ivory },
+  lagoon: { style: 'twine', color: RIBBON.twine },
+  orchid: { style: 'satin', color: RIBBON.champagne },
+  sage: { style: 'plaid', color: RIBBON.forest },
+  berry: { style: 'satin', color: RIBBON.blush },
+  midnight: { style: 'foil', color: RIBBON.silver },
+  terracotta: { style: 'twine', color: RIBBON.twine },
+  burgundy: { style: 'foil', color: RIBBON.gold },
+  forest: { style: 'satin', color: RIBBON.gold },
+  navy: { style: 'foil', color: RIBBON.silver },
+  graphite: { style: 'satin', color: RIBBON.gold },
+  champagne: { style: 'satin', color: RIBBON.burgundy },
+  olive: { style: 'satin', color: RIBBON.champagne },
+  dustyBlue: { style: 'satin', color: RIBBON.ivory },
+  dustyRose: { style: 'satin', color: RIBBON.burgundy },
+  cocoa: { style: 'twine', color: RIBBON.twine },
+  kraft: { style: 'twine', color: RIBBON.twine },
+  slate: { style: 'satin', color: RIBBON.ivory },
+  ivory: { style: 'satin', color: RIBBON.red },
+};
+
+export function defaultRibbonLookFor(boxColor: number, palette: Palette): RibbonLook {
+  const look = RIBBON_BY_PALETTE[palette.name] ?? { style: 'satin', color: RIBBON.red };
+  const r = (boxColor >> 16) & 0xff;
+  const g = (boxColor >> 8) & 0xff;
+  const b = boxColor & 0xff;
+  const luminance = (r * 299 + g * 587 + b * 114) / 1000;
+  // Dark noble boxes look best with metallic gold/silver rather than dark red.
+  if (luminance < 80 && look.color === RIBBON.red) {
+    return { style: look.style === 'foil' ? 'foil' : 'satin', color: RIBBON.gold };
+  }
+  if (luminance < 80 && look.color === RIBBON.burgundy) {
+    return { style: look.style === 'foil' ? 'foil' : 'satin', color: RIBBON.gold };
+  }
+  return look;
+}
+
+interface GiftTheme {
+  weight: number;
+  boxColor: number;
+  ribbonStyle: RibbonStyle;
+  ribbonColor: number;
+  palettes: string[];
+}
+
+// Curated, realistic box + ribbon + wrapping colour combinations.
+const GIFT_THEMES: GiftTheme[] = [
+  { weight: 11, boxColor: 0xf1ede4, ribbonStyle: 'satin', ribbonColor: RIBBON.red, palettes: ['ruby', 'ivory', 'graphite', 'kraft'] },
+  { weight: 10, boxColor: 0x1f2225, ribbonStyle: 'foil', ribbonColor: RIBBON.gold, palettes: ['graphite', 'midnight', 'champagne', 'burgundy', 'kraft'] },
+  { weight: 9, boxColor: 0x2c3034, ribbonStyle: 'satin', ribbonColor: RIBBON.champagne, palettes: ['graphite', 'slate', 'champagne', 'burgundy'] },
+  { weight: 9, boxColor: 0x1d2d4a, ribbonStyle: 'foil', ribbonColor: RIBBON.silver, palettes: ['navy', 'sapphire', 'midnight', 'graphite', 'ivory'] },
+  { weight: 8, boxColor: 0x1e4a37, ribbonStyle: 'satin', ribbonColor: RIBBON.gold, palettes: ['forest', 'emerald', 'olive', 'champagne'] },
+  { weight: 8, boxColor: 0x5b1e2a, ribbonStyle: 'foil', ribbonColor: RIBBON.gold, palettes: ['burgundy', 'ruby', 'champagne', 'graphite'] },
+  { weight: 9, boxColor: 0xc19a6c, ribbonStyle: 'twine', ribbonColor: RIBBON.twine, palettes: ['kraft', 'amber', 'terracotta', 'ivory', 'sage'] },
+  { weight: 7, boxColor: 0xc19a6c, ribbonStyle: 'satin', ribbonColor: RIBBON.red, palettes: ['kraft', 'forest', 'ruby', 'ivory'] },
+  { weight: 8, boxColor: 0xe9e4da, ribbonStyle: 'satin', ribbonColor: RIBBON.forest, palettes: ['forest', 'olive', 'sage', 'emerald', 'kraft'] },
+  { weight: 7, boxColor: 0xe9e4da, ribbonStyle: 'plaid', ribbonColor: RIBBON.forest, palettes: ['forest', 'olive', 'kraft', 'sage'] },
+  { weight: 7, boxColor: 0x9e2a2f, ribbonStyle: 'twine', ribbonColor: RIBBON.twine, palettes: ['kraft', 'forest', 'ivory', 'ruby'] },
+  { weight: 6, boxColor: 0x9e2a2f, ribbonStyle: 'satin', ribbonColor: RIBBON.ivory, palettes: ['ruby', 'burgundy', 'ivory', 'kraft'] },
+  { weight: 7, boxColor: 0x9e2a2f, ribbonStyle: 'plaid', ribbonColor: RIBBON.red, palettes: ['ruby', 'kraft', 'forest', 'ivory'] },
+  { weight: 7, boxColor: 0xd8c3a4, ribbonStyle: 'satin', ribbonColor: RIBBON.burgundy, palettes: ['burgundy', 'champagne', 'dustyRose', 'ivory'] },
+  { weight: 7, boxColor: 0x202226, ribbonStyle: 'satin', ribbonColor: RIBBON.red, palettes: ['graphite', 'ruby', 'burgundy', 'midnight'] },
+  { weight: 7, boxColor: 0xf1ede4, ribbonStyle: 'foil', ribbonColor: RIBBON.gold, palettes: ['champagne', 'ivory', 'olive', 'dustyRose'] },
+  { weight: 7, boxColor: 0x8fa2b5, ribbonStyle: 'satin', ribbonColor: RIBBON.ivory, palettes: ['dustyBlue', 'sapphire', 'midnight', 'ivory'] },
+  { weight: 7, boxColor: 0x5f6470, ribbonStyle: 'satin', ribbonColor: RIBBON.burgundy, palettes: ['slate', 'burgundy', 'plum', 'graphite'] },
+];
+
+const KRAFT_PALETTE = PALETTES.find((entry) => entry.name === 'kraft') ?? PALETTES[0];
+
+function pickGiftTheme(rng: Rng): GiftTheme {
+  return pickWeighted(
+    GIFT_THEMES.map((theme): [GiftTheme, number] => [theme, theme.weight]),
+    rng,
+  );
+}
+
+export function randomBoxColor(): number {
+  return pickFrom(GIFT_THEMES, Math.random).boxColor;
+}
+
+function pickThemePalette(theme: GiftTheme, rng: Rng, excludeName?: string): Palette {
+  const themed = PALETTES.filter((entry) => (
+    theme.palettes.includes(entry.name) && entry.name !== excludeName
+  ));
+  if (themed.length > 0) return pickFrom(themed, rng);
+  const fallback = PALETTES.filter((entry) => entry.name !== excludeName);
+  return pickFrom(fallback.length > 0 ? fallback : PALETTES, rng);
+}
 
 function pickFrom<T>(items: readonly T[], rng: Rng): T {
   return items[Math.min(items.length - 1, Math.floor(rng() * items.length))];
@@ -247,19 +459,23 @@ function pickWeighted<T>(entries: readonly [T, number][], rng: Rng): T {
 }
 
 const PRESET_WEIGHTS: Array<[PresetId, number]> = [
-  ['satin', 0.22],
-  ['mattePaper', 0.22],
-  ['mirrorFoil', 0.2],
-  ['glitter', 0.36],
+  ['satin', 0.25],
+  ['mattePaper', 0.24],
+  ['mirrorFoil', 0.17],
+  ['glitter', 0.12],
+  ['kraft', 0.22],
 ];
 
 const PATTERN_WEIGHTS: Array<[WrapperPattern, number]> = [
-  ['plain', 0.24],
-  ['stripes', 0.2],
-  ['dots', 0.16],
+  ['plain', 0.16],
+  ['stripes', 0.18],
+  ['dots', 0.1],
   ['snowflakes', 0.14],
-  ['plaid', 0.14],
-  ['chevron', 0.12],
+  ['plaid', 0.12],
+  ['chevron', 0.08],
+  ['stars', 0.1],
+  ['hearts', 0.08],
+  ['gingham', 0.04],
 ];
 
 function pickItem(): ItemDef {
@@ -275,9 +491,14 @@ function makeLayers(count: number, rng: Rng, lowTier: boolean, outerPalette: Pal
   for (let index = 0; index < count; index += 1) {
     const presetOptions = PRESET_WEIGHTS.filter(([id]) => id !== previousPreset);
     const presetId = pickWeighted(presetOptions, rng);
-    const palette = index === 0
-      ? outerPalette
-      : pickFrom(PALETTES.filter((candidate) => candidate.name !== previousPalette?.name), rng);
+    let palette: Palette;
+    if (presetId === 'kraft') {
+      palette = KRAFT_PALETTE;
+    } else if (index === 0) {
+      palette = outerPalette;
+    } else {
+      palette = pickFrom(PALETTES.filter((candidate) => candidate.name !== previousPalette?.name), rng);
+    }
     const pattern = pickWeighted(PATTERN_WEIGHTS, rng);
     layers.push({ presetId, palette, pins: 'perimeter', lowTier, pattern });
     previousPreset = presetId;
@@ -317,7 +538,8 @@ function makeInnerStage(
   remaining: number,
   chainChance: number,
 ): BoxStage {
-  const palette = pickFrom(PALETTES.filter((candidate) => candidate.name !== paletteName), rng);
+  const theme = pickGiftTheme(rng);
+  const palette = pickThemePalette(theme, rng, paletteName);
   const innerLayerCount = rng() < 0.55 ? 1 : 2;
   const width = Math.max(0.34, Math.min(
     parentBox.width - 0.08,
@@ -335,8 +557,10 @@ function makeInnerStage(
     layers: makeLayers(innerLayerCount, rng, lowTier, palette),
     palette,
     box: { width, height, depth },
-    boxColor: randomPastelColor(rng),
+    boxColor: theme.boxColor,
     ribbon: true,
+    ribbonStyle: theme.ribbonStyle,
+    ribbonColor: theme.ribbonColor,
     snow: false,
     tearOpen: rng() < 0.5,
   };
@@ -355,13 +579,14 @@ function makeInnerStage(
 
 export function generateGift(openedCount: number, rng: Rng = Math.random, lowTier = false): GiftSpec {
   const giftNumber = openedCount + 1;
-  const palette = pickFrom(PALETTES, rng);
+  const theme = pickGiftTheme(rng);
+  const palette = pickThemePalette(theme, rng);
   const picked = pickItem();
   const item: ItemSpec = picked.kind === 'painting'
     ? { kind: picked.kind, name: picked.name, photos: [drawMeme(rng)] }
     : picked;
   const box: BoxSpec = { width: picked.boxWidth, height: picked.boxHeight, depth: picked.boxDepth };
-  const boxColor = randomPastelColor(rng);
+  const boxColor = theme.boxColor;
 
   if (openedCount === 0) {
     return {
@@ -378,6 +603,8 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
       item,
       rare: false,
       ribbon: true,
+      ribbonStyle: theme.ribbonStyle,
+      ribbonColor: theme.ribbonColor,
       snow: false,
       boxless: false,
       tearOpen: false,
@@ -420,6 +647,8 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
     item,
     rare: layers.length > 1 || Boolean(inner),
     ribbon,
+    ribbonStyle: theme.ribbonStyle,
+    ribbonColor: theme.ribbonColor,
     snow,
     boxless,
     inner,
@@ -439,6 +668,8 @@ export function innerBoxGift(gift: GiftSpec): GiftSpec | null {
     item: gift.item,
     rare: false,
     ribbon: inner.ribbon,
+    ribbonStyle: inner.ribbonStyle,
+    ribbonColor: inner.ribbonColor,
     snow: inner.snow,
     boxless: false,
     inner: inner.inner,

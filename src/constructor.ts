@@ -1,6 +1,7 @@
 import {
   ITEMS,
   PALETTES,
+  randomBoxColor,
   type ItemKind,
   type WrapperPattern,
 } from './generator.ts';
@@ -61,10 +62,11 @@ const KIND_LABELS: Record<ItemKind, string> = {
 };
 
 const PRESET_LABELS: Record<PresetId, string> = {
-  satin: 'Атласная лента',
+  satin: 'Атласная плёнка',
   mattePaper: 'Матовая бумага',
   mirrorFoil: 'Зеркальная фольга',
   glitter: 'Глиттер',
+  kraft: 'Крафтовая бумага',
 };
 
 const PATTERN_LABELS: Record<WrapperPattern, string> = {
@@ -74,6 +76,9 @@ const PATTERN_LABELS: Record<WrapperPattern, string> = {
   snowflakes: 'Снежинки',
   plaid: 'Клетка',
   chevron: 'Зигзаг',
+  stars: 'Звёзды',
+  hearts: 'Сердечки',
+  gingham: 'Гингам',
 };
 
 const PATTERNS = Object.keys(PATTERN_LABELS) as WrapperPattern[];
@@ -91,38 +96,24 @@ const PALETTE_LABELS: Record<string, string> = {
   berry: 'Ягодная',
   midnight: 'Полночная',
   terracotta: 'Терракотовая',
+  burgundy: 'Бордовая',
+  forest: 'Лесная зелень',
+  navy: 'Тёмно-синяя',
+  graphite: 'Графит',
+  champagne: 'Шампань',
+  olive: 'Оливковая',
+  dustyBlue: 'Пыльно-голубая',
+  dustyRose: 'Пыльно-розовая',
+  cocoa: 'Какао',
+  kraft: 'Крафт',
+  slate: 'Сланцевая',
+  ivory: 'Слоновая кость',
 };
 
 const PALETTE_NAMES = PALETTES.map((palette) => palette.name);
 
 function pick<T>(values: readonly T[]): T {
   return values[Math.min(values.length - 1, Math.floor(Math.random() * values.length))];
-}
-
-function hueToChannel(p: number, q: number, t: number): number {
-  let value = t;
-  if (value < 0) value += 1;
-  if (value > 1) value -= 1;
-  if (value < 1 / 6) return p + (q - p) * 6 * value;
-  if (value < 1 / 2) return q;
-  if (value < 2 / 3) return p + (q - p) * (2 / 3 - value) * 6;
-  return p;
-}
-
-/** Mirrors generator's procedural pale pastel box palette. */
-function randomPastelBoxColor(): string {
-  const hue = (Math.random() * 360) / 360;
-  const saturation = 0.3 + Math.random() * 0.13;
-  const lightness = 0.83 + Math.random() * 0.05;
-  const q = lightness < 0.5
-    ? lightness * (1 + saturation)
-    : lightness + saturation - lightness * saturation;
-  const p = 2 * lightness - q;
-  const channel = (offset: number): string => {
-    const value = Math.round(hueToChannel(p, q, hue + offset) * 255);
-    return value.toString(16).padStart(2, '0');
-  };
-  return `#${channel(1 / 3)}${channel(0)}${channel(-1 / 3)}`;
 }
 
 function makeRandomLayer(
@@ -133,9 +124,13 @@ function makeRandomLayer(
   const paletteOptions = PALETTE_NAMES.filter(
     (palette) => palette !== exclude?.palette && palette !== avoidPalette,
   );
+  const preset = pick(presetOptions.length > 0 ? presetOptions : PRESET_IDS);
+  const palette = preset === 'kraft' && paletteOptions.includes('kraft') && Math.random() < 0.75
+    ? 'kraft'
+    : pick(paletteOptions.length > 0 ? paletteOptions : PALETTE_NAMES);
   return {
-    preset: pick(presetOptions.length > 0 ? presetOptions : PRESET_IDS),
-    palette: pick(paletteOptions.length > 0 ? paletteOptions : PALETTE_NAMES),
+    preset,
+    palette,
     pattern: pick(PATTERNS),
   };
 }
@@ -149,7 +144,7 @@ function createRandomBox(avoidPalette?: string): SharedGiftBoxConfig {
     layers.push(layer);
     previous = layer;
   }
-  return { color: randomPastelBoxColor(), layers };
+  return { color: hexColor(randomBoxColor()), layers };
 }
 
 let boxConfigs: SharedGiftBoxConfig[] = [{

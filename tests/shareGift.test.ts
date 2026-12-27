@@ -103,6 +103,26 @@ describe('shared gift links', () => {
     expect(fallback?.boxes[1].layers[0]).toEqual({ preset: 'satin', palette: 'ruby', pattern: 'plain' });
   });
 
+  it('accepts kraft paper, new noble palettes and printed patterns', () => {
+    const decoded = sanitizeSharedGift({
+      ...v2Config,
+      boxes: [{
+        color: '#1f2225',
+        layers: [{ preset: 'kraft', palette: 'burgundy', pattern: 'stars' }],
+      }],
+    })!;
+    expect(decoded.boxes[0].layers[0]).toEqual({
+      preset: 'kraft',
+      palette: 'burgundy',
+      pattern: 'stars',
+    });
+    const gift = giftFromSharedConfig(decoded);
+    expect(gift.layers[0].presetId).toBe('kraft');
+    expect(gift.layers[0].palette.name).toBe('burgundy');
+    expect(gift.ribbonStyle).toBeTruthy();
+    expect(gift.ribbonColor).toBeTypeOf('number');
+  });
+
   it('keeps boxless gifts single-stage without box depth flags', () => {
     const decoded = sanitizeSharedGift({
       ...v2Config,

@@ -1,6 +1,7 @@
 import {
   ITEMS,
   PALETTES,
+  defaultRibbonLookFor,
   type BoxSpec,
   type BoxStage,
   type GiftSpec,
@@ -38,7 +39,7 @@ export interface SharedGiftConfig {
 }
 
 const KINDS = Object.keys(ITEMS) as ItemKind[];
-const PATTERNS: WrapperPattern[] = ['plain', 'stripes', 'dots', 'snowflakes', 'plaid', 'chevron'];
+const PATTERNS: WrapperPattern[] = ['plain', 'stripes', 'dots', 'snowflakes', 'plaid', 'chevron', 'stars', 'hearts', 'gingham'];
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const PHOTO_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
@@ -255,12 +256,16 @@ function buildInnerStage(
   const box: BoxSpec = { width, height, depth };
   const layers = makeLayers(boxConf);
   const palette = layers[0]?.palette ?? PALETTES[0];
+  const boxColor = hexToNumber(boxConf.color);
+  const ribbonLook = defaultRibbonLookFor(boxColor, palette);
   const stage: BoxStage = {
     layers,
     palette,
     box,
-    boxColor: hexToNumber(boxConf.color),
+    boxColor,
     ribbon: config.ribbon,
+    ribbonStyle: ribbonLook.style,
+    ribbonColor: ribbonLook.color,
     snow: false,
     tearOpen: config.tearOpen,
   };
@@ -280,6 +285,8 @@ export function giftFromSharedConfig(config: SharedGiftConfig): GiftSpec {
   };
   const layers = makeLayers(outerBox);
   const palette = layers[0]?.palette ?? PALETTES[0];
+  const boxColor = hexToNumber(outerBox.color);
+  const ribbonLook = defaultRibbonLookFor(boxColor, palette);
   const boxless = config.boxless && kind === 'painting';
   const item: ItemSpec = kind === 'painting'
     ? {
@@ -295,10 +302,12 @@ export function giftFromSharedConfig(config: SharedGiftConfig): GiftSpec {
     layers,
     palette,
     box,
-    boxColor: hexToNumber(outerBox.color),
+    boxColor,
     item,
     rare: layers.length > 1 || Boolean(inner),
     ribbon: config.ribbon,
+    ribbonStyle: ribbonLook.style,
+    ribbonColor: ribbonLook.color,
     snow: config.snow,
     boxless,
     inner,

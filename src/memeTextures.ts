@@ -23,7 +23,7 @@ function drawPlaceholder(ctx: CanvasRenderingContext2D): void {
   ctx.lineWidth = 6;
   ctx.strokeRect(3, 3, PHOTO_TEXTURE_WIDTH - 6, PHOTO_TEXTURE_HEIGHT - 6);
   ctx.fillStyle = PLACEHOLDER_INK;
-  ctx.font = '700 42px Manrope, Arial, sans-serif';
+  ctx.font = '700 42px Formular, Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('МЕМ 2026', PHOTO_TEXTURE_WIDTH / 2, PHOTO_TEXTURE_HEIGHT / 2);
