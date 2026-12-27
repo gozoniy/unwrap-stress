@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PRESETS, type WrapperMapping, type WrapperPreset } from './presets.ts';
 import type { BreakEvent, Solver2D, TornBoundaryEdge } from './solver2d.ts';
 import type { GiftSpec, ItemSpec, Palette, WrapperPattern, WrapperSpec } from './generator.ts';
-import { getMemeTexture } from './memeTextures.ts';
+import { getCustomPhotoTexture, getMemeTexture } from './memeTextures.ts';
 import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
@@ -3394,9 +3394,14 @@ export class GameView {
         add(new THREE.PlaneGeometry(outerW - 2 * frameBar, outerH - 2 * frameBar), mount, 0, 0, 0.0452);
 
         const photoIndex = spec.photos?.[0];
+        const photoTexture = spec.customPhoto
+          ? getCustomPhotoTexture(spec.customPhoto)
+          : photoIndex === undefined
+            ? null
+            : getMemeTexture(photoIndex);
         const photoMaterial = new THREE.MeshStandardMaterial({
-          color: photoIndex === undefined ? 0xe3dccf : 0xffffff,
-          map: photoIndex === undefined ? null : getMemeTexture(photoIndex),
+          color: photoTexture ? 0xffffff : 0xe3dccf,
+          map: photoTexture,
           roughness: 0.58,
           metalness: 0,
           envMap: this.envMap,

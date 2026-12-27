@@ -136,6 +136,8 @@ export interface ItemSpec {
   name: string;
   /** Meme index shown inside a picture frame; only set for paintings. */
   photos?: number[];
+  /** User-uploaded photo data URL for a custom picture frame. */
+  customPhoto?: string;
 }
 
 export interface ItemDef extends ItemSpec {

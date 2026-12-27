@@ -8,6 +8,7 @@ const PAPER_COLOR = '#f4efe5';
 const PLACEHOLDER_INK = '#c7bcaa';
 
 const textures = new Map<number, THREE.CanvasTexture>();
+const customTextures = new Map<string, THREE.CanvasTexture>();
 
 function fillPaper(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = PAPER_COLOR;
@@ -86,5 +87,40 @@ export function getMemeTexture(index: number): THREE.CanvasTexture {
     texture.needsUpdate = true;
   };
   image.src = memeAssetUrl(normalized);
+  return texture;
+}
+
+export function getCustomPhotoTexture(dataUrl: string): THREE.CanvasTexture {
+  const cached = customTextures.get(dataUrl);
+  if (cached) return cached;
+  if (customTextures.size >= 8) {
+    const oldestKey = customTextures.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = customTextures.get(oldestKey);
+      oldest?.dispose();
+      customTextures.delete(oldestKey);
+    }
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = PHOTO_TEXTURE_WIDTH;
+  canvas.height = PHOTO_TEXTURE_HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  drawPlaceholder(ctx);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  customTextures.set(dataUrl, texture);
+  const image = new Image();
+  image.decoding = 'async';
+  image.onload = () => {
+    if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+      drawMeme(ctx, image);
+      texture.needsUpdate = true;
+    }
+  };
+  image.src = dataUrl;
   return texture;
 }

@@ -13,6 +13,7 @@ import {
 import { GameView } from './scene.ts';
 import { applyFilmStrength, PRESETS } from './presets.ts';
 import { SoundEngine, type SoundMaterial } from './audio.ts';
+import { giftFromSharedConfig, readSharedGiftFromLocation, type SharedGiftConfig } from './shareGift.ts';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -30,6 +31,9 @@ const strengthInput = document.querySelector<HTMLInputElement>('#strength');
 const strengthValue = document.querySelector<HTMLSpanElement>('#strength-value');
 const pbrDebugElement = document.querySelector<HTMLDivElement>('#pbr-debug');
 const soundButton = document.querySelector<HTMLButtonElement>('#sound');
+const giftNoteElement = document.querySelector<HTMLDivElement>('#gift-note');
+const giftNoteFromElement = document.querySelector<HTMLDivElement>('#gift-note-from');
+const giftNoteTextElement = document.querySelector<HTMLDivElement>('#gift-note-text');
 
 const STORAGE_KEY = 'unwrap-stress-count';
 const SCORE_KEY = 'unwrap-stress-score';
@@ -159,6 +163,29 @@ let perfSamples = 0;
 let perfSum = 0;
 let filmStrength = 2;
 let baseSolverConfig: SolverConfig | null = null;
+let pendingSharedGift: SharedGiftConfig | null = readSharedGiftFromLocation();
+let giftNote: { from: string; msg: string } | null = null;
+
+function hideGiftNote(): void {
+  if (giftNoteElement) giftNoteElement.hidden = true;
+}
+
+function showGiftNote(): void {
+  if (!giftNote || !giftNoteElement) return;
+  if (!giftNote.from && !giftNote.msg) {
+    giftNoteElement.hidden = true;
+    return;
+  }
+  if (giftNoteFromElement) {
+    giftNoteFromElement.textContent = giftNote.from ? `От: ${giftNote.from}` : 'Подарок для тебя';
+    giftNoteFromElement.hidden = !giftNote.from && !giftNote.msg;
+  }
+  if (giftNoteTextElement) {
+    giftNoteTextElement.textContent = giftNote.msg;
+    giftNoteTextElement.hidden = !giftNote.msg;
+  }
+  giftNoteElement.hidden = false;
+}
 
 function comboMultiplier(): number {
   return 1 + 0.25 * Math.min(comboStreak, 8);
@@ -301,7 +328,19 @@ function beginLayer(): void {
 }
 
 function startGift(): void {
-  const next = generateGift(opened, Math.random, quality.low);
+  let next: GiftSpec;
+  if (pendingSharedGift) {
+    next = giftFromSharedConfig(pendingSharedGift);
+    giftNote = {
+      from: pendingSharedGift.from,
+      msg: pendingSharedGift.msg,
+    };
+    pendingSharedGift = null;
+  } else {
+    next = generateGift(opened, Math.random, quality.low);
+    giftNote = null;
+  }
+  hideGiftNote();
   rootGift = next;
   gift = next;
   innerStage = false;
@@ -392,6 +431,7 @@ function enterBoxlessReveal(): void {
   opened += 1;
   saveStoredNumber(STORAGE_KEY, opened);
   awardGift();
+  showGiftNote();
 }
 
 function openGift(): void {
@@ -410,6 +450,7 @@ function openGift(): void {
   opened += 1;
   saveStoredNumber(STORAGE_KEY, opened);
   awardGift();
+  showGiftNote();
 }
 
 function enterInnerBox(): void {
@@ -427,6 +468,11 @@ function enterInnerBox(): void {
 function nextGift(): void {
   if (phase !== 'next') return;
   audio.playNext();
+  giftNote = null;
+  hideGiftNote();
+  if (window.location.hash.includes('gift=') || new URLSearchParams(window.location.search).has('gift')) {
+    window.history.replaceState(null, '', window.location.pathname);
+  }
   startGift();
 }
 
