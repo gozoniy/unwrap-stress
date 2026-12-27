@@ -7,10 +7,10 @@
     <meta name="description" content="Build a gift: choose a frame, wrapping, boxes and a message, then get a shareable link." data-i18n-content="meta.constructorDescription" />
     <title data-i18n="meta.constructorTitle">Build a gift</title>
     <link rel="preconnect" href="https://mc.yandex.ru" crossorigin />
-    <script type="module" crossorigin src="./assets/constructor-B96PcEFS.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/shortLink-COD-3I-9.js">
+    <script type="module" crossorigin src="./assets/constructor-DHf2lQLh.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/shortLink-BvUsI949.js">
     <link rel="modulepreload" crossorigin href="./assets/audio-lV62gWnm.js">
-    <link rel="stylesheet" crossorigin href="./assets/constructor-Bhb48vJJ.css">
+    <link rel="stylesheet" crossorigin href="./assets/constructor-D-IWqcFh.css">
   </head>
   <body class="builder-page">
     <main class="builder">
@@ -44,7 +44,11 @@
               <span data-i18n="constructor.photoUrlLabel">Or paste an image link</span>
               <input id="photo-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/photo.jpg" data-i18n-placeholder="constructor.photoUrlPlaceholder" />
             </label>
-            <p class="help" data-i18n="constructor.photoUrlHelp">Paste a direct link to an image (https://…). It is stored in the gift instead of the file, so the host must allow embedding (CORS).</p>
+            <p class="help">
+              <span data-i18n="constructor.photoUrlHelp">Paste a direct link to an image (https://…). It is stored in the gift instead of the file, so the host must allow embedding (CORS).</span>
+              <span data-i18n="constructor.photoHostHint">Upload there if needed:</span>
+              <a class="help__link" href="https://postimages.org/" target="_blank" rel="noopener noreferrer">postimages.org</a>
+            </p>
             <p id="photo-status" class="help photo-status" role="status" hidden></p>
             <label class="field file-field">
               <span data-i18n="constructor.uploadPhoto">Or upload your own photo (fallback)</span>
@@ -115,7 +119,14 @@
             <input id="link" class="link-input" type="text" readonly aria-label="Gift link" data-i18n-aria-label="constructor.linkAria" />
             <button id="copy" class="btn-primary" type="button" data-i18n="constructor.copy">Copy</button>
           </div>
-          <button id="share" class="btn-secondary share-button" type="button" hidden data-i18n="constructor.share">Share…</button>
+          <div id="short-link-row" class="short-link-row" hidden>
+            <span class="short-link-label" data-i18n="constructor.shortLinkLabel">Short link</span>
+            <div class="link-row">
+              <input id="short-link" class="link-input" type="text" readonly aria-label="Short link" data-i18n-aria-label="constructor.shortLinkAria" />
+              <button id="copy-short" class="btn-secondary" type="button" aria-label="Copy short link" data-i18n="constructor.copyShort" data-i18n-aria-label="constructor.copyShortAria">Copy short</button>
+            </div>
+          </div>
+          <button id="share" class="btn-secondary share-button" type="button" data-i18n="constructor.share">Share…</button>
           <p id="status" class="status" role="status"></p>
           <a id="open-link" class="btn-secondary open-link" href="./" data-i18n="constructor.openGift">Open gift</a>
           <p class="help" data-i18n="constructor.linkHelp">The link contains all gift settings and the photo — you can send it in a messenger or social network.</p>
