@@ -15,7 +15,8 @@ import {
   type SharedGiftLayerConfig,
 } from './shareGift.ts';
 import { GiftPreview } from './preview.ts';
-import { initI18n, onLanguageChange, t } from './i18n.ts';
+import { getLang, initI18n, onLanguageChange, t } from './i18n.ts';
+import { shortenUrl } from './shortLink.ts';
 import './constructor.css';
 
 initI18n();
@@ -126,6 +127,9 @@ let photoStatusState: { key: string; warn: boolean } | null = null;
 let preview: GiftPreview | null = null;
 let lastPreviewKey = '';
 let previewUpdateTimer: number | null = null;
+let currentLongLink = '';
+let currentShortLink = '';
+let linkVersion = 0;
 
 function makeElement<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -439,6 +443,9 @@ function updateLink(immediatePreview = false): void {
   const config = readConfig();
   const link = new URL('./index.html', window.location.href);
   link.hash = `gift=${encodeSharedGift(config)}`;
+  linkVersion += 1;
+  currentLongLink = link.href;
+  currentShortLink = '';
   linkInput.value = link.href;
   openLink.href = link.href;
   renderPreview(config);
@@ -449,6 +456,20 @@ function updateLink(immediatePreview = false): void {
     statusElement.textContent = t('constructor.longLink', { count: link.href.length });
     statusElement.classList.add('is-warn');
   }
+}
+
+async function resolveShareLink(): Promise<{ url: string; shortened: boolean }> {
+  const version = linkVersion;
+  const longUrl = currentLongLink || linkInput.value;
+  if (currentShortLink) return { url: currentShortLink, shortened: true };
+  const short = await shortenUrl(longUrl, getLang());
+  const unchanged = version === linkVersion && currentLongLink === longUrl;
+  if (!short) return { url: unchanged ? longUrl : currentLongLink || linkInput.value, shortened: false };
+  if (!unchanged) return { url: currentLongLink || linkInput.value, shortened: false };
+  currentShortLink = short;
+  linkInput.value = short;
+  openLink.href = short;
+  return { url: short, shortened: true };
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -759,19 +780,23 @@ for (const element of [
 }
 
 copyButton.addEventListener('click', async () => {
-  const value = linkInput.value;
+  statusElement.textContent = t('constructor.shortening');
+  statusElement.classList.remove('is-warn');
+  const result = await resolveShareLink();
   try {
-    await navigator.clipboard.writeText(value);
-    statusElement.textContent = t('constructor.copied');
-    statusElement.classList.remove('is-warn');
+    await navigator.clipboard.writeText(result.url);
+    statusElement.textContent = t(
+      result.shortened ? 'constructor.copied' : 'constructor.shortFailedCopied',
+    );
+    statusElement.classList.toggle('is-warn', !result.shortened);
   } catch {
     linkInput.focus();
     linkInput.select();
     const copied = document.execCommand('copy');
     statusElement.textContent = copied
-      ? t('constructor.copied')
+      ? t(result.shortened ? 'constructor.copied' : 'constructor.shortFailedCopied')
       : t('constructor.copyManual');
-    statusElement.classList.toggle('is-warn', !copied);
+    statusElement.classList.toggle('is-warn', !copied || !result.shortened);
   }
 });
 
@@ -784,16 +809,25 @@ if (typeof shareNavigator.share === 'function') {
   shareButton.hidden = false;
   shareButton.addEventListener('click', async () => {
     if (typeof shareNavigator.share !== 'function') return;
+    statusElement.textContent = t('constructor.shortening');
+    statusElement.classList.remove('is-warn');
+    const result = await resolveShareLink();
     try {
       await shareNavigator.share({
         title: t('share.giftTitle'),
         text: t('share.giftText'),
-        url: linkInput.value,
+        url: result.url,
       });
-      statusElement.textContent = t('constructor.shareSent');
-      statusElement.classList.remove('is-warn');
+      statusElement.textContent = t(
+        result.shortened ? 'constructor.shareSent' : 'constructor.shortFailedShared',
+      );
+      statusElement.classList.toggle('is-warn', !result.shortened);
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return;
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        statusElement.textContent = '';
+        statusElement.classList.remove('is-warn');
+        return;
+      }
       statusElement.textContent = t('constructor.shareFailed');
       statusElement.classList.add('is-warn');
     }

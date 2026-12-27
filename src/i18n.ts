@@ -64,6 +64,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'share.snapshotText': ['Look at the gift I opened!', 'Смотри, какой подарок я открыл!'],
   'share.giftTitle': ['A gift', 'Подарок'],
   'share.giftText': ['A gift for you!', 'Тебе подарок!'],
+  'share.shortening': ['Shortening link…', 'Сокращаем ссылку…'],
   'snapshot.statusSent': ['Snapshot link sent', 'Ссылка на снимок отправлена'],
   'snapshot.statusCopied': ['Snapshot link copied', 'Ссылка на снимок скопирована'],
   'snapshot.statusCopyFailed': ['Could not copy the snapshot link', 'Не получилось скопировать ссылку на снимок'],
@@ -208,9 +209,18 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   ],
   'constructor.photoPreparing': ['Preparing photo…', 'Готовим фото…'],
   'constructor.photoError': ['Could not load this image.', 'Не получилось загрузить это изображение.'],
+  'constructor.shortening': ['Shortening link…', 'Сокращаем ссылку…'],
   'constructor.copied': ['Link copied', 'Ссылка скопирована'],
   'constructor.copyManual': ['Select the link and copy it manually', 'Выдели ссылку и скопируй вручную'],
+  'constructor.shortFailedCopied': [
+    'Could not shorten the link — the full link was copied.',
+    'Не удалось сократить ссылку — скопирована полная ссылка.',
+  ],
   'constructor.shareSent': ['Link sent', 'Ссылка отправлена'],
+  'constructor.shortFailedShared': [
+    'Could not shorten the link — the full link was shared.',
+    'Не удалось сократить ссылку — отправлена полная ссылка.',
+  ],
   'constructor.shareFailed': ['Could not share — copy the link using the button above.', 'Не получилось поделиться — скопируй ссылку кнопкой выше.'],
   'constructor.previewFallback': [
     '3D preview is unavailable on this device. Settings and the gift link still work as usual.',
