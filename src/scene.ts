@@ -6286,6 +6286,8 @@ export class GameView {
       const edgeVShift = hash2(seed * 5.3 + 2.8, 4.4);
       const vBase = (style + 0.02) / FRINGE_STYLES;
       const vSpan = (0.9 - edgeVShift * 0.07) / FRINGE_STYLES;
+      const mappedA = this.mapSheetPoint(na.x, na.y, na.strain, na.dangling);
+      const mappedB = this.mapSheetPoint(nb.x, nb.y, nb.strain, nb.dangling);
 
       for (let alongIndex = 0; alongIndex <= FRINGE_SEGMENTS; alongIndex += 1) {
         const along = alongIndex / FRINGE_SEGMENTS;
@@ -6330,6 +6332,14 @@ export class GameView {
           : 0;
         const edgeStrain = na.strain + (nb.strain - na.strain) * along;
         const shadeAlong = 1 + (tensionA + (tensionB - tensionA) * along);
+        const mapBaseX = na.x + dx * along;
+        const mapBaseY = na.y + dy * along;
+        const mappedBase = this.mapSheetPoint(mapBaseX, mapBaseY, edgeStrain, edge.dangling);
+        // The wrapper edge is a straight segment between its two vertices;
+        // match it exactly at cross=0 so the fringe grows out without a seam.
+        const baseX3 = mappedA.x + (mappedB.x - mappedA.x) * along;
+        const baseY3 = mappedA.y + (mappedB.y - mappedA.y) * along;
+        const baseZ3 = mappedA.z + (mappedB.z - mappedA.z) * along;
         const maskAlong = maskA + (maskB - maskA) * along;
         let nxNorm = normalAx + (normalBx - normalAx) * along;
         let nyNorm = normalAy + (normalBy - normalAy) * along;
@@ -6343,15 +6353,18 @@ export class GameView {
           const lateral = (skew + lateralWave) * cross;
           const x = baseX + outX * distance + tx * lateral;
           const y = baseY + outY * distance + ty * lateral;
-          const mapped = this.mapSheetPoint(x, y, edgeStrain, edge.dangling);
+          const mappedOut = this.mapSheetPoint(x, y, edgeStrain, edge.dangling);
           const curlNoise = 0.82
             + 0.18 * Math.sin(along * Math.PI * 2 * (waveFreq * 0.6 + 0.5) + wavePhase * 1.3);
-          const z = mapped.z + 0.001 + curl * cross * cross * curlNoise;
+          const px = baseX3 + (mappedOut.x - mappedBase.x);
+          const py = baseY3 + (mappedOut.y - mappedBase.y);
+          const pz = baseZ3 + (mappedOut.z - mappedBase.z)
+            + curl * cross * cross * curlNoise + 0.0004 * cross;
           const vertex = edgeIndex * (FRINGE_SEGMENTS + 1) * FRINGE_RINGS
             + alongIndex * FRINGE_RINGS
             + crossIndex;
-          this.fringePosition.setXYZ(vertex, mapped.x, mapped.y, z);
-          const shade = shadeAlong * (1 - 0.035 * cross);
+          this.fringePosition.setXYZ(vertex, px, py, pz);
+          const shade = shadeAlong;
           this.fringeColor.setXYZ(vertex, shade, shade, shade);
           // Continue the wrapping pattern from the sheet boundary in rest UV
           // space, so the fringe is the same material instead of a differently
