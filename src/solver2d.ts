@@ -126,6 +126,7 @@ export class Solver2D {
   geometryVersion = 1;
 
   private readonly adjacency: number[][] = [];
+  private readonly linkLookup = new Map<number, number>();
   private grabIndexInternal: number | null = null;
   private grabTargetXInternal = 0;
   private grabTargetYInternal = 0;
@@ -148,12 +149,11 @@ export class Solver2D {
       }
     }
 
-    const linkMap = new Map<number, number>();
     const addLink = (a: number, b: number): number => {
       const lo = Math.min(a, b);
       const hi = Math.max(a, b);
       const key = lo * total + hi;
-      const existing = linkMap.get(key);
+      const existing = this.linkLookup.get(key);
       if (existing !== undefined) return existing;
       const na = this.nodes[a];
       const nb = this.nodes[b];
@@ -167,7 +167,7 @@ export class Solver2D {
         damage: 0,
         shielded: false,
       });
-      linkMap.set(key, index);
+      this.linkLookup.set(key, index);
       this.adjacency[a].push(index);
       this.adjacency[b].push(index);
       return index;
@@ -246,6 +246,13 @@ export class Solver2D {
 
   indexAt(col: number, row: number): number {
     return row * this.cols + col;
+  }
+
+  isLinkAlive(a: number, b: number): boolean {
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    const linkId = this.linkLookup.get(lo * this.nodes.length + hi);
+    return linkId !== undefined && this.links[linkId].alive;
   }
 
   applyPinPattern(pattern: PinPattern): void {
