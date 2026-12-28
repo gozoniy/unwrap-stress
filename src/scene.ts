@@ -1719,6 +1719,7 @@ export class GameView {
   private fringeUv: THREE.BufferAttribute | null = null;
   private fringeAlphaUv: THREE.BufferAttribute | null = null;
   private fringeCreaseMask: THREE.BufferAttribute | null = null;
+  private fringeNormal: THREE.BufferAttribute | null = null;
   private fringeEdges: TornBoundaryEdge[] = [];
   private fringeVersion = -1;
   private readonly fringeAlphaTexture: THREE.CanvasTexture;
@@ -3301,7 +3302,7 @@ export class GameView {
           varying float vCreaseMask;`
         : '';
       const creaseFragmentPatch = crease
-        ? `
+        ? `#include <normal_fragment_maps>
           {
             vec2 creaseUv = vCreaseUv;
             vec3 creaseN = texture2D(uCreaseMap, creaseUv).xyz * 2.0 - 1.0;
@@ -3321,8 +3322,7 @@ export class GameView {
             T *= inv * faceDirection;
             B *= inv * faceDirection;
             normal = normalize(T * creaseN.x + B * creaseN.y + N * creaseN.z);
-          }
-          #include <normal_fragment_maps>`
+          }`
         : '#include <normal_fragment_maps>';
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -3356,7 +3356,8 @@ export class GameView {
         .replace(
           '#include <opaque_fragment>',
           `{
-            float holoFacing = clamp(dot(normalize(vHoloWorldNormal), normalize(vHoloWorldView)), 0.0, 1.0);
+            vec3 holoWorldNormal = normalize(vHoloWorldNormal) * faceDirection;
+            float holoFacing = clamp(dot(holoWorldNormal, normalize(vHoloWorldView)), 0.0, 1.0);
             float holoDiagonal = vHoloUv.x * 0.62 - vHoloUv.y * 0.46;
             float holoShift = holoDiagonal + (1.0 - holoFacing) * 0.5 + uHoloTime * 0.012;
             float holoBand = 0.5 + 0.5 * sin((holoShift * 0.95 + 0.12) * 6.2831853);
@@ -5557,6 +5558,7 @@ export class GameView {
     this.fringeUv = null;
     this.fringeAlphaUv = null;
     this.fringeCreaseMask = null;
+    this.fringeNormal = null;
     this.fringeEdges = [];
     this.fringeVersion = -1;
   }
@@ -6071,6 +6073,7 @@ export class GameView {
     this.fringeUv = null;
     this.fringeAlphaUv = null;
     this.fringeCreaseMask = null;
+    this.fringeNormal = null;
     if (this.fringeMesh) this.fringeMesh.visible = false;
     if (this.fringeEdges.length === 0) return;
 
@@ -6101,7 +6104,10 @@ export class GameView {
     alphaUv.setUsage(THREE.DynamicDrawUsage);
     const creaseMask = new THREE.BufferAttribute(new Float32Array(vertexCount), 1);
     creaseMask.setUsage(THREE.DynamicDrawUsage);
+    const normal = new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3);
+    normal.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('position', position);
+    geometry.setAttribute('normal', normal);
     geometry.setAttribute('color', color);
     geometry.setAttribute('uv', uv);
     geometry.setAttribute('uv1', alphaUv);
@@ -6129,6 +6135,7 @@ export class GameView {
     this.fringeUv = uv;
     this.fringeAlphaUv = alphaUv;
     this.fringeCreaseMask = creaseMask;
+    this.fringeNormal = normal;
   }
 
 
@@ -6140,6 +6147,7 @@ export class GameView {
       || !this.fringeUv
       || !this.fringeAlphaUv
       || !this.fringeCreaseMask
+      || !this.fringeNormal
       || this.fringeEdges.length === 0
     ) return;
     const mapping = this.wrapperMapping;
@@ -6162,6 +6170,7 @@ export class GameView {
     };
 
     const edgeNormals: Array<{ nx: number; ny: number }> = new Array(this.fringeEdges.length);
+    const edgeSurfaceNormals: Array<{ x: number; y: number; z: number }> = new Array(this.fringeEdges.length);
     const vertexNormals = new Map<number, { x: number; y: number }>();
     const addVertexNormal = (nodeIndex: number, x: number, y: number): void => {
       const current = vertexNormals.get(nodeIndex);
@@ -6195,6 +6204,20 @@ export class GameView {
       edgeNormals[edgeIndex] = { nx, ny };
       addVertexNormal(edge.a, nx * length, ny * length);
       addVertexNormal(edge.b, nx * length, ny * length);
+      // Surface normal in the same winding/orientation as the wrapper grid.
+      const pa = this.mapSheetPoint(na.x, na.y, na.strain, na.dangling);
+      const pb = this.mapSheetPoint(nb.x, nb.y, nb.strain, nb.dangling);
+      const pi = this.mapSheetPoint(inner.x, inner.y, inner.strain, inner.dangling);
+      const tx = pb.x - pa.x; const ty = pb.y - pa.y; const tz = pb.z - pa.z;
+      const ix = pi.x - midX; const iy = pi.y - midY; const iz = pi.z - (pa.z + pb.z) / 2;
+      // Fringe strip winding is opposite to the solver triangle winding,
+      // so the stored normal must point the other way too.
+      let sx = -(ty * iz - tz * iy);
+      let sy = -(tz * ix - tx * iz);
+      let sz = -(tx * iy - ty * ix);
+      const sLen = Math.hypot(sx, sy, sz) || 1;
+      sx /= sLen; sy /= sLen; sz /= sLen;
+      edgeSurfaceNormals[edgeIndex] = { x: sx, y: sy, z: sz };
     }
     for (const value of vertexNormals.values()) {
       const length = Math.hypot(value.x, value.y) || 1;
@@ -6333,6 +6356,8 @@ export class GameView {
             vBase + cross * vSpan,
           );
           this.fringeCreaseMask.setX(vertex, fringeCreaseAmount);
+          const surfaceNormal = edgeSurfaceNormals[edgeIndex];
+          this.fringeNormal.setXYZ(vertex, surfaceNormal.x, surfaceNormal.y, surfaceNormal.z);
         }
       }
     }
@@ -6341,7 +6366,7 @@ export class GameView {
     this.fringeUv.needsUpdate = true;
     this.fringeAlphaUv.needsUpdate = true;
     this.fringeCreaseMask.needsUpdate = true;
-    this.fringeGeometry.computeVertexNormals();
+    this.fringeNormal.needsUpdate = true;
   }
 
   private syncFringe(solver: Solver2D): void {
@@ -6483,8 +6508,8 @@ export class GameView {
     const mapping = this.wrapperMapping;
     const grabNode = solver.grabIndex !== null ? solver.nodes[solver.grabIndex] : null;
     const grabPull = clamp01(solver.grabLag() / 0.16);
-    const grabRadius = Math.min(solver.config.width, solver.config.height) * 0.48;
-    const strainRef = Math.max(0.02, mapping.tensionRef * 0.4);
+    const grabRadius = Math.min(solver.config.width, solver.config.height) * 0.24;
+    const strainRef = Math.max(0.02, mapping.tensionRef * 0.7);
 
     for (let i = 0; i < solver.nodeCount; i++) {
       const node = solver.nodes[i];
@@ -6493,11 +6518,11 @@ export class GameView {
       const tension = clamp01(node.strain / mapping.tensionRef);
       const factor = 1 + tension * mapping.highlight;
       color.setXYZ(i, factor, factor, factor);
-      let mask = clamp01(node.strain / strainRef);
+      let mask = clamp01((node.strain / strainRef - 0.35) / 0.65);
       if (grabNode && grabPull > 0) {
         const dist = Math.hypot(node.x - grabNode.x, node.y - grabNode.y);
         const falloff = Math.max(0, 1 - dist / Math.max(0.05, grabRadius));
-        const grabMask = falloff * falloff * grabPull;
+        const grabMask = falloff * falloff * falloff * grabPull;
         if (grabMask > mask) mask = grabMask;
       }
       const clampedMask = clamp01(mask);
