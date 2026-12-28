@@ -31,6 +31,7 @@ const scorePopElement = document.querySelector<HTMLDivElement>('#score-pop');
 const hintElement = document.querySelector<HTMLDivElement>('#hint');
 const finishButton = document.querySelector<HTMLButtonElement>('#finish');
 const nextButton = document.querySelector<HTMLButtonElement>('#next');
+const giveOwnButton = document.querySelector<HTMLAnchorElement>('#give-own');
 const hangButton = document.querySelector<HTMLButtonElement>('#hang-ornament');
 const treeBackButton = document.querySelector<HTMLButtonElement>('#tree-back');
 const treeOpenButton = document.querySelector<HTMLButtonElement>('#tree-open');
@@ -393,6 +394,7 @@ function setHint(key: string, visible: boolean): void {
 function hideButtons(): void {
   if (finishButton) finishButton.hidden = true;
   if (nextButton) nextButton.hidden = true;
+  if (giveOwnButton) giveOwnButton.hidden = true;
   if (hangButton) hangButton.hidden = true;
   if (treeBackButton) treeBackButton.hidden = true;
 }
@@ -400,6 +402,7 @@ function hideButtons(): void {
 function showGiftActions(): void {
   if (treeOpen) return;
   if (nextButton) nextButton.hidden = false;
+  if (giveOwnButton) giveOwnButton.hidden = false;
   if (hangButton) {
     const kind = gift?.item.kind;
     hangButton.textContent = t(kind === 'painting' ? 'controls.placeUnderTree' : 'controls.hangOrnament');
@@ -417,6 +420,7 @@ function openTree(newestIndex = -1): void {
   treePointerId = null;
   if (finishButton) finishButton.hidden = true;
   if (nextButton) nextButton.hidden = true;
+  if (giveOwnButton) giveOwnButton.hidden = true;
   if (hangButton) hangButton.hidden = true;
   if (treeBackButton) treeBackButton.hidden = false;
   if (treeOpenButton) treeOpenButton.hidden = true;
@@ -432,6 +436,7 @@ function beginTreeHanging(entry: MemeTreeOrnament): void {
   treePointerId = null;
   if (finishButton) finishButton.hidden = true;
   if (nextButton) nextButton.hidden = true;
+  if (giveOwnButton) giveOwnButton.hidden = true;
   if (hangButton) hangButton.hidden = true;
   if (treeBackButton) treeBackButton.hidden = false;
   if (treeOpenButton) treeOpenButton.hidden = true;

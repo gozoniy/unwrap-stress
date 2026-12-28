@@ -35,7 +35,8 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'note.createOwn': ['Create your own', 'Создать свой'],
 
   'controls.finish': ['Tear the rest', 'Сорвать остаток'],
-  'controls.next': ['Next gift', 'Следующий подарок'],
+  'controls.next': ['Random gift', 'Случайный подарок'],
+  'controls.giveOwn': ['Give your own', 'Подарить свой'],
   'controls.hangOrnament': ['Hang on the tree', 'Повесить на ёлку'],
   'controls.placeUnderTree': ['Put under the tree', 'Поставить под ёлку'],
   'controls.backToGift': ['Back to gift', 'К подарку'],

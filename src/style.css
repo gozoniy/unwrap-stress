@@ -204,8 +204,12 @@ body::before {
 
 .btn {
   pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 50px;
   padding: 13px 24px;
+  text-decoration: none;
   border: 1px solid rgba(200, 160, 88, 0.55);
   border-radius: 999px;
   background: #2f5b48;
@@ -1098,4 +1102,12 @@ body.ui-hidden .side-actions {
   .gift-note:not([hidden]) {
     animation: none;
   }
+}
+
+.btn--ghost {
+  border-color: rgba(47, 91, 72, 0.32);
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 10px 22px rgba(70, 60, 45, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  color: var(--pine);
+  backdrop-filter: blur(10px);
 }
