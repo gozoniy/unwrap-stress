@@ -1686,9 +1686,11 @@ function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
 // Ornaments lean their top slightly towards the trunk; rope endpoints follow.
 const TREE_ORNAMENT_TILT = -0.14;
 const MEME_TREE_TIERS: Array<{ radius: number; baseY: number; height: number }> = [
-  { radius: 1.25, baseY: 0.72, height: 1.65 },
-  { radius: 0.98, baseY: 1.52, height: 1.45 },
-  { radius: 0.7, baseY: 2.28, height: 1.35 },
+  { radius: 1.28, baseY: 0.72, height: 1.3 },
+  { radius: 1.1, baseY: 1.24, height: 1.22 },
+  { radius: 0.92, baseY: 1.78, height: 1.14 },
+  { radius: 0.72, baseY: 2.32, height: 1.06 },
+  { radius: 0.5, baseY: 2.86, height: 0.88 },
 ];
 
 function memeTreeRadiusAt(y: number): number {
@@ -5909,7 +5911,7 @@ export class GameView {
   private applyTreeHeldPose(): void {
     const held = this.treeHeldGroup;
     if (!held) return;
-    const y = Math.max(0.86, Math.min(3.3, this.treeHeldY));
+    const y = Math.max(0.88, Math.min(3.12, this.treeHeldY));
     const angle = this.treeHeldAngle;
     const surface = memeTreeRadiusAt(y) + (this.treeHeldKind === 'figure' ? 0.2 : 0.13);
     held.position.set(Math.cos(angle) * surface, y, Math.sin(angle) * surface);
@@ -5947,7 +5949,7 @@ export class GameView {
       const pz = origin.z + direction.z * t;
       const radius = memeTreeRadiusAt(py);
       const inside = radius > 0.02 && Math.hypot(px, pz) <= radius
-        && py > 0.8 && py < 3.45;
+        && py > 0.8 && py < 3.65;
       if (inside && !previousInside) {
         hit = new THREE.Vector3(px, py, pz);
         break;
@@ -5955,7 +5957,7 @@ export class GameView {
       previousInside = inside;
     }
     if (!hit) return null;
-    const y = Math.max(0.88, Math.min(3.28, hit.y));
+    const y = Math.max(0.88, Math.min(3.12, hit.y));
     return { y, angle: Math.atan2(hit.z, hit.x) };
   }
 
@@ -6019,58 +6021,155 @@ export class GameView {
         envMap: this.envMap,
         envMapIntensity: 0.22,
       }),
+      new THREE.MeshStandardMaterial({
+        color: 0x234b38,
+        roughness: 0.9,
+        metalness: 0.02,
+        flatShading: true,
+        envMap: this.envMap,
+        envMapIntensity: 0.18,
+      }),
     ];
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f3, roughness: 0.92, metalness: 0 });
+    const dummy = new THREE.Object3D();
+    const upVector = new THREE.Vector3(0, 1, 0);
     tiers.forEach((tier, index) => {
       const centerY = tier.baseY + tier.height / 2;
       const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(tier.radius, tier.height, 14, 1),
-        foliageMats[index % foliageMats.length],
+        new THREE.ConeGeometry(tier.radius, tier.height, 20, 1),
+        foliageMats[index % 2],
       );
       cone.position.y = centerY;
+      cone.rotation.y = index * 0.31;
       root.add(cone);
+      // Flared darker skirt under every tier to give the branches depth.
+      const skirtHeight = tier.height * 0.24;
+      const skirt = new THREE.Mesh(
+        new THREE.ConeGeometry(tier.radius * 1.045, skirtHeight, 20, 1, true),
+        foliageMats[2],
+      );
+      skirt.position.y = tier.baseY + skirtHeight / 2;
+      skirt.rotation.y = index * 0.31;
+      root.add(skirt);
       // Frosted tip on each tier.
-      const snowHeight = tier.height * 0.24;
-      const snowRadius = tier.radius * 0.24;
+      const snowHeight = tier.height * 0.22;
+      const snowRadius = tier.radius * 0.22;
       const snow = new THREE.Mesh(
-        new THREE.ConeGeometry(snowRadius, snowHeight, 14, 1),
+        new THREE.ConeGeometry(snowRadius, snowHeight, 20, 1),
         snowMat,
       );
-      snow.position.y = centerY + tier.height / 2 - snowHeight / 2 + 0.008;
+      snow.position.y = centerY + tier.height / 2 - snowHeight / 2 + 0.012;
+      snow.rotation.y = index * 0.31;
       root.add(snow);
     });
 
-    // Gold bead garland winding around the silhouette of the tree.
-    const beadCount = 84;
+    // Lots of short branch twigs poking out of the silhouette for a less flat,
+    // more organic pine tree.
+    const twigCount = 72;
+    const twigGeo = new THREE.ConeGeometry(0.022, 0.22, 5);
+    const twigMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.9,
+      metalness: 0.02,
+      flatShading: true,
+      envMap: this.envMap,
+      envMapIntensity: 0.18,
+    });
+    const twigs = new THREE.InstancedMesh(twigGeo, twigMat, twigCount);
+    const twigColors = [new THREE.Color(0x2a5a43), new THREE.Color(0x367054), new THREE.Color(0x224c37)];
+    for (let i = 0; i < twigCount; i += 1) {
+      const y = 0.82 + ((i * 0.3819660112501051) % 1) * 2.72;
+      const angle = i * 2.399963229728653 + 0.2;
+      const baseRadius = Math.max(0.04, radiusAt(y) * 0.94);
+      const dir = new THREE.Vector3(
+        Math.cos(angle) * 0.92,
+        -0.26 - ((i % 5) * 0.025),
+        Math.sin(angle) * 0.92,
+      ).normalize();
+      const lengthScale = 0.72 + ((i * 37) % 13) / 20;
+      dummy.position.set(
+        Math.cos(angle) * baseRadius + dir.x * 0.11 * lengthScale,
+        y + dir.y * 0.11 * lengthScale,
+        Math.sin(angle) * baseRadius + dir.z * 0.11 * lengthScale,
+      );
+      dummy.quaternion.setFromUnitVectors(upVector, dir);
+      dummy.scale.set(1, lengthScale, 1);
+      dummy.updateMatrix();
+      twigs.setMatrixAt(i, dummy.matrix);
+      twigs.setColorAt(i, twigColors[i % twigColors.length]);
+    }
+    twigs.instanceMatrix.needsUpdate = true;
+    if (twigs.instanceColor) twigs.instanceColor.needsUpdate = true;
+    root.add(twigs);
+
+    // Small snow clumps resting on branch tips.
+    const snowClumpCount = 34;
+    const snowClumpGeo = new THREE.IcosahedronGeometry(0.042, 1);
+    const snowClumps = new THREE.InstancedMesh(snowClumpGeo, snowMat, snowClumpCount);
+    for (let i = 0; i < snowClumpCount; i += 1) {
+      const y = 0.86 + ((i * 0.61803398875) % 1) * 2.68;
+      const angle = i * 2.399963229728653 + 1.4;
+      const r = Math.max(0.05, radiusAt(y) * 1.01);
+      const scale = 0.65 + ((i * 29) % 11) / 16;
+      dummy.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+      dummy.rotation.set(i * 0.7, i * 1.3, 0);
+      dummy.scale.set(scale, scale * 0.62, scale);
+      dummy.quaternion.setFromEuler(dummy.rotation);
+      dummy.updateMatrix();
+      snowClumps.setMatrixAt(i, dummy.matrix);
+    }
+    snowClumps.instanceMatrix.needsUpdate = true;
+    root.add(snowClumps);
+
+    // Gold/red/ivory bead garland winding around the silhouette.
+    const beadCount = 126;
     const beadGeo = new THREE.SphereGeometry(0.026, 8, 6);
-    const beads = new THREE.InstancedMesh(beadGeo, goldMat, beadCount);
-    const dummy = new THREE.Object3D();
+    const beadMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      metalness: 0.55,
+      roughness: 0.28,
+      envMap: this.envMap,
+      envMapIntensity: 1.2,
+    });
+    const beads = new THREE.InstancedMesh(beadGeo, beadMat, beadCount);
+    const beadColors = [new THREE.Color(0xe0b55c), new THREE.Color(0xb53a46), new THREE.Color(0xf4ead2)];
     for (let i = 0; i < beadCount; i += 1) {
       const t = i / (beadCount - 1);
-      const y = 0.9 + t * 2.42;
-      const angle = t * Math.PI * 2 * 4.4 + 0.4;
-      const r = radiusAt(y) + 0.025;
+      const y = 0.86 + t * 2.72;
+      const angle = t * Math.PI * 2 * 5.6 + 0.4;
+      const r = radiusAt(y) + 0.03;
       dummy.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
       dummy.rotation.set(0, 0, 0);
+      dummy.quaternion.identity();
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       beads.setMatrixAt(i, dummy.matrix);
+      beads.setColorAt(i, beadColors[i % beadColors.length]);
     }
     beads.instanceMatrix.needsUpdate = true;
+    if (beads.instanceColor) beads.instanceColor.needsUpdate = true;
     root.add(beads);
 
     // Warm fairy lights scattered between the branches.
-    const lightCount = 30;
-    const bulbGeo = new THREE.SphereGeometry(0.032, 8, 6);
+    const lightCount = 52;
+    const bulbGeo = new THREE.SphereGeometry(0.03, 8, 6);
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, lightCount);
-    const bulbColors = [new THREE.Color(0xffe2a0), new THREE.Color(0xffb3a6), new THREE.Color(0xd7e9ff)];
+    const bulbColors = [
+      new THREE.Color(0xffe2a0),
+      new THREE.Color(0xffb3a6),
+      new THREE.Color(0xd7e9ff),
+      new THREE.Color(0xffd36e),
+    ];
     for (let i = 0; i < lightCount; i += 1) {
       const t = (i + 0.35) / lightCount;
-      const y = 0.86 + t * 2.5;
+      const y = 0.88 + t * 2.68;
       const angle = i * 2.399963229728653 + 1.1;
-      const r = radiusAt(y) + 0.055;
+      const r = radiusAt(y) + 0.065;
       dummy.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+      dummy.quaternion.identity();
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
       dummy.updateMatrix();
       bulbs.setMatrixAt(i, dummy.matrix);
       bulbs.setColorAt(i, bulbColors[i % bulbColors.length]);
@@ -6078,6 +6177,34 @@ export class GameView {
     bulbs.instanceMatrix.needsUpdate = true;
     if (bulbs.instanceColor) bulbs.instanceColor.needsUpdate = true;
     root.add(bulbs);
+
+    // A few wrapped presents around the pot.
+    const giftSpecs: Array<[number, number, number, number, number, number, number]> = [
+      [-0.62, 0.17, 0.3, 0.38, 0.34, 0.3, 0x9e2a45],
+      [0.66, 0.14, 0.18, 0.32, 0.28, 0.28, 0x2b7a63],
+      [0.42, 0.12, -0.38, 0.28, 0.24, 0.26, 0x3c5c9e],
+    ];
+    for (const [gx, gy, gz, gw, gh, gd, color] of giftSpecs) {
+      const boxMat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.62,
+        metalness: 0.02,
+        envMap: this.envMap,
+        envMapIntensity: 0.35,
+      });
+      const box = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, gd), boxMat);
+      box.position.set(gx, gy, gz);
+      box.rotation.y = gx * 0.5;
+      root.add(box);
+      const ribbonA = new THREE.Mesh(new THREE.BoxGeometry(gw * 0.14, gh + 0.012, gd + 0.012), goldMat);
+      ribbonA.position.copy(box.position);
+      ribbonA.rotation.y = box.rotation.y;
+      root.add(ribbonA);
+      const ribbonB = new THREE.Mesh(new THREE.BoxGeometry(gw + 0.012, gh + 0.012, gd * 0.14), goldMat);
+      ribbonB.position.copy(box.position);
+      ribbonB.rotation.y = box.rotation.y;
+      root.add(ribbonB);
+    }
 
     // Star on top.
     const starShape = new THREE.Shape();
@@ -6108,10 +6235,10 @@ export class GameView {
       envMapIntensity: 1.25,
     });
     const star = new THREE.Mesh(starGeo, starMat);
-    star.position.y = 3.78;
+    star.position.y = 3.93;
     root.add(star);
-    const starLight = new THREE.PointLight(0xffd79a, 0.55, 4.5);
-    starLight.position.set(0, 3.55, 0.35);
+    const starLight = new THREE.PointLight(0xffd79a, 0.65, 5.0);
+    starLight.position.set(0, 3.68, 0.35);
     root.add(starLight);
 
     // Hung meme ornaments, placed deterministically around the branches.
@@ -6119,8 +6246,8 @@ export class GameView {
     ornaments.forEach((entry, index) => {
       const placed = typeof entry.y === 'number' && typeof entry.angle === 'number';
       const y = placed
-        ? Math.max(0.88, Math.min(3.28, entry.y as number))
-        : 0.96 + ((index * 0.3819660112501051) % 1) * 2.3;
+        ? Math.max(0.88, Math.min(3.12, entry.y as number))
+        : 0.98 + ((index * 0.3819660112501051) % 1) * 2.08;
       const angle = placed ? entry.angle as number : index * 2.399963229728653 + 0.45;
       const surface = radiusAt(y) + 0.13;
       const x = Math.cos(angle) * surface;
@@ -6151,16 +6278,45 @@ export class GameView {
       // Keep the string nearly vertical (only a slight lean towards the trunk),
       // starting at the tilted eyelet instead of spanning far inwards.
       const topRadius = Math.max(0.02, surface + Math.sin(TREE_ORNAMENT_TILT) * topLocal);
-      const anchorRadius = Math.max(0.05, surface - 0.14);
+      const anchorY = Math.min(3.66, y + 0.38);
+      const branchBaseRadius = Math.max(0.03, radiusAt(anchorY) * 0.94);
+      const anchorRadius = Math.max(0.05, Math.max(surface - 0.14, branchBaseRadius + 0.035));
       const stringGeo = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(Math.cos(angle) * topRadius, topY, Math.sin(angle) * topRadius),
         new THREE.Vector3(
           Math.cos(angle) * anchorRadius,
-          y + 0.38,
+          anchorY,
           Math.sin(angle) * anchorRadius,
         ),
       ]);
       root.add(new THREE.Line(stringGeo, stringMat));
+      // A visible twig branch connects the string anchor to the tree surface,
+      // so upper ornaments never look like they float in mid-air.
+      const branchBase = new THREE.Vector3(
+        Math.cos(angle) * branchBaseRadius,
+        anchorY - 0.035,
+        Math.sin(angle) * branchBaseRadius,
+      );
+      const branchTip = new THREE.Vector3(
+        Math.cos(angle) * anchorRadius,
+        anchorY,
+        Math.sin(angle) * anchorRadius,
+      );
+      const branchVec = branchTip.clone().sub(branchBase);
+      const branchLength = branchVec.length();
+      if (branchLength > 0.02) {
+        const branch = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.012, 0.022, branchLength, 6),
+          foliageMats[2],
+        );
+        branch.position.copy(branchBase).addScaledVector(branchVec, 0.5);
+        branch.quaternion.setFromUnitVectors(upVector, branchVec.normalize());
+        root.add(branch);
+        // tiny snow cap on the supporting branch
+        const branchSnow = new THREE.Mesh(new THREE.IcosahedronGeometry(0.035, 1), snowMat);
+        branchSnow.position.copy(branchTip).add(new THREE.Vector3(0, 0.018, 0));
+        root.add(branchSnow);
+      }
 
       const appear = index === newestIndex;
       this.treeOrnaments.push({
@@ -6244,9 +6400,9 @@ export class GameView {
         along + up / (tanV * marginY),
       );
     };
-    for (const x of [-1.35, 1.35]) {
-      for (const y of [-0.8, 3.35]) {
-        for (const z of [-1.35, 1.35]) consider(x, y, z);
+    for (const x of [-1.45, 1.45]) {
+      for (const y of [-0.8, 3.6]) {
+        for (const z of [-1.45, 1.45]) consider(x, y, z);
       }
     }
     this.desiredFocus.set(focusX, focusY, focusZ);
