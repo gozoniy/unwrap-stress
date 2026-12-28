@@ -6517,12 +6517,16 @@ export class GameView {
         }
         const ax = rx - lx; const ay = ry - ly; const az = rz - lz;
         const bx = ux - dx; const by = uy - dy; const bz = uz - dz;
-        let nx = ay * bz - az * by;
-        let ny = az * bx - ax * bz;
-        let nz = ax * by - ay * bx;
+        // Match the face winding of the solver grid (its front face has a
+        // local -Z normal); the material is double-sided and flips it for the
+        // visible side. Keeping the same orientation prevents the whole
+        // wrapper from being lit from the wrong side.
+        let nx = -(ay * bz - az * by);
+        let ny = -(az * bx - ax * bz);
+        let nz = -(ax * by - ay * bx);
         const length = Math.hypot(nx, ny, nz);
         if (length < 1e-8) {
-          normal.setXYZ(i, 0, 0, 1);
+          normal.setXYZ(i, 0, 0, -1);
         } else {
           normal.setXYZ(i, nx / length, ny / length, nz / length);
         }
