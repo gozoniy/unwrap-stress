@@ -1362,27 +1362,27 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
       const u = x / (width - 1);
       let fraction = 0.55;
       if (band === 0) {
-        // Ragged paper edge with irregular longer/shorter tufts.
+        // Soft torn edge with a gentle wavy wobble.
         fraction = 0.55
-          + 0.13 * Math.sin(u * Math.PI * 2 * 1.35 + 0.4)
-          + 0.07 * Math.sin(u * Math.PI * 2 * 3.7 + 1.3)
-          + 0.085 * (fbm(u * 9 + 3.7, 0.9, 3) - 0.5);
+          + 0.055 * Math.sin(u * Math.PI * 2 * 1.35 + 0.4)
+          + 0.026 * Math.sin(u * Math.PI * 2 * 3.4 + 1.3)
+          + 0.032 * (fbm(u * 8 + 3.7, 0.9, 2) - 0.5);
       } else if (band === 1) {
-        // Uneven peeling strip with deeper tears between soft waves.
-        fraction = 0.53
-          + 0.17 * Math.sin(u * Math.PI * 2 * 1.1 + 1.1)
-          + 0.075 * Math.sin(u * Math.PI * 2 * 2.9 + 0.3)
-          + 0.09 * (fbm(u * 8 + 1.7, 2.1, 3) - 0.5);
+        // Uneven peel with soft rounded notches.
+        fraction = 0.54
+          + 0.075 * Math.sin(u * Math.PI * 2 * 1.1 + 1.1)
+          + 0.03 * Math.sin(u * Math.PI * 2 * 2.6 + 0.3)
+          + 0.034 * (fbm(u * 7 + 1.7, 2.1, 2) - 0.5);
       } else if (band === 2) {
-        // Deep irregular tear with wide lobes and narrow necks.
-        const lobes = Math.pow(Math.abs(Math.sin(u * Math.PI * 2 * 1.35 + 0.8)), 0.7);
-        fraction = 0.34 + 0.36 * lobes + 0.09 * (fbm(u * 10 + 4.3, 1.2, 3) - 0.5);
+        // Rounded tear lobes instead of sharp spikes.
+        const lobes = Math.pow(Math.abs(Math.sin(u * Math.PI * 2 * 1.35 + 0.8)), 0.85);
+        fraction = 0.4 + 0.26 * lobes + 0.035 * (fbm(u * 8 + 4.3, 1.2, 2) - 0.5);
       } else {
-        // Broad peeled layer with long thin shreds.
+        // Broad peeled layer with soft irregular waves.
         fraction = 0.56
-          + 0.14 * Math.sin(u * Math.PI * 2 * 0.85 + 0.5)
-          + 0.085 * Math.sin(u * Math.PI * 2 * 2.4 + 2.2)
-          + 0.08 * (fbm(u * 9 + 7.1, 2.6, 3) - 0.5);
+          + 0.065 * Math.sin(u * Math.PI * 2 * 0.85 + 0.5)
+          + 0.035 * Math.sin(u * Math.PI * 2 * 2.1 + 2.2)
+          + 0.03 * (fbm(u * 8 + 7.1, 2.6, 2) - 0.5);
       }
       // Small per-pixel jitter breaks the smooth vector contour into a more
       // natural ragged paper edge.
@@ -1413,7 +1413,7 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
       const maxLength = Math.max(2, cutY - yTop - 2);
       const length = Math.min(
         maxLength,
-        bandHeight * (band === 3 ? 0.035 : 0.055) * (0.55 + hash2(i * 5.3 + band * 3.1, 2.2) * 0.75),
+        bandHeight * (band === 3 ? 0.022 : 0.035) * (0.5 + hash2(i * 5.3 + band * 3.1, 2.2) * 0.65),
       );
       ctx.lineWidth = 0.65 + hash2(i * 7.1 + band, 3.3) * 0.65;
       ctx.beginPath();
@@ -1429,13 +1429,13 @@ function createFringeAlphaTexture(): THREE.CanvasTexture {
     // A few random deeper notches so neighbouring edges do not share the
     // same evenly trimmed shape.
     ctx.fillStyle = '#000000';
-    const deepNotchCount = band === 3 ? 4 : 7;
+    const deepNotchCount = band === 3 ? 3 : 5;
     for (let i = 0; i < deepNotchCount; i += 1) {
       const x = hash2(i * 6.3 + band * 4.7, 9.1) * width;
       const index = Math.min(width - 1, Math.max(0, Math.round(x)));
       const cutY = yBottom - fractions[index] * bandHeight;
       const notchWidth = 2 + hash2(i * 2.1 + band * 3.7, 2.9) * 4.5;
-      const notchDepth = bandHeight * (0.12 + hash2(i * 3.7 + band, 7.3) * 0.24);
+      const notchDepth = bandHeight * (0.06 + hash2(i * 3.7 + band, 7.3) * 0.12);
       ctx.beginPath();
       ctx.moveTo(x - notchWidth, cutY - 1);
       ctx.lineTo(x + notchWidth, cutY - 1);
@@ -1711,6 +1711,7 @@ export class GameView {
   private fringeColor: THREE.BufferAttribute | null = null;
   private fringeUv: THREE.BufferAttribute | null = null;
   private fringeAlphaUv: THREE.BufferAttribute | null = null;
+  private fringeCreaseMask: THREE.BufferAttribute | null = null;
   private fringeEdges: TornBoundaryEdge[] = [];
   private fringeVersion = -1;
   private readonly fringeAlphaTexture: THREE.CanvasTexture;
@@ -5548,6 +5549,7 @@ export class GameView {
     this.fringeColor = null;
     this.fringeUv = null;
     this.fringeAlphaUv = null;
+    this.fringeCreaseMask = null;
     this.fringeEdges = [];
     this.fringeVersion = -1;
   }
@@ -6039,6 +6041,13 @@ export class GameView {
       vertexColors: true,
       side: THREE.DoubleSide,
     }, this.wrapperPattern, this.wrapperPatternShift);
+    // Give the fringe the same shader effects as the main wrapping sheet:
+    // holographic gradient and (when enabled) the tension crease normals.
+    if (this.wrapperCreaseUniforms) {
+      this.attachHoloToMaterial(material, 0.9, this.wrapperCreaseUniforms);
+    } else {
+      this.attachHoloToMaterial(material, 0.9);
+    }
     material.alphaMap = this.fringeAlphaTexture;
     material.alphaTest = 0.2;
     material.transparent = true;
@@ -6054,6 +6063,7 @@ export class GameView {
     this.fringeColor = null;
     this.fringeUv = null;
     this.fringeAlphaUv = null;
+    this.fringeCreaseMask = null;
     if (this.fringeMesh) this.fringeMesh.visible = false;
     if (this.fringeEdges.length === 0) return;
 
@@ -6082,10 +6092,13 @@ export class GameView {
     uv.setUsage(THREE.DynamicDrawUsage);
     const alphaUv = new THREE.BufferAttribute(new Float32Array(vertexCount * 2), 2);
     alphaUv.setUsage(THREE.DynamicDrawUsage);
+    const creaseMask = new THREE.BufferAttribute(new Float32Array(vertexCount), 1);
+    creaseMask.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('position', position);
     geometry.setAttribute('color', color);
     geometry.setAttribute('uv', uv);
     geometry.setAttribute('uv1', alphaUv);
+    geometry.setAttribute('creaseMask', creaseMask);
     geometry.setIndex(indices);
 
     const material = this.ensureFringeMaterial();
@@ -6096,7 +6109,7 @@ export class GameView {
     if (!this.fringeMesh) {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.frustumCulled = false;
-      mesh.renderOrder = 3;
+      mesh.renderOrder = 3.5;
       this.stage.add(mesh);
       this.fringeMesh = mesh;
     } else {
@@ -6108,6 +6121,7 @@ export class GameView {
     this.fringeColor = color;
     this.fringeUv = uv;
     this.fringeAlphaUv = alphaUv;
+    this.fringeCreaseMask = creaseMask;
   }
 
 
@@ -6118,6 +6132,7 @@ export class GameView {
       || !this.fringeColor
       || !this.fringeUv
       || !this.fringeAlphaUv
+      || !this.fringeCreaseMask
       || this.fringeEdges.length === 0
     ) return;
     const mapping = this.wrapperMapping;
@@ -6214,7 +6229,9 @@ export class GameView {
         restNy = -restNy;
       }
       const averageStrain = (na.strain + nb.strain) / 2;
-      const tension = clamp01(averageStrain / tensionRef) * highlight;
+      const strainAmount = clamp01(averageStrain / tensionRef);
+      const tension = strainAmount * highlight;
+      const fringeCreaseAmount = strainAmount * strainAmount;
 
       // Four deterministic edge styles: wavy tufts, curls, deep shreds, wide peel.
       const seed = hash2(edge.a * 1.37 + edge.b * 2.11 + edge.innerNode * 0.73, 3.3) * 17;
@@ -6226,7 +6243,7 @@ export class GameView {
       const wavePhase = hash2(seed * 2.3 + 1.1, 8.1) * Math.PI * 2;
       const skewFreq = 0.9 + hash2(seed * 3.1 + 4.4, 7.2) * 1.1;
       const skewPhase = hash2(seed * 1.7 + 6.3, 2.4) * Math.PI * 2;
-      const amplitude = style === 0 ? 0.3 : style === 1 ? 0.4 : style === 2 ? 0.44 : 0.34;
+      const amplitude = style === 0 ? 0.2 : style === 1 ? 0.26 : style === 2 ? 0.28 : 0.22;
       const baseReach = style === 0 ? 0.6 : style === 1 ? 0.78 : style === 2 ? 0.68 : 0.98;
       const curl = (edge.dangling ? 0.022 : 0.009) + (style === 3 ? 0.005 : 0);
       const repeats = Math.max(1, Math.round(length / 0.06));
@@ -6266,13 +6283,13 @@ export class GameView {
         // only slightly narrow it mid-edge to keep shreds varied.
         const vertexPinch = 0.84 + 0.16 * Math.pow(Math.max(0, Math.sin(Math.PI * along)), 0.5);
         const reach = baseWidth * edgeScale * vertexPinch * Math.max(
-          0.18,
-          baseReach + amplitude * waveA + amplitude * 0.4 * waveB + 0.28 * crinkle + 0.5 * tatter,
+          0.24,
+          baseReach + amplitude * waveA + amplitude * 0.36 * waveB + 0.17 * crinkle + 0.26 * tatter,
         );
         const skew = baseWidth * (
-          0.52 * Math.sin(along * Math.PI * 2 * skewFreq + skewPhase)
-          + 0.58 * (hash2(edgeIndex * 1.93 + along * 9.7 + seed, 6.3) - 0.5)
-          + 0.22 * tatter
+          0.5 * Math.sin(along * Math.PI * 2 * skewFreq + skewPhase)
+          + 0.36 * (hash2(edgeIndex * 1.93 + along * 9.7 + seed, 6.3) - 0.5)
+          + 0.12 * tatter
         ) * (0.35 + 0.65 * along);
         const lateralWave = (style === 1 || style === 3)
           ? Math.sin(along * Math.PI * 2 * (waveFreq * 0.8 + 0.4) + skewPhase * 0.8) * baseWidth * 0.22
@@ -6308,6 +6325,7 @@ export class GameView {
             along * repeats + edgePhase,
             vBase + cross * vSpan,
           );
+          this.fringeCreaseMask.setX(vertex, fringeCreaseAmount);
         }
       }
     }
@@ -6315,6 +6333,7 @@ export class GameView {
     this.fringeColor.needsUpdate = true;
     this.fringeUv.needsUpdate = true;
     this.fringeAlphaUv.needsUpdate = true;
+    this.fringeCreaseMask.needsUpdate = true;
     this.fringeGeometry.computeVertexNormals();
   }
 
@@ -6475,7 +6494,8 @@ export class GameView {
         if (grabMask > mask) mask = grabMask;
       }
       const clampedMask = clamp01(mask);
-      creaseMask.setX(i, clampedMask * clampedMask);
+      const smoothMask = clampedMask * clampedMask * (3 - 2 * clampedMask);
+      creaseMask.setX(i, smoothMask);
     }
 
     position.needsUpdate = true;
@@ -6556,23 +6576,34 @@ export class GameView {
     const target = Math.max(strainTension * 0.92, lagTension * 0.85);
     if (solver.grabIndex !== null) {
       const node = solver.nodes[solver.grabIndex];
-      const pullX = solver.grabTargetX - node.x;
-      const pullY = solver.grabTargetY - node.y;
-      const length = Math.hypot(pullX, pullY);
-      if (length > 0.015) {
-        const tx = pullX / length;
-        const ty = pullY / length;
-        const k = dt > 0 ? 1 - Math.exp(-dt * 8) : 1;
+      const lagX = solver.grabTargetX - node.x;
+      const lagY = solver.grabTargetY - node.y;
+      const lagLength = Math.hypot(lagX, lagY);
+      // Use the stable radial direction from the box centre to the pull point
+      // instead of the jittery instantaneous finger lag, and turn it slowly.
+      let dirX = solver.grabTargetX;
+      let dirY = solver.grabTargetY;
+      let dirLength = Math.hypot(dirX, dirY);
+      if (dirLength < 0.12) {
+        dirX = node.x;
+        dirY = node.y;
+        dirLength = Math.hypot(dirX, dirY);
+      }
+      if (dirLength > 0.08 && lagLength > 0.004) {
+        const tx = dirX / dirLength;
+        const ty = dirY / dirLength;
+        const k = dt > 0 ? 1 - Math.exp(-dt * 1.8) : 1;
         const nx = crease.dir.value.x + (tx - crease.dir.value.x) * k;
         const ny = crease.dir.value.y + (ty - crease.dir.value.y) * k;
         const nLength = Math.hypot(nx, ny) || 1;
         crease.dir.value.set(nx / nLength, ny / nLength);
       }
     }
-    const blend = dt > 0 ? 1 - Math.exp(-dt * 9) : 1;
+    const blend = dt > 0 ? 1 - Math.exp(-dt * 3.8) : 1;
     this.wrapperCreaseTension += (target - this.wrapperCreaseTension) * blend;
     const tension = clamp01(this.wrapperCreaseTension);
-    crease.strength.value = 3.0 * tension;
-    crease.scale.value.set(1 - 0.32 * tension, 1 + 0.12 * tension);
+    const eased = tension * tension * (3 - 2 * tension);
+    crease.strength.value = 2.0 * eased;
+    crease.scale.value.set(1 - 0.26 * eased, 1 + 0.1 * eased);
   }
 }
