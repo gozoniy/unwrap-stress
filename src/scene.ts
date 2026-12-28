@@ -16,6 +16,7 @@ import type { MemeTreeOrnament } from './memeTree.ts';
 import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
+const TREE_BASE_Y = -0.75;
 const FILM_Z = 0.0005;
 const UNDERLAYER_Z = -0.008;
 const LID_Z = -0.014;
@@ -2396,6 +2397,22 @@ export class GameView {
     const material = this.floorReflection.material as THREE.ShaderMaterial;
     material.uniforms.uContactCenter.value.set(0, -BOX_Y);
     material.uniforms.uContactHalf.value.set(gift.box.width / 2, gift.box.height / 2);
+    material.uniforms.uBlur.value = 0.011;
+    material.uniforms.uOpacity.value = 0.52;
+    material.uniforms.uFadeStart.value = 0.2;
+    material.uniforms.uFadeEnd.value = 0.9;
+    this.floorReflection.visible = true;
+  }
+
+  private updateTreeFloorReflection(): void {
+    this.floorReflection.position.set(0, TREE_BASE_Y - 0.003, 0);
+    const material = this.floorReflection.material as THREE.ShaderMaterial;
+    material.uniforms.uContactCenter.value.set(0, 0);
+    material.uniforms.uContactHalf.value.set(1.22, 1.22);
+    material.uniforms.uBlur.value = 0.011;
+    material.uniforms.uOpacity.value = 0.5;
+    material.uniforms.uFadeStart.value = 0.08;
+    material.uniforms.uFadeEnd.value = 0.72;
     this.floorReflection.visible = true;
   }
 
@@ -6014,7 +6031,7 @@ export class GameView {
     this.treeTargetYaw = keepYaw ? previousTargetYaw : -0.32;
     this.treeDragging = false;
     this.stage.visible = false;
-    this.floorReflection.visible = false;
+    this.updateTreeFloorReflection();
     this.contactShadow.visible = false;
     this.particles.clear();
     this.fitTreeCamera(false);
@@ -6028,8 +6045,10 @@ export class GameView {
     this.disposeTree();
     this.stage.visible = true;
     if (this.gift) {
-      this.floorReflection.visible = true;
+      this.updateFloorReflection(this.gift);
       this.contactShadow.visible = !this.gift.boxless;
+    } else {
+      this.floorReflection.visible = false;
     }
     this.updateCameraFit(false);
   }
@@ -6239,7 +6258,7 @@ export class GameView {
 
   private buildMemeTree(ornaments: MemeTreeOrnament[], newestIndex: number): THREE.Group {
     const root = new THREE.Group();
-    root.position.set(0, -0.75, 0);
+    root.position.set(0, TREE_BASE_Y, 0);
 
     const treeShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(3.3, 3.3),
@@ -6253,7 +6272,7 @@ export class GameView {
     );
     treeShadow.rotation.x = -Math.PI / 2;
     treeShadow.position.set(0, 0.004, 0.02);
-    treeShadow.renderOrder = 0;
+    treeShadow.renderOrder = 2;
     root.add(treeShadow);
 
     const tiers = MEME_TREE_TIERS;
