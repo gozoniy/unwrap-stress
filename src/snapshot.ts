@@ -3,8 +3,12 @@ import type { GiftSpec } from './generator.ts';
 import {
   getCustomPhotoTexture,
   getMemeTexture,
+  getOrnamentCustomPhotoTexture,
+  getOrnamentMemeTexture,
   whenCustomPhotoTextureReady,
   whenMemeTextureReady,
+  whenOrnamentCustomPhotoTextureReady,
+  whenOrnamentMemeTextureReady,
 } from './memeTextures.ts';
 import { getFigureTexture, whenFigureTextureReady } from './figureTextures.ts';
 import {
@@ -104,6 +108,10 @@ async function preloadGiftPhoto(gift: GiftSpec): Promise<void> {
   if (gift.item.customPhoto) {
     getCustomPhotoTexture(gift.item.customPhoto);
     await whenCustomPhotoTextureReady(gift.item.customPhoto);
+    if (gift.item.kind === 'ornament') {
+      getOrnamentCustomPhotoTexture(gift.item.customPhoto);
+      await whenOrnamentCustomPhotoTextureReady(gift.item.customPhoto);
+    }
     return;
   }
   const photoIndex = gift.item.photos?.[0];
@@ -111,6 +119,11 @@ async function preloadGiftPhoto(gift: GiftSpec): Promise<void> {
   if (gift.item.kind === 'figure') {
     getFigureTexture(photoIndex);
     await whenFigureTextureReady(photoIndex);
+    return;
+  }
+  if (gift.item.kind === 'ornament') {
+    getOrnamentMemeTexture(photoIndex);
+    await whenOrnamentMemeTextureReady(photoIndex);
     return;
   }
   getMemeTexture(photoIndex);

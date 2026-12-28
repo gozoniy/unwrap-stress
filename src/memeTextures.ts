@@ -149,3 +149,125 @@ export function getCustomPhotoTexture(photoSource: string): THREE.CanvasTexture 
 export function whenCustomPhotoTextureReady(photoSource: string): Promise<void> {
   return customReady.get(photoSource) ?? Promise.resolve();
 }
+
+// Original aspect ratios of the 20 bundled meme images (width / height).
+const MEME_ASPECTS = [
+  1.083, 1.273, 0.658, 0.8, 0.8, 1.779, 0.754, 0.928, 0.914, 0.8,
+  1.069, 0.8, 1.0, 0.99, 0.562, 0.748, 0.764, 1.004, 0.45, 1.002,
+];
+
+export function getMemeAspect(index: number): number {
+  const normalized = ((Math.trunc(index) % MEME_COUNT) + MEME_COUNT) % MEME_COUNT;
+  return MEME_ASPECTS[normalized] ?? 1;
+}
+
+const ornamentTextures = new Map<number, THREE.CanvasTexture>();
+const ornamentCustomTextures = new Map<string, THREE.CanvasTexture>();
+const ornamentReady = new Map<number, Promise<void>>();
+const ornamentCustomReady = new Map<string, Promise<void>>();
+
+function artCanvasSize(aspect: number): [number, number] {
+  const maxSide = 768;
+  if (aspect >= 1) return [maxSide, Math.max(64, Math.round(maxSide / aspect))];
+  return [Math.max(64, Math.round(maxSide * aspect)), maxSide];
+}
+
+/** Meme picture for an ornament: full original image, no paper mount/border. */
+export function getOrnamentMemeTexture(index: number): THREE.CanvasTexture {
+  const normalized = ((Math.trunc(index) % MEME_COUNT) + MEME_COUNT) % MEME_COUNT;
+  const cached = ornamentTextures.get(normalized);
+  if (cached) return cached;
+
+  const [width, height] = artCanvasSize(getMemeAspect(normalized));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.clearRect(0, 0, width, height);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  ornamentTextures.set(normalized, texture);
+
+  ornamentReady.set(normalized, new Promise<void>((resolve) => {
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => {
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(image, 0, 0, width, height);
+      texture.needsUpdate = true;
+      resolve();
+    };
+    image.onerror = () => resolve();
+    image.src = memeAssetUrl(normalized);
+  }));
+  return texture;
+}
+
+export function whenOrnamentMemeTextureReady(index: number): Promise<void> {
+  const normalized = ((Math.trunc(index) % MEME_COUNT) + MEME_COUNT) % MEME_COUNT;
+  return ornamentReady.get(normalized) ?? Promise.resolve();
+}
+
+/** Custom ornament photo: no paper margin, fitted with original aspect ratio. */
+export function getOrnamentCustomPhotoTexture(photoSource: string): THREE.CanvasTexture {
+  const cached = ornamentCustomTextures.get(photoSource);
+  if (cached) return cached;
+  if (ornamentCustomTextures.size >= 8) {
+    const oldestKey = ornamentCustomTextures.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = ornamentCustomTextures.get(oldestKey);
+      oldest?.dispose();
+      ornamentCustomTextures.delete(oldestKey);
+      ornamentCustomReady.delete(oldestKey);
+    }
+  }
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.clearRect(0, 0, size, size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  ornamentCustomTextures.set(photoSource, texture);
+  ornamentCustomReady.set(photoSource, new Promise<void>((resolve) => {
+    const image = new Image();
+    image.decoding = 'async';
+    if (!photoSource.startsWith('data:') && !photoSource.startsWith('blob:')) {
+      image.crossOrigin = 'anonymous';
+    }
+    image.onload = () => {
+      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+        ctx.clearRect(0, 0, size, size);
+        const scale = Math.min(size / image.naturalWidth, size / image.naturalHeight);
+        const drawWidth = image.naturalWidth * scale;
+        const drawHeight = image.naturalHeight * scale;
+        ctx.drawImage(
+          image,
+          (size - drawWidth) / 2,
+          (size - drawHeight) / 2,
+          drawWidth,
+          drawHeight,
+        );
+        texture.needsUpdate = true;
+      }
+      resolve();
+    };
+    image.onerror = () => resolve();
+    image.src = photoSource;
+  }));
+  return texture;
+}
+
+export function whenOrnamentCustomPhotoTextureReady(photoSource: string): Promise<void> {
+  return ornamentCustomReady.get(photoSource) ?? Promise.resolve();
+}

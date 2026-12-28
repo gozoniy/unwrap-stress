@@ -4,7 +4,13 @@ import { PRESETS, type WrapperMapping, type WrapperPreset } from './presets.ts';
 import type { BreakEvent, Solver2D, TornBoundaryEdge } from './solver2d.ts';
 import { defaultRibbonLookFor } from './generator.ts';
 import type { GiftSpec, ItemSpec, Palette, RibbonStyle, WrapperPattern, WrapperSpec } from './generator.ts';
-import { getCustomPhotoTexture, getMemeTexture } from './memeTextures.ts';
+import {
+  getCustomPhotoTexture,
+  getMemeAspect,
+  getMemeTexture,
+  getOrnamentCustomPhotoTexture,
+  getOrnamentMemeTexture,
+} from './memeTextures.ts';
 import { getFigureTexture } from './figureTextures.ts';
 import type { MemeTreeOrnament } from './memeTree.ts';
 import { ParticleSystem } from './effects.ts';
@@ -1601,11 +1607,19 @@ function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
   body.receiveShadow = true;
   group.add(body);
 
-  // Curved picture window on the front of the ball, surrounded by a thin
-  // gilded rim so the printed meme reads like a Christmas ornament medallion.
-  const phiLength = 1.64;
-  const thetaLength = 1.84;
-  const rimScale = 1.06;
+  // Curved picture window: use the full original image (no white paper mount)
+  // and size the spherical patch to the picture's original aspect ratio.
+  const hasCustomPhoto = Boolean(options.customPhoto);
+  const aspect = hasCustomPhoto ? 1 : getMemeAspect(options.photos?.[0] ?? 0);
+  const maxPhi = 2.28;
+  const maxTheta = 2.2;
+  const phiLength = aspect >= maxPhi / maxTheta
+    ? maxPhi
+    : maxTheta * aspect;
+  const thetaLength = phiLength / aspect;
+  const rimPad = 0.075;
+  const rimPhi = Math.min(Math.PI - 0.08, phiLength + rimPad);
+  const rimTheta = Math.min(Math.PI - 0.08, thetaLength + rimPad);
   const gold = new THREE.MeshStandardMaterial({
     color: 0xd7b26c,
     metalness: 0.92,
@@ -1616,12 +1630,12 @@ function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
   const rim = new THREE.Mesh(
     new THREE.SphereGeometry(
       radius * 1.004,
-      40,
-      28,
-      Math.PI / 2 - (phiLength * rimScale) / 2,
-      phiLength * rimScale,
-      Math.PI / 2 - (thetaLength * rimScale) / 2,
-      Math.min(Math.PI - 0.05, thetaLength * rimScale),
+      44,
+      32,
+      Math.PI / 2 - rimPhi / 2,
+      rimPhi,
+      Math.PI / 2 - rimTheta / 2,
+      rimTheta,
     ),
     gold,
   );
@@ -1629,13 +1643,13 @@ function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
   group.add(rim);
 
   const photoTexture = options.customPhoto
-    ? getCustomPhotoTexture(options.customPhoto)
-    : getMemeTexture(options.photos?.[0] ?? 0);
+    ? getOrnamentCustomPhotoTexture(options.customPhoto)
+    : getOrnamentMemeTexture(options.photos?.[0] ?? 0);
   const photo = new THREE.Mesh(
     new THREE.SphereGeometry(
       radius * 1.012,
-      40,
-      28,
+      44,
+      32,
       Math.PI / 2 - phiLength / 2,
       phiLength,
       Math.PI / 2 - thetaLength / 2,
@@ -1648,6 +1662,7 @@ function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
       metalness: 0.04,
       envMap: options.envMap,
       envMapIntensity: 0.55,
+      side: THREE.DoubleSide,
     }),
   );
   photo.castShadow = true;
