@@ -28,6 +28,11 @@
           <b id="combo-value">×2</b>
         </div>
       </div>
+      <div id="rush-hud" class="rush-hud" hidden>
+        <span class="rush-hud__time">⏱ <b id="rush-time">60</b><span data-i18n="rush.sec">s</span></span>
+        <span class="rush-hud__dot">·</span>
+        <span><span data-i18n="rush.score">Score</span>: <b id="rush-hud-score">0</b></span>
+      </div>
       <div id="score-pop" class="score-pop" hidden></div>
       <div id="gift-note" class="gift-note" hidden>
         <div id="gift-note-scroll" class="gift-note__scroll">
@@ -91,9 +96,26 @@
         <label for="strength"><span class="debug__label-text" data-i18n="debug.strength">Film strength</span> <span id="strength-value">2.00</span></label>
         <input id="strength" type="range" min="0.4" max="3" step="0.05" value="2" />
         <label class="debug__check"><input id="only-figures" type="checkbox" /> <span data-i18n="debug.onlyFigures">Only figures</span></label>
+        <button id="rush-open" class="debug__beta" type="button" data-i18n="rush.open">60s beta</button>
         <div id="pbr-debug" class="pbr-debug">PBR: —</div>
       </div>
     </details>
+    <div id="rush-menu" class="rush-menu" hidden role="dialog" aria-modal="true" aria-labelledby="rush-title">
+      <div class="rush-menu__card">
+        <h2 id="rush-title" data-i18n="rush.title">60-second rush (beta)</h2>
+        <p class="rush-menu__desc" data-i18n="rush.description">Unwrap as many gifts as you can in 60 seconds. Faster opens and combos give more points.</p>
+        <div class="rush-menu__record"><span data-i18n="rush.record">Best score</span>: <b id="rush-record">0</b></div>
+        <div id="rush-result" class="rush-menu__result" hidden>
+          <div><span data-i18n="rush.resultScore">Score</span>: <b id="rush-result-score">0</b></div>
+          <div><span data-i18n="rush.resultGifts">Gifts opened</span>: <b id="rush-result-gifts">0</b></div>
+          <div id="rush-new-record" class="rush-menu__new" hidden data-i18n="rush.newRecord">New record!</div>
+        </div>
+        <div class="rush-menu__actions">
+          <button id="rush-start" class="btn" type="button" data-i18n="rush.start">Start</button>
+          <button id="rush-close" class="btn btn--ghost" type="button" data-i18n="rush.close">Close</button>
+        </div>
+      </div>
+    </div>
     <div id="link-error" class="link-error" hidden role="alertdialog" aria-modal="true" aria-labelledby="link-error-title">
       <div class="link-error__card">
         <div class="link-error__icon" aria-hidden="true">!</div>

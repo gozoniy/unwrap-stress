@@ -56,6 +56,22 @@ const MESSAGES: Record<string, readonly [string, string]> = {
 
   'debug.strength': ['Film strength', 'Прочность плёнки'],
   'debug.onlyFigures': ['Only figures', 'Только фигурки'],
+  'rush.open': ['60s beta', '60 сек бета'],
+  'rush.title': ['60-second rush (beta)', 'Распаковка на 60 секунд (бета)'],
+  'rush.description': [
+    'Unwrap as many gifts as you can in 60 seconds. Faster opens and combos give more points.',
+    'Распакуй как можно больше подарков за 60 секунд. Быстрые открытия и комбо дают больше очков.',
+  ],
+  'rush.record': ['Best score', 'Рекорд'],
+  'rush.score': ['Score', 'Счёт'],
+  'rush.sec': ['s', 'с'],
+  'rush.start': ['Start', 'Начать'],
+  'rush.restart': ['One more time', 'Ещё раз'],
+  'rush.close': ['Close', 'Закрыть'],
+  'rush.exit': ['Exit rush', 'Выйти'],
+  'rush.resultScore': ['Score', 'Счёт'],
+  'rush.resultGifts': ['Gifts opened', 'Подарков открыто'],
+  'rush.newRecord': ['New record!', 'Новый рекорд!'],
 
   'linkError.title': ['Gift link is broken', 'Ссылка на подарок повреждена'],
   'linkError.text': [

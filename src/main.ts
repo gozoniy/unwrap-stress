@@ -40,6 +40,19 @@ const onlyFiguresInput = document.querySelector<HTMLInputElement>('#only-figures
 const strengthValue = document.querySelector<HTMLSpanElement>('#strength-value');
 const pbrDebugElement = document.querySelector<HTMLDivElement>('#pbr-debug');
 const soundButton = document.querySelector<HTMLButtonElement>('#sound');
+const rushOpenButton = document.querySelector<HTMLButtonElement>('#rush-open');
+const rushMenu = document.querySelector<HTMLDivElement>('#rush-menu');
+const rushStartButton = document.querySelector<HTMLButtonElement>('#rush-start');
+const rushCloseButton = document.querySelector<HTMLButtonElement>('#rush-close');
+const rushRecordElement = document.querySelector<HTMLElement>('#rush-record');
+const rushResultElement = document.querySelector<HTMLDivElement>('#rush-result');
+const rushResultScoreElement = document.querySelector<HTMLElement>('#rush-result-score');
+const rushResultGiftsElement = document.querySelector<HTMLElement>('#rush-result-gifts');
+const rushNewRecordElement = document.querySelector<HTMLDivElement>('#rush-new-record');
+const rushHud = document.querySelector<HTMLDivElement>('#rush-hud');
+const rushTimeElement = document.querySelector<HTMLElement>('#rush-time');
+const rushTimeWrap = document.querySelector<HTMLElement>('.rush-hud__time');
+const rushHudScoreElement = document.querySelector<HTMLElement>('#rush-hud-score');
 initI18n();
 
 const giftNoteElement = document.querySelector<HTMLDivElement>('#gift-note');
@@ -53,6 +66,9 @@ const linkErrorHomeButton = document.querySelector<HTMLButtonElement>('#link-err
 
 const STORAGE_KEY = 'unwrap-stress-count';
 const SCORE_KEY = 'unwrap-stress-score';
+const RUSH_BEST_KEY = 'unwrap-stress-rush-best';
+const RUSH_DURATION_MS = 60_000;
+const RUSH_NEXT_DELAY_MS = 700;
 const STEP = 1 / 60;
 const REVEAL_READY_MS = 1000;
 const BETWEEN_MS = 230;
@@ -69,7 +85,7 @@ const SPEED_TIERS: Array<[number, number]> = [
 ];
 const SNOW_WIPE_RADIUS = 0.26;
 
-type Phase = 'wrapping' | 'between' | 'wall' | 'inner' | 'reveal' | 'next';
+type Phase = 'wrapping' | 'between' | 'wall' | 'inner' | 'reveal' | 'next' | 'rushEnd';
 
 function loadStoredNumber(key: string): number {
   try {
@@ -215,6 +231,13 @@ let hungThisGift = false;
 let treeOpen = false;
 let treePointerId: number | null = null;
 let treeHanging: MemeTreeOrnament | null = null;
+let rushMode = false;
+let rushEndsAt = 0;
+let rushNextAt = 0;
+let rushScore = 0;
+let rushOpened = 0;
+let rushStartBest = 0;
+let rushBest = loadStoredNumber(RUSH_BEST_KEY);
 
 function setInterfaceVisible(visible: boolean): void {
   document.body.classList.toggle('ui-hidden', !visible);
@@ -231,6 +254,10 @@ function hideGiftNote(): void {
 }
 
 function showGiftNote(): void {
+  if (rushMode) {
+    hideGiftNote();
+    return;
+  }
   updateShareButton();
   if (!giftNoteElement) return;
   const hasText = Boolean(giftNote && (giftNote.from || giftNote.msg));
@@ -344,13 +371,140 @@ function formatMultiplier(value: number): string {
 }
 
 function updateHud(): void {
-  if (countElement) countElement.textContent = String(opened);
-  if (scoreElement) scoreElement.textContent = String(score);
+  if (countElement) countElement.textContent = String(rushMode ? rushOpened : opened);
+  if (scoreElement) scoreElement.textContent = String(rushMode ? rushScore : score);
   if (comboElement) {
     comboElement.hidden = comboStreak <= 0;
     comboElement.classList.toggle('is-active', comboStreak > 0);
   }
   if (comboValueElement) comboValueElement.textContent = formatMultiplier(comboMultiplier());
+}
+
+function updateRushHud(now = performance.now()): void {
+  if (!rushMode) return;
+  if (rushHudScoreElement) rushHudScoreElement.textContent = String(rushScore);
+  if (rushTimeElement) {
+    const remaining = Math.max(0, rushEndsAt - now);
+    const seconds = Math.ceil(remaining / 1000);
+    const text = String(seconds);
+    if (rushTimeElement.textContent !== text) rushTimeElement.textContent = text;
+    rushTimeWrap?.classList.toggle('is-low', seconds <= 10);
+  }
+}
+
+function refreshRushLabels(): void {
+  const resultShown = phase === 'rushEnd';
+  if (rushStartButton) rushStartButton.textContent = t(resultShown ? 'rush.restart' : 'rush.start');
+  if (rushCloseButton) rushCloseButton.textContent = t(resultShown ? 'rush.exit' : 'rush.close');
+}
+
+function openRushMenu(): void {
+  if (!rushMenu || rushMode) return;
+  if (rushResultElement) rushResultElement.hidden = true;
+  if (rushRecordElement) rushRecordElement.textContent = String(rushBest);
+  refreshRushLabels();
+  rushMenu.hidden = false;
+}
+
+function closeRushMenu(): void {
+  if (!rushMenu || rushMenu.hidden) return;
+  if (phase === 'rushEnd') {
+    exitRush();
+    return;
+  }
+  rushMenu.hidden = true;
+}
+
+function clearActivePointers(): void {
+  solver?.release();
+  solver = null;
+  for (const pointerId of grabPointerIds) releasePointer(pointerId);
+  for (const pointerId of snowPointerIds) releasePointer(pointerId);
+  grabPointerIds.clear();
+  snowPointerIds.clear();
+  if (ribbonPointerId !== null) releasePointer(ribbonPointerId);
+  ribbonPointerId = null;
+  if (wallPointerId !== null) releasePointer(wallPointerId);
+  wallPointerId = null;
+  if (inspectPointerId !== null) {
+    view.endInspect();
+    releasePointer(inspectPointerId);
+  }
+  inspectPointerId = null;
+  if (treePointerId !== null) {
+    view.endTreeDrag();
+    releasePointer(treePointerId);
+  }
+  treePointerId = null;
+}
+
+function startRush(): void {
+  if (treeOpen) closeTree();
+  if (rushMenu) rushMenu.hidden = true;
+  if (rushResultElement) rushResultElement.hidden = true;
+  if (linkErrorElement) linkErrorElement.hidden = true;
+  brokenSharedGift = false;
+  pendingSharedGift = null;
+  currentSharedConfig = null;
+  giftNote = null;
+  if (window.location.hash.includes('gift=') || new URLSearchParams(window.location.search).has('gift')) {
+    window.history.replaceState(null, '', window.location.pathname);
+  }
+  clearActivePointers();
+  hideGiftNote();
+  rushMode = true;
+  rushScore = 0;
+  rushOpened = 0;
+  rushStartBest = rushBest;
+  rushNextAt = 0;
+  comboStreak = 0;
+  document.body.classList.add('rush-mode');
+  setInterfaceVisible(true);
+  if (rushHud) rushHud.hidden = false;
+  rushEndsAt = performance.now() + RUSH_DURATION_MS;
+  updateRushHud();
+  updateHud();
+  startGift();
+}
+
+function finishRush(): void {
+  if (!rushMode || phase === 'rushEnd') return;
+  phase = 'rushEnd';
+  clearActivePointers();
+  hideButtons();
+  setHint('', false);
+  hideGiftNote();
+  if (scorePopElement) scorePopElement.hidden = true;
+  if (rushHud) rushHud.hidden = true;
+  const isNewRecord = rushScore > rushStartBest;
+  if (rushScore > rushBest) {
+    rushBest = rushScore;
+    saveStoredNumber(RUSH_BEST_KEY, rushBest);
+  }
+  if (rushRecordElement) rushRecordElement.textContent = String(rushBest);
+  if (rushResultScoreElement) rushResultScoreElement.textContent = String(rushScore);
+  if (rushResultGiftsElement) rushResultGiftsElement.textContent = String(rushOpened);
+  if (rushNewRecordElement) rushNewRecordElement.hidden = !isNewRecord;
+  if (rushResultElement) rushResultElement.hidden = false;
+  refreshRushLabels();
+  if (rushMenu) rushMenu.hidden = false;
+  updateHud();
+}
+
+function exitRush(): void {
+  rushMode = false;
+  rushEndsAt = 0;
+  rushNextAt = 0;
+  document.body.classList.remove('rush-mode');
+  if (rushMenu) rushMenu.hidden = true;
+  if (rushResultElement) rushResultElement.hidden = true;
+  if (rushHud) rushHud.hidden = true;
+  clearActivePointers();
+  refreshRushLabels();
+  comboStreak = 0;
+  updateHud();
+  startGift();
+  updateHud();
 }
 
 function showScorePop(gained: number): void {
@@ -552,7 +706,7 @@ function createSolverFor(spec: WrapperSpec, currentGift: GiftSpec): Solver2D {
 
 function beginLayer(): void {
   if (!gift) return;
-  setInterfaceVisible(false);
+  setInterfaceVisible(rushMode);
   const wrapperSpec = gift.layers[layerIndex];
   currentSoundKind = soundKindFor(wrapperSpec);
   solver = createSolverFor(wrapperSpec, gift);
@@ -597,7 +751,7 @@ function startGift(): void {
     pendingSharedGift = null;
   } else {
     currentSharedConfig = null;
-    next = generateGift(opened, Math.random, quality.low, { onlyFigures });
+    next = generateGift(rushMode ? rushOpened : opened, Math.random, quality.low, { onlyFigures });
     giftNote = null;
   }
   hideGiftNote();
@@ -676,6 +830,18 @@ function awardGift(): void {
   else comboStreak = 0;
   const base = packagingPoints(rootGift);
   const gained = Math.round(base * speedMult * comboMultiplier());
+  if (rushMode) {
+    rushScore += gained;
+    rushOpened += 1;
+    if (rushScore > rushBest) {
+      rushBest = rushScore;
+      saveStoredNumber(RUSH_BEST_KEY, rushBest);
+    }
+    updateHud();
+    updateRushHud();
+    showScorePop(gained);
+    return;
+  }
   score += gained;
   saveStoredNumber(SCORE_KEY, score);
   updateHud();
@@ -690,8 +856,10 @@ function enterBoxlessReveal(): void {
   setHint('', false);
   audio.playReveal();
   view.beginBoxlessReveal();
-  opened += 1;
-  saveStoredNumber(STORAGE_KEY, opened);
+  if (!rushMode) {
+    opened += 1;
+    saveStoredNumber(STORAGE_KEY, opened);
+  }
   awardGift();
   showGiftNote();
 }
@@ -710,8 +878,10 @@ function openGift(): void {
   phase = 'reveal';
   revealStart = performance.now();
   setInterfaceVisible(true);
-  opened += 1;
-  saveStoredNumber(STORAGE_KEY, opened);
+  if (!rushMode) {
+    opened += 1;
+    saveStoredNumber(STORAGE_KEY, opened);
+  }
   awardGift();
   showGiftNote();
 }
@@ -780,7 +950,7 @@ view.canvas.addEventListener('pointerdown', (event) => {
   }
 
   if (phase === 'next') {
-    if (inspectPointerId !== null) return;
+    if (rushMode || inspectPointerId !== null) return;
     inspectPointerId = event.pointerId;
     view.beginInspect(event.clientX, event.clientY);
     view.canvas.setPointerCapture(event.pointerId);
@@ -1011,6 +1181,24 @@ view.canvas.addEventListener('pointercancel', (event) => {
   releasePointer(event.pointerId);
 });
 
+rushOpenButton?.addEventListener('click', () => {
+  audio.unlock();
+  audio.playClick();
+  openRushMenu();
+});
+
+rushStartButton?.addEventListener('click', () => {
+  audio.unlock();
+  audio.playClick();
+  startRush();
+});
+
+rushCloseButton?.addEventListener('click', () => {
+  audio.unlock();
+  audio.playClick();
+  closeRushMenu();
+});
+
 finishButton?.addEventListener('click', () => {
   if (phase !== 'wrapping' || !manualAvailable) return;
   audio.playClick();
@@ -1077,6 +1265,14 @@ function frame(now: number): void {
   lastFrame = now;
   const dt = Math.min(Math.max(rawDt, 0), 0.1);
   trackPerformance(rawDt);
+  const nowPerf = performance.now();
+  if (rushMode && phase !== 'rushEnd') {
+    if (nowPerf >= rushEndsAt) {
+      finishRush();
+    } else {
+      updateRushHud(nowPerf);
+    }
+  }
 
   accumulator += dt;
   let steps = 0;
@@ -1107,7 +1303,6 @@ function frame(now: number): void {
     }
   }
 
-  const nowPerf = performance.now();
   if (phase === 'between' && nowPerf >= betweenUntil) {
     if (betweenTarget === 'layer') {
       layerIndex += 1;
@@ -1123,10 +1318,18 @@ function frame(now: number): void {
   }
   if (phase === 'reveal' && nowPerf - revealStart >= REVEAL_READY_MS) {
     phase = 'next';
-    if (!treeOpen) {
+    if (rushMode) {
+      rushNextAt = nowPerf + RUSH_NEXT_DELAY_MS;
+      hideButtons();
+      setHint('', false);
+    } else if (!treeOpen) {
       showGiftActions();
       setHint('hint.inspect', true);
     }
+  }
+  if (rushMode && phase === 'next' && rushNextAt > 0 && nowPerf >= rushNextAt) {
+    rushNextAt = 0;
+    nextGift();
   }
 
   view.update(dt);
@@ -1143,6 +1346,7 @@ function frame(now: number): void {
 }
 
 onLanguageChange(() => {
+  refreshRushLabels();
   renderHint();
   if (hangButton && gift && !hungThisGift) {
     hangButton.textContent = t(gift.item.kind === 'painting' ? 'controls.placeUnderTree' : 'controls.hangOrnament');
