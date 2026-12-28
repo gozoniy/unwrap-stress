@@ -538,7 +538,7 @@ export class GiftPreview {
         if (this.gift?.tearOpen) {
           if (this.view.wallOpenProgress() >= WALL_TEAR_OPEN_PROGRESS) {
             this.openGift();
-          } else if (!this.view.wallTearStarted()) {
+          } else {
             this.view.returnWall();
           }
         } else if (Math.hypot(this.wallDx, this.wallDy) >= WALL_OPEN_DISTANCE) {

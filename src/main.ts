@@ -936,7 +936,7 @@ view.canvas.addEventListener('pointerup', (event) => {
       if (gift?.tearOpen) {
         if (view.wallOpenProgress() >= WALL_TEAR_OPEN_PROGRESS) {
           openGift();
-        } else if (!view.wallTearStarted()) {
+        } else {
           view.returnWall();
         }
       } else if (Math.hypot(wallDx, wallDy) >= WALL_OPEN_DISTANCE) {
