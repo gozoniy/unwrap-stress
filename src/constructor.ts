@@ -17,6 +17,7 @@ import {
 import { GiftPreview } from './preview.ts';
 import { initI18n, onLanguageChange, t } from './i18n.ts';
 import { shortenUrl } from './shortLink.ts';
+import { trackGoal } from './analytics.ts';
 import './constructor.css';
 
 initI18n();
@@ -882,6 +883,7 @@ copyButton.addEventListener('click', async () => {
   const value = currentLongLink || linkInput.value;
   const copied = await writeClipboard(value);
   if (copied) {
+    trackGoal('constructor_link_copied', { source: 'long' });
     statusElement.textContent = t('constructor.copied');
     statusElement.classList.remove('is-warn');
   } else {
@@ -897,6 +899,7 @@ copyShortButton.addEventListener('click', async () => {
   statusElement.classList.remove('is-warn');
   const result = await resolveShareLink();
   const copied = await writeClipboard(result.url);
+  if (copied) trackGoal('constructor_link_copied', { source: 'short' });
   statusElement.textContent = copied
     ? t(result.shortened ? 'constructor.copied' : 'constructor.shortFailedCopied')
     : t('constructor.copyManual');
@@ -937,6 +940,7 @@ shareButton.addEventListener('click', async () => {
   }
   // Desktop browsers without Web Share API: copy the short link instead.
   const copied = await writeClipboard(result.url);
+  if (copied) trackGoal('constructor_link_copied', { source: 'share_fallback' });
   statusElement.textContent = copied
     ? t(result.shortened ? 'constructor.copied' : 'constructor.shortFailedCopied')
     : t('constructor.copyManual');

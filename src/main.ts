@@ -18,6 +18,7 @@ import { encodeSharedGift, giftFromSharedConfig, readSharedGiftStateFromLocation
 import { initI18n, onLanguageChange, t } from './i18n.ts';
 import { shortenUrl } from './shortLink.ts';
 import { loadTreeOrnaments, saveTreeOrnaments, type MemeTreeOrnament } from './memeTree.ts';
+import { trackGoal } from './analytics.ts';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -67,6 +68,8 @@ const linkErrorHomeButton = document.querySelector<HTMLButtonElement>('#link-err
 const STORAGE_KEY = 'unwrap-stress-count';
 const SCORE_KEY = 'unwrap-stress-score';
 const RUSH_BEST_KEY = 'unwrap-stress-rush-best';
+const SESSION_GIFTS_KEY = 'unwrap-stress-session-gifts';
+const FIRST_REVEAL_KEY = 'unwrap-stress-first-reveal';
 const RUSH_DURATION_MS = 60_000;
 const RUSH_NEXT_DELAY_MS = 700;
 const STEP = 1 / 60;
@@ -102,6 +105,16 @@ function saveStoredNumber(key: string, value: number): void {
     window.localStorage.setItem(key, String(value));
   } catch {
     return;
+  }
+}
+
+function loadSessionGifts(): number {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_GIFTS_KEY);
+    const parsed = raw ? Number.parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
   }
 }
 
@@ -238,6 +251,8 @@ let rushScore = 0;
 let rushOpened = 0;
 let rushStartBest = 0;
 let rushBest = loadStoredNumber(RUSH_BEST_KEY);
+let sessionGifts = loadSessionGifts();
+let firstRevealTracked = false;
 
 function setInterfaceVisible(visible: boolean): void {
   document.body.classList.toggle('ui-hidden', !visible);
@@ -333,6 +348,7 @@ function setSnapshotStatus(key: string, warn = false): void {
 
 async function shareSnapshot(): Promise<void> {
   if (!currentSharedConfig) return;
+  trackGoal('share_snapshot');
   const fullUrl = snapshotUrlFor(currentSharedConfig);
   setSnapshotStatus('share.shortening');
   const url = (await shortenUrl(fullUrl)) ?? fullUrl;
@@ -390,6 +406,31 @@ function updateRushHud(now = performance.now()): void {
     if (rushTimeElement.textContent !== text) rushTimeElement.textContent = text;
     rushTimeWrap?.classList.toggle('is-low', seconds <= 10);
   }
+}
+
+function trackGiftOpened(): void {
+  if (!firstRevealTracked) {
+    firstRevealTracked = true;
+    let alreadyTracked = false;
+    try {
+      alreadyTracked = window.sessionStorage.getItem(FIRST_REVEAL_KEY) === '1';
+      window.sessionStorage.setItem(FIRST_REVEAL_KEY, '1');
+    } catch {
+      // Storage unavailable: still fire once per page load.
+    }
+    if (!alreadyTracked) trackGoal('first_reveal');
+  }
+  sessionGifts += 1;
+  try {
+    window.sessionStorage.setItem(SESSION_GIFTS_KEY, String(sessionGifts));
+  } catch {
+    // Storage unavailable: keep the in-memory counter.
+  }
+  trackGoal('gift_opened', {
+    gifts: sessionGifts,
+    mode: rushMode ? 'rush' : 'normal',
+  });
+  trackGoal('session_gifts', { gifts: sessionGifts });
 }
 
 function refreshRushLabels(): void {
@@ -571,6 +612,7 @@ function openTree(newestIndex = -1): void {
   treeHanging = null;
   view.endTreePlacement();
   treeOpen = true;
+  trackGoal('tree_opened');
   treePointerId = null;
   if (finishButton) finishButton.hidden = true;
   if (nextButton) nextButton.hidden = true;
@@ -610,6 +652,7 @@ function finishTreeHanging(spot: { y?: number; angle: number; x?: number; z?: nu
   view.endTreePlacement();
   treeOrnaments = saveTreeOrnaments([...treeOrnaments, placed]);
   hungThisGift = true;
+  trackGoal('hang_item', { kind: placed.kind ?? 'unknown' });
   view.showTree(treeOrnaments, treeOrnaments.length - 1, true);
   if (treeBackButton) treeBackButton.hidden = false;
   setHint('hint.spinTree', true);
@@ -660,6 +703,7 @@ if (onlyFiguresInput) {
   onlyFiguresInput.checked = onlyFigures;
   onlyFiguresInput.addEventListener('change', () => {
     onlyFigures = onlyFiguresInput.checked;
+    if (onlyFigures) trackGoal('only_figures_on');
     try {
       window.localStorage.setItem('unwrap-stress-only-figures', onlyFigures ? '1' : '0');
     } catch {
@@ -861,6 +905,7 @@ function enterBoxlessReveal(): void {
     saveStoredNumber(STORAGE_KEY, opened);
   }
   awardGift();
+  trackGiftOpened();
   showGiftNote();
 }
 
@@ -883,6 +928,7 @@ function openGift(): void {
     saveStoredNumber(STORAGE_KEY, opened);
   }
   awardGift();
+  trackGiftOpened();
   showGiftNote();
 }
 
@@ -1206,7 +1252,12 @@ finishButton?.addEventListener('click', () => {
 });
 
 nextButton?.addEventListener('click', () => {
+  trackGoal('random_gift_clicked');
   nextGift();
+});
+
+giveOwnButton?.addEventListener('click', () => {
+  trackGoal('give_own_clicked');
 });
 
 hangButton?.addEventListener('click', () => {

@@ -19,6 +19,7 @@ import {
 } from './shareGift.ts';
 import { initI18n, onLanguageChange, t } from './i18n.ts';
 import { shortenUrl } from './shortLink.ts';
+import { trackGoal } from './analytics.ts';
 import './snapshot.css';
 
 initI18n();
@@ -223,6 +224,7 @@ function showSnapshot(config: SharedGiftConfig): void {
   if (stageElement) void renderSnapshotScene(stageElement, giftFromSharedConfig(config));
 
   shareButton?.addEventListener('click', async () => {
+    trackGoal('share_snapshot');
     const fullUrl = window.location.href;
     setStatus('share.shortening');
     const url = (await shortenUrl(fullUrl)) ?? fullUrl;
