@@ -1,0 +1,296 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-28T11:27:23.527800+00:00",
+  "segmenter": "rembg u2netp ONNX (local onnxruntime)",
+  "model": "u2netp",
+  "count": 7,
+  "figures": [
+    {
+      "index": 1,
+      "label": "An alternative to Miku",
+      "file": "figure-01.webp",
+      "mask": "masks/figure-01-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.3653,
+      "source": {
+        "subreddit": "AnimeART",
+        "title": "An alternative to Miku",
+        "author": "nisp_art",
+        "permalink": "https://www.reddit.com/r/AnimeART/comments/1qbkch3/an_alternative_to_miku/",
+        "url": "https://i.redd.it/bbyuaimxb2dg1.png",
+        "score": 2472,
+        "api": "pullpush"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.3653,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.444,
+          "bbox": [
+            214,
+            43,
+            649,
+            1023
+          ]
+        },
+        "assetBytes": 41818,
+        "maskBytes": 1502,
+        "contentBox": {
+          "x": 153,
+          "y": 19,
+          "width": 206,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 2,
+      "label": "Goth Esdeath [Akame ga Kill!]",
+      "file": "figure-02.webp",
+      "mask": "masks/figure-02-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.5169,
+      "source": {
+        "subreddit": "AnimeART",
+        "title": "Goth Esdeath [Akame ga Kill!]",
+        "author": "Faoovo",
+        "permalink": "https://www.reddit.com/r/AnimeART/comments/1jgrr90/goth_esdeath_akame_ga_kill/",
+        "url": "https://i.redd.it/6m401ecpz3qe1.jpeg",
+        "score": 2082,
+        "api": "pullpush"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.5169,
+          "components": 1,
+          "largestShare": 0.998,
+          "secondRatio": 0.001,
+          "bboxAspect": 0.604,
+          "bbox": [
+            77,
+            0,
+            695,
+            1023
+          ]
+        },
+        "assetBytes": 42568,
+        "maskBytes": 1544,
+        "contentBox": {
+          "x": 135,
+          "y": 19,
+          "width": 242,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 3,
+      "label": "Asuka [Evangelion]",
+      "file": "figure-03.webp",
+      "mask": "masks/figure-03-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.5337,
+      "source": {
+        "subreddit": "AnimeART",
+        "title": "Asuka [Evangelion]",
+        "author": "Adventurous_Mood_492",
+        "permalink": "https://www.reddit.com/r/AnimeART/comments/1u3xhsy/asuka_evangelion/",
+        "url": "https://i.redd.it/a8g4my1u7v6h1.jpeg",
+        "score": 1919,
+        "api": "pullpush"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.5337,
+          "components": 1,
+          "largestShare": 0.999,
+          "secondRatio": 0.001,
+          "bboxAspect": 0.658,
+          "bbox": [
+            63,
+            42,
+            708,
+            1023
+          ]
+        },
+        "assetBytes": 54754,
+        "maskBytes": 2227,
+        "contentBox": {
+          "x": 100,
+          "y": 19,
+          "width": 311,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 4,
+      "label": "[TotK] [OC] What if Zelda had a hybrid half-dragon form?",
+      "file": "figure-04.webp",
+      "mask": "masks/figure-04-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4016,
+      "source": {
+        "subreddit": "zelda",
+        "title": "[TotK] [OC] What if Zelda had a hybrid half-dragon form?",
+        "author": "KabukiwiArt",
+        "permalink": "https://www.reddit.com/r/zelda/comments/1nwza7h/totk_oc_what_if_zelda_had_a_hybrid_halfdragon_form/",
+        "url": "https://i.redd.it/2yxj6sh2gwsf1.jpeg",
+        "score": 6359,
+        "api": "pullpush"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4016,
+          "components": 1,
+          "largestShare": 0.982,
+          "secondRatio": 0.008,
+          "bboxAspect": 0.716,
+          "bbox": [
+            0,
+            77,
+            677,
+            1023
+          ]
+        },
+        "assetBytes": 76396,
+        "maskBytes": 2468,
+        "contentBox": {
+          "x": 110,
+          "y": 19,
+          "width": 291,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 5,
+      "label": "Do you believe in God?",
+      "file": "figure-05.webp",
+      "mask": "masks/figure-05-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.3129,
+      "source": {
+        "subreddit": "AnimeART",
+        "title": "Do you believe in God?",
+        "author": "nisp_art",
+        "permalink": "https://www.reddit.com/r/AnimeART/comments/1rs7b70/do_you_believe_in_god/",
+        "url": "https://i.redd.it/1x8x0ykjapog1.png",
+        "score": 1592,
+        "api": "pullpush"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.3129,
+          "components": 1,
+          "largestShare": 0.999,
+          "secondRatio": 0.001,
+          "bboxAspect": 0.646,
+          "bbox": [
+            54,
+            60,
+            663,
+            1003
+          ]
+        },
+        "assetBytes": 46860,
+        "maskBytes": 2095,
+        "contentBox": {
+          "x": 99,
+          "y": 19,
+          "width": 314,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 6,
+      "label": "Raven and berry",
+      "file": "figure-06.webp",
+      "mask": "masks/figure-06-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.477,
+      "source": {
+        "subreddit": "AnimeART",
+        "title": "Raven and berry",
+        "author": "nisp_art",
+        "permalink": "https://www.reddit.com/r/AnimeART/comments/1nk8too/raven_and_berry/",
+        "url": "https://i.redd.it/ftqnxvbahxpf1.png",
+        "score": 1480,
+        "api": "pullpush"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.477,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.62,
+          "bbox": [
+            158,
+            59,
+            755,
+            1023
+          ]
+        },
+        "assetBytes": 38696,
+        "maskBytes": 1841,
+        "contentBox": {
+          "x": 109,
+          "y": 19,
+          "width": 294,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 7,
+      "label": "The Blacksmith, what would you have her forge?",
+      "file": "figure-07.webp",
+      "mask": "masks/figure-07-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.3254,
+      "source": {
+        "subreddit": "AnimeART",
+        "title": "The Blacksmith, what would you have her forge?",
+        "author": "moongirlljazz",
+        "permalink": "https://www.reddit.com/r/AnimeART/comments/1nc05yx/the_blacksmith_what_would_you_have_her_forge/",
+        "url": "https://i.redd.it/ze7oq9p2c0of1.jpeg",
+        "score": 1200,
+        "api": "pullpush"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.3254,
+          "components": 1,
+          "largestShare": 0.999,
+          "secondRatio": 0.001,
+          "bboxAspect": 0.702,
+          "bbox": [
+            0,
+            31,
+            646,
+            951
+          ]
+        },
+        "assetBytes": 35550,
+        "maskBytes": 2167,
+        "contentBox": {
+          "x": 116,
+          "y": 19,
+          "width": 280,
+          "height": 474
+        }
+      }
+    }
+  ]
+}
