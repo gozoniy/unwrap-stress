@@ -3335,14 +3335,16 @@ export class GameView {
           `#include <common>
           varying vec2 vHoloUv;
           varying vec3 vHoloWorldNormal;
-          varying vec3 vHoloWorldView;${creaseVaryings}`,
+          varying vec3 vHoloWorldView;
+          varying vec3 vSheetNormal;${creaseVaryings}`,
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
           vHoloUv = uv;
           vHoloWorldNormal = normalize(mat3(modelMatrix) * normal);
-          vHoloWorldView = normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz);${creaseVertex}`,
+          vHoloWorldView = normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz);
+          vSheetNormal = normalize(normalMatrix * normal);${creaseVertex}`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
@@ -3352,7 +3354,17 @@ export class GameView {
           uniform float uHoloStrength;
           varying vec2 vHoloUv;
           varying vec3 vHoloWorldNormal;
-          varying vec3 vHoloWorldView;${creaseFragmentVaryings}`,
+          varying vec3 vHoloWorldView;
+          varying vec3 vSheetNormal;${creaseFragmentVaryings}`,
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>
+          // Use the smooth physical sheet normal instead of DoubleSide winding
+          // flips; folded/projected triangles and fringe strips then keep the
+          // same lighting and holo gradient as the surrounding sheet.
+          normal = normalize(vSheetNormal);
+          faceDirection = 1.0;`,
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -6249,22 +6261,21 @@ export class GameView {
       const tensionB = clamp01(nb.strain / tensionRef) * highlight;
       const maskA = wrapperMasks ? wrapperMasks.getX(edge.a) : 0;
       const maskB = wrapperMasks ? wrapperMasks.getX(edge.b) : 0;
-      let normalAx = -edgeNormal.nx;
-      let normalAy = -edgeNormal.ny;
-      let normalAz = 0;
-      let normalBx = -edgeNormal.nx;
-      let normalBy = -edgeNormal.ny;
-      let normalBz = 0;
+      let normalAx = 0;
+      let normalAy = 0;
+      let normalAz = 1;
+      let normalBx = 0;
+      let normalBy = 0;
+      let normalBz = 1;
       if (wrapperNormals) {
-        // Fringe strip winding is opposite to the wrapper winding, so negate
-        // the wrapper normal to keep the same physical normal after
-        // DoubleSide faceDirection.
-        normalAx = -wrapperNormals.getX(edge.a);
-        normalAy = -wrapperNormals.getY(edge.a);
-        normalAz = -wrapperNormals.getZ(edge.a);
-        normalBx = -wrapperNormals.getX(edge.b);
-        normalBy = -wrapperNormals.getY(edge.b);
-        normalBz = -wrapperNormals.getZ(edge.b);
+        // Fringe inherits the exact smooth physical normal of the adjacent
+        // wrapper boundary (no winding-dependent flip).
+        normalAx = wrapperNormals.getX(edge.a);
+        normalAy = wrapperNormals.getY(edge.a);
+        normalAz = wrapperNormals.getZ(edge.a);
+        normalBx = wrapperNormals.getX(edge.b);
+        normalBy = wrapperNormals.getY(edge.b);
+        normalBz = wrapperNormals.getZ(edge.b);
       }
 
       // Four deterministic edge styles: wavy tufts, curls, deep shreds, wide peel.
@@ -6598,16 +6609,15 @@ export class GameView {
         }
         const ax = rx - lx; const ay = ry - ly; const az = rz - lz;
         const bx = ux - dx; const by = uy - dy; const bz = uz - dz;
-        // Match the face winding of the solver grid (its front face has a
-        // local -Z normal); the material is double-sided and flips it for the
-        // visible side. Keeping the same orientation prevents the whole
-        // wrapper from being lit from the wrong side.
-        let nx = -(ay * bz - az * by);
-        let ny = -(az * bx - ax * bz);
-        let nz = -(ax * by - ay * bx);
+        // Smooth physical normal of the sheet (grid axes +U x +V). The
+        // shader uses it directly instead of flipping by face winding, so
+        // folded or projected-flipped triangles keep consistent lighting.
+        let nx = ay * bz - az * by;
+        let ny = az * bx - ax * bz;
+        let nz = ax * by - ay * bx;
         const length = Math.hypot(nx, ny, nz);
         if (length < 1e-8) {
-          normal.setXYZ(i, 0, 0, -1);
+          normal.setXYZ(i, 0, 0, 1);
         } else {
           normal.setXYZ(i, nx / length, ny / length, nz / length);
         }
