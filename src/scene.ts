@@ -513,8 +513,8 @@ function createCreaseNormalTexture(): THREE.DataTexture {
   );
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
-      const dx = (at(x + 1, y) - at(x - 1, y)) * 2.4;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * 2.4;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 4.2;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 4.2;
       let nx = -dx;
       let ny = -dy;
       let nz = 1;
@@ -6456,8 +6456,9 @@ export class GameView {
     const creaseMask = geometry.getAttribute('creaseMask') as THREE.BufferAttribute;
     const mapping = this.wrapperMapping;
     const grabNode = solver.grabIndex !== null ? solver.nodes[solver.grabIndex] : null;
-    const grabPull = clamp01(solver.grabLag() / 0.42);
-    const grabRadius = Math.min(solver.config.width, solver.config.height) * 0.42;
+    const grabPull = clamp01(solver.grabLag() / 0.16);
+    const grabRadius = Math.min(solver.config.width, solver.config.height) * 0.48;
+    const strainRef = Math.max(0.02, mapping.tensionRef * 0.4);
 
     for (let i = 0; i < solver.nodeCount; i++) {
       const node = solver.nodes[i];
@@ -6466,14 +6467,15 @@ export class GameView {
       const tension = clamp01(node.strain / mapping.tensionRef);
       const factor = 1 + tension * mapping.highlight;
       color.setXYZ(i, factor, factor, factor);
-      let mask = tension;
+      let mask = clamp01(node.strain / strainRef);
       if (grabNode && grabPull > 0) {
         const dist = Math.hypot(node.x - grabNode.x, node.y - grabNode.y);
         const falloff = Math.max(0, 1 - dist / Math.max(0.05, grabRadius));
         const grabMask = falloff * falloff * grabPull;
         if (grabMask > mask) mask = grabMask;
       }
-      creaseMask.setX(i, clamp01(mask));
+      const clampedMask = clamp01(mask);
+      creaseMask.setX(i, clampedMask * clampedMask);
     }
 
     position.needsUpdate = true;
@@ -6570,7 +6572,7 @@ export class GameView {
     const blend = dt > 0 ? 1 - Math.exp(-dt * 9) : 1;
     this.wrapperCreaseTension += (target - this.wrapperCreaseTension) * blend;
     const tension = clamp01(this.wrapperCreaseTension);
-    crease.strength.value = 0.62 * tension;
-    crease.scale.value.set(1 - 0.34 * tension, 1 + 0.1 * tension);
+    crease.strength.value = 3.0 * tension;
+    crease.scale.value.set(1 - 0.32 * tension, 1 + 0.12 * tension);
   }
 }
