@@ -495,23 +495,22 @@ function createCreaseNormalTexture(): THREE.DataTexture {
     const v = y / size;
     for (let x = 0; x < size; x += 1) {
       const u = x / size;
-      // Elongated folds running mostly along U with slow waviness and only
-      // sparse off-angle creases, avoiding a cross-hatched/checker pattern.
-      // Every frequency is an integer multiple of the tile period.
-      const bend = 0.24 * Math.sin(TAU * (u + 0.6 * Math.sin(TAU * v)))
-        + 0.12 * Math.sin(TAU * (2 * u + v) + 0.8);
-      const longFoldA = ridge(TAU * (2 * v + bend) + 0.5, 2.4);
+      // Narrow elongated folds running mostly along U, with sparse off-angle
+      // creases and no symmetric cross-hatch / checker pattern.
+      const bend = 0.22 * Math.sin(TAU * (u + 0.6 * Math.sin(TAU * v)))
+        + 0.1 * Math.sin(TAU * (2 * u + v) + 0.8);
+      const longFoldA = ridge(TAU * (3 * v + bend) + 0.5, 3.0);
       const longFoldB = ridge(
-        TAU * (3 * v + 0.4 * Math.sin(TAU * v) + 0.22 * Math.sin(TAU * (u + 2 * v))) + 1.7,
-        3.2,
+        TAU * (5 * v + 0.35 * Math.sin(TAU * v) + 0.18 * Math.sin(TAU * (u + 2 * v))) + 1.7,
+        4.2,
       );
-      const offAngle = ridge(TAU * (v - u + 0.25 * Math.sin(TAU * (u + v))) + 0.9, 4.0);
-      const undulation = 0.095
+      const offAngle = ridge(TAU * (v - u + 0.25 * Math.sin(TAU * (u + v))) + 0.9, 5.0);
+      const undulation = 0.065
         * Math.sin(TAU * (u + 0.35 * Math.sin(TAU * (v + 0.2))))
         * (0.55 + 0.45 * Math.sin(TAU * (2 * v) + 0.3));
-      const fineFibre = ridge(TAU * (4 * v + 0.2 * Math.sin(TAU * (3 * u))) + 1.1, 8.0);
-      heights[y * size + x] = 0.52 * longFoldA + 0.24 * longFoldB
-        + 0.1 * offAngle + undulation + 0.055 * fineFibre;
+      const fineFibre = ridge(TAU * (7 * v + 0.18 * Math.sin(TAU * (3 * u))) + 1.1, 10.0);
+      heights[y * size + x] = 0.46 * longFoldA + 0.3 * longFoldB
+        + 0.08 * offAngle + undulation + 0.06 * fineFibre;
     }
   }
   const data = new Uint8Array(size * size * 4);
@@ -1757,9 +1756,6 @@ export class GameView {
     localY: number;
     localZ: number;
   }> = [];
-  private wrapperPreset: WrapperPreset | null = null;
-  private wrapperPattern: WrapperPattern = 'plain';
-  private wrapperPatternShift: [number, number] = [0, 0];
   private wrapperCreaseSeed = 0.35;
   private ribbonMode: 'gone' | 'idle' | 'dragging' | 'returning' | 'torn' = 'gone';
   private ribbonT = 0;
@@ -2142,6 +2138,12 @@ export class GameView {
       uvs[i * 2 + 1] = 0.5 + restY / UV_SPAN_Y;
     }
     geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    const alphaUvs = new Float32Array(nodeCount * 2);
+    for (let i = 0; i < nodeCount; i += 1) {
+      alphaUvs[i * 2] = 0.5;
+      alphaUvs[i * 2 + 1] = 0.005;
+    }
+    geometry.setAttribute('uv1', new THREE.BufferAttribute(alphaUvs, 2));
     geometry.setIndex(solver.visibleTriangleIndices());
 
     const material = this.createCoverMaterial(preset, palette, {
@@ -2149,6 +2151,11 @@ export class GameView {
       vertexColors: true,
       side: THREE.DoubleSide,
     }, spec.pattern, spec.patternShift);
+    // The same material is shared by the main sheet and its fringe. The
+    // wrapper samples a constant opaque texel from uv1; fringe geometry maps
+    // uv1 onto the torn-edge alpha mask.
+    material.alphaMap = this.fringeAlphaTexture;
+    material.alphaTest = 0.2;
     this.shimmerLevel = shimmerLevelForKind(preset.look.kind);
     const physical = material instanceof THREE.MeshPhysicalMaterial ? material : null;
     this.pbrDebug = {
@@ -2196,9 +2203,6 @@ export class GameView {
     this.wrapperMaterial = material;
     this.wrapperMapping = preset.mapping;
     this.wrapperPalette = palette;
-    this.wrapperPreset = preset;
-    this.wrapperPattern = spec.pattern;
-    this.wrapperPatternShift = spec.patternShift ?? [0, 0];
     this.wrapperCreaseSeed = (((spec.patternShift?.[0] ?? 0.17) * 6.283)
       + ((spec.patternShift?.[1] ?? 0.36) * 4.712)) % 6.283;
     this.wrapperSolver = solver;
@@ -3277,6 +3281,8 @@ export class GameView {
           attribute float creaseMask;
           varying vec2 vCreaseUv;
           varying float vCreaseMask;
+          varying vec3 vCreaseTangent;
+          varying vec3 vCreaseBitangent;
           uniform vec2 uCreaseDir;
           uniform vec2 uCreaseScale;`
         : '';
@@ -3290,8 +3296,10 @@ export class GameView {
               dot(creaseSheet, creasePull),
               dot(creaseSheet, creasePerp)
             ) * uCreaseScale;
-            vCreaseUv = creaseAligned * 1.05 + vec2(0.37, 0.61);
+            vCreaseUv = creaseAligned * 1.35 + vec2(0.37, 0.61);
             vCreaseMask = creaseMask;
+            vCreaseTangent = normalize((modelViewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+            vCreaseBitangent = normalize((modelViewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
           }`
         : '';
       const creaseFragmentVaryings = crease
@@ -3299,7 +3307,9 @@ export class GameView {
           uniform sampler2D uCreaseMap;
           uniform float uCreaseStrength;
           varying vec2 vCreaseUv;
-          varying float vCreaseMask;`
+          varying float vCreaseMask;
+          varying vec3 vCreaseTangent;
+          varying vec3 vCreaseBitangent;`
         : '';
       const creaseFragmentPatch = crease
         ? `#include <normal_fragment_maps>
@@ -3308,19 +3318,14 @@ export class GameView {
             vec3 creaseN = texture2D(uCreaseMap, creaseUv).xyz * 2.0 - 1.0;
             float creaseMask = clamp(vCreaseMask, 0.0, 1.0);
             creaseN.xy *= uCreaseStrength * creaseMask;
-            vec3 q0 = dFdx(-vViewPosition);
-            vec3 q1 = dFdy(-vViewPosition);
-            vec2 st0 = dFdx(creaseUv);
-            vec2 st1 = dFdy(creaseUv);
             vec3 N = normal;
-            vec3 q1perp = cross(q1, N);
-            vec3 q0perp = cross(N, q0);
-            vec3 T = q1perp * st0.x + q0perp * st1.x;
-            vec3 B = q1perp * st0.y + q0perp * st1.y;
-            float det = max(dot(T, T), dot(B, B));
-            float inv = det > 1e-10 ? inversesqrt(det) : 0.0;
-            T *= inv * faceDirection;
-            B *= inv * faceDirection;
+            // Smooth tangent frame from the sheet axes instead of screen-space
+            // position derivatives, so neighbouring triangles never show seams
+            // in the crease shading.
+            vec3 T = normalize(vCreaseTangent - N * dot(N, vCreaseTangent));
+            vec3 B0 = vCreaseBitangent - N * dot(N, vCreaseBitangent);
+            vec3 B = normalize(B0 - T * dot(B0, T));
+            if (dot(cross(T, B), N) < 0.0) B = -B;
             normal = normalize(T * creaseN.x + B * creaseN.y + N * creaseN.z);
           }`
         : '#include <normal_fragment_maps>';
@@ -5540,7 +5545,6 @@ export class GameView {
     this.wrapperCreaseTension = 0;
     this.wrapperMapping = null;
     this.wrapperPalette = null;
-    this.wrapperPreset = null;
     this.wrapperSolver = null;
     this.wrapperIndexVersion = -1;
     this.wrapperFadeActive = false;
@@ -5549,7 +5553,9 @@ export class GameView {
   private disposeFringe(): void {
     if (this.fringeMesh) this.stage.remove(this.fringeMesh);
     if (this.fringeGeometry) this.fringeGeometry.dispose();
-    if (this.fringeMaterial) this.fringeMaterial.dispose();
+    if (this.fringeMaterial && this.fringeMaterial !== this.wrapperMaterial) {
+      this.fringeMaterial.dispose();
+    }
     this.fringeMesh = null;
     this.fringeGeometry = null;
     this.fringeMaterial = null;
@@ -6043,26 +6049,11 @@ export class GameView {
   }
 
   private ensureFringeMaterial(): THREE.MeshStandardMaterial | null {
-    if (this.fringeMaterial) return this.fringeMaterial;
-    if (!this.wrapperPreset || !this.wrapperPalette) return null;
-    const material = this.createCoverMaterial(this.wrapperPreset, this.wrapperPalette, {
-      transparent: true,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    }, this.wrapperPattern, this.wrapperPatternShift);
-    // Give the fringe the same shader effects as the main wrapping sheet:
-    // holographic gradient and (when enabled) the tension crease normals.
-    if (this.wrapperCreaseUniforms) {
-      this.attachHoloToMaterial(material, 0.9, this.wrapperCreaseUniforms);
-    } else {
-      this.attachHoloToMaterial(material, 0.9);
-    }
-    material.alphaMap = this.fringeAlphaTexture;
-    material.alphaTest = 0.2;
-    material.transparent = true;
-    material.depthWrite = true;
-    this.fringeMaterial = material;
-    return material;
+    if (!this.wrapperMaterial) return null;
+    // Fringe and main sheet share one material instance, so every shader
+    // effect (holo gradient, crease normals, lighting) is guaranteed identical.
+    this.fringeMaterial = this.wrapperMaterial;
+    return this.wrapperMaterial;
   }
 
   private rebuildFringeGeometry(): void {
