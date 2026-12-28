@@ -66,6 +66,51 @@ SUBREDDITS = [
     "Marvel",
 ]
 
+
+CURATED_FIGURES: list[dict[str, Any]] = [
+    # Minecraft
+    {"group": "Minecraft", "name": "Steve", "source": ("fandom", "minecraft.fandom.com", "Steve")},
+    {"group": "Minecraft", "name": "Creeper", "source": ("fandom", "minecraft.fandom.com", "Creeper")},
+    {"group": "Minecraft", "name": "Pig", "source": ("fandom", "minecraft.fandom.com", "Pig")},
+    {"group": "Minecraft", "name": "Cow", "source": ("fandom_file", "minecraft.fandom.com", "File:Cow JE5 BE2.png")},
+    # Pokémon
+    {"group": "Pokémon", "name": "Pikachu", "source": ("url", "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png")},
+    {"group": "Pokémon", "name": "Charizard", "source": ("url", "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/6.png")},
+    {"group": "Pokémon", "name": "Gengar", "source": ("url", "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/94.png")},
+    # Super Mario
+    {"group": "Super Mario", "name": "Mario", "source": ("fandom", "mario.fandom.com", "Mario")},
+    {"group": "Super Mario", "name": "Luigi", "source": ("fandom", "mario.fandom.com", "Luigi")},
+    {"group": "Super Mario", "name": "Bowser", "source": ("fandom", "mario.fandom.com", "Bowser")},
+    # Sonic
+    {"group": "Sonic", "name": "Sonic", "source": ("fandom", "sonic.fandom.com", "Sonic the Hedgehog")},
+    {"group": "Sonic", "name": "Tails", "source": ("fandom", "sonic.fandom.com", 'Miles "Tails" Prower')},
+    {"group": "Sonic", "name": "Shadow", "source": ("fandom", "sonic.fandom.com", "Shadow the Hedgehog")},
+    # Overwatch
+    {"group": "Overwatch", "name": "Tracer", "source": ("fandom", "overwatch.fandom.com", "Tracer")},
+    {"group": "Overwatch", "name": "D.Va", "source": ("fandom", "overwatch.fandom.com", "D.Va")},
+    {"group": "Overwatch", "name": "Mercy", "source": ("fandom", "overwatch.fandom.com", "Mercy")},
+    # The Legend of Zelda
+    {"group": "The Legend of Zelda", "name": "Link", "source": ("fandom", "zelda.fandom.com", "Link")},
+    {"group": "The Legend of Zelda", "name": "Zelda", "source": ("fandom_file", "zelda.fandom.com", "File:BotW Zelda Artwork.png")},
+    {"group": "The Legend of Zelda", "name": "Ganondorf", "source": ("fandom_file", "zelda.fandom.com", "File:SSBU Ganondorf Render.png")},
+    # Resident Evil
+    {"group": "Resident Evil", "name": "Leon S. Kennedy", "source": ("fandom", "residentevil.fandom.com", "Leon S. Kennedy")},
+    {"group": "Resident Evil", "name": "Chris Redfield", "source": ("fandom", "residentevil.fandom.com", "Chris Redfield")},
+    {"group": "Resident Evil", "name": "Ada Wong", "source": ("fandom", "residentevil.fandom.com", "Ada Wong")},
+    # GTA
+    {"group": "GTA", "name": "Lucia", "source": ("fandom", "gta.fandom.com", "Lucia Caminos")},
+    {"group": "GTA", "name": "Jason", "source": ("fandom", "gta.fandom.com", "Jason Duval")},
+    {"group": "GTA", "name": "Tommy Vercetti", "source": ("fandom", "gta.fandom.com", "Tommy Vercetti")},
+    # DOOM
+    {"group": "DOOM", "name": "Doom Slayer", "source": ("fandom_file", "doom.fandom.com", "File:DoomSlayerPro-League Armor (Quake Champions.jpg.jpg")},
+    # Vocaloid
+    {"group": "Vocaloid", "name": "Hatsune Miku", "source": ("fandom", "vocaloid.fandom.com", "Hatsune Miku")},
+    {"group": "Vocaloid", "name": "Megurine Luka", "source": ("fandom", "vocaloid.fandom.com", "Megurine Luka")},
+    # Evangelion
+    {"group": "Evangelion", "name": "Asuka", "source": ("fandom", "evangelion.fandom.com", "Asuka Langley Soryu")},
+    {"group": "Evangelion", "name": "Rei", "source": ("fandom", "evangelion.fandom.com", "Rei Ayanami/Rebuild")},
+]
+
 USER_AGENT = "unwrap-stress-asset-pipeline/1.0 (acrylic figure pool)"
 PULLPUSH_URL = "https://api.pullpush.io/reddit/search/submission/"
 REDDIT_URL = "https://www.reddit.com/r/{subreddit}/top.json"
@@ -365,6 +410,97 @@ def collect_candidates(
     return queue
 
 
+def fetch_fandom_page_image(host: str, title: str) -> tuple[str, str] | None:
+    query = urllib.parse.urlencode({
+        "action": "query",
+        "titles": title,
+        "prop": "pageimages",
+        "format": "json",
+        "pithumbsize": 2000,
+        "redirects": 1,
+    })
+    url = f"https://{host}/api.php?{query}"
+    payload = fetch_json(url, attempts=3, pause=1.0, timeout=15)
+    pages = payload.get("query", {}).get("pages", {})
+    for page in pages.values():
+        thumb = page.get("thumbnail", {})
+        source = thumb.get("source")
+        if source:
+            page_url = f"https://{host}/wiki/{urllib.parse.quote(str(page.get('title') or title).replace(' ', '_'))}"
+            return str(source), page_url
+    return None
+
+
+def fetch_fandom_file_image(host: str, title: str) -> tuple[str, str] | None:
+    query = urllib.parse.urlencode({
+        "action": "query",
+        "titles": title,
+        "prop": "imageinfo",
+        "iiprop": "url|size",
+        "iiurlwidth": 1800,
+        "format": "json",
+    })
+    payload = fetch_json(f"https://{host}/api.php?{query}", attempts=3, pause=1.0, timeout=15)
+    pages = payload.get("query", {}).get("pages", {})
+    for page in pages.values():
+        infos = page.get("imageinfo") or []
+        if infos:
+            info = infos[0]
+            source = info.get("thumburl") or info.get("url")
+            if source:
+                page_url = f"https://{host}/wiki/{urllib.parse.quote(title.replace(' ', '_'))}"
+                return str(source), page_url
+    return None
+
+
+def build_curated_candidates(log_path: Path) -> list[dict[str, Any]]:
+    queue: list[dict[str, Any]] = []
+    for index, item in enumerate(CURATED_FIGURES, 1):
+        group = str(item["group"])
+        name = str(item["name"])
+        source = item["source"]
+        image_url: str | None = None
+        page_url = ""
+        api_name = ""
+        if source[0] == "url":
+            image_url = str(source[1])
+            page_url = image_url
+            api_name = "curated-url"
+        else:
+            host = str(source[1])
+            title = str(source[2])
+            api_name = f"curated-{source[0]}:{host}"
+            try:
+                if source[0] == "fandom_file":
+                    resolved = fetch_fandom_file_image(host, title)
+                else:
+                    resolved = fetch_fandom_page_image(host, title)
+            except Exception as error:  # noqa: BLE001
+                log(log_path, f"curated {group}/{name}: image lookup failed ({error}); skipping")
+                resolved = None
+            if resolved:
+                image_url, page_url = resolved
+        if not image_url:
+            log(log_path, f"curated {group}/{name}: no image found; skipping")
+            continue
+        queue.append({
+            "id": f"curated-{index:02d}",
+            "group": group,
+            "name": name,
+            "subreddit": group,
+            "title": name,
+            "author": "Curated",
+            "url": image_url,
+            "permalink": page_url,
+            "score": 0,
+            "created_utc": 0,
+            "source_api": api_name,
+        })
+        log(log_path, f"curated {index:02d}: {group} / {name} -> {image_url[:90]}")
+        time.sleep(0.12)
+    return queue
+
+
 def ensure_model(log_path: Path, model_name: str) -> Path:
     override = os.environ.get("FIGURES_MODEL_PATH")
     models_dir = Path(os.environ.get("U2NET_HOME", Path.home() / ".u2net"))
@@ -497,7 +633,7 @@ def detect_text_fraction(image: Image.Image, work_dir: Path, log_path: Path) -> 
         return True, "ocr failed; text filter skipped", {}
 
 
-def analyze_mask(alpha: np.ndarray) -> tuple[bool, str, dict[str, Any]]:
+def analyze_mask(alpha: np.ndarray, max_aspect: float = MAX_CROP_ASPECT) -> tuple[bool, str, dict[str, Any]]:
     alpha_share = float((alpha > 0.5).mean())
     stats: dict[str, Any] = {"alphaShare": round(alpha_share, 4)}
     if alpha_share < MIN_ALPHA_SHARE:
@@ -531,7 +667,7 @@ def analyze_mask(alpha: np.ndarray) -> tuple[bool, str, dict[str, Any]]:
     bbox_h = int(ys.max() - ys.min() + 1)
     aspect = bbox_w / max(1, bbox_h)
     stats.update({"bboxAspect": round(aspect, 3), "bbox": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]})
-    if aspect > MAX_CROP_ASPECT or aspect < MIN_CROP_ASPECT:
+    if aspect > max_aspect or aspect < MIN_CROP_ASPECT:
         return False, f"bad crop aspect {aspect:.2f}", stats
     return True, "ok", stats
 
@@ -612,13 +748,13 @@ def build_acrylic_asset(
         final = arr.astype(np.uint8)
         silhouette = alpha_canvas > 0.1
 
-    # Save final WebP (transparent acrylic figure with baked contour).
+    # Save final PNG (transparent acrylic figure with baked contour). Pillow's
+    # WebP encoder is very slow on some ARM builds, so the pipeline publishes
+    # lossless PNGs; the browser editor can still export WebP client-side.
     Image.fromarray(final, mode="RGBA").save(
         out_webp,
-        format="WEBP",
-        quality=94,
-        method=6,
-        exact=False,
+        format="PNG",
+        compress_level=4,
     )
     # Save mask PNG for the browser acrylic slab / stand.
     mask_image = Image.fromarray((silhouette.astype(np.uint8) * 255), mode="L")
@@ -683,7 +819,8 @@ def process_candidate(
         if width * height > MAX_PIXELS:
             return None, None, f"too many pixels ({width}x{height})"
         aspect = width / max(1, height)
-        if aspect > 1.32:
+        curated_mode = str(post.get("source_api", "")).startswith("curated")
+        if aspect > (1.25 if curated_mode else 1.32):
             return None, None, f"wide wallpaper/landscape ({width}x{height})"
         if aspect < 0.34:
             return None, None, f"too tall strip ({width}x{height})"
@@ -691,7 +828,6 @@ def process_candidate(
             # DCT draft downscales JPEG while decoding, avoiding large RGB buffers.
             image.draft("RGB", (MAX_WORK_SIDE, MAX_WORK_SIDE))
             image.load()
-            image = image.convert("RGB")
         elif width * height > MAX_PNG_PIXELS:
             # Oversized PNG/WebP: downscale outside Python with sharp/libvips so
             # RAM stays bounded, then reload the small result.
@@ -699,10 +835,10 @@ def process_candidate(
             if resized is None:
                 return None, None, f"large lossless source ({width}x{height})"
             image.close()
-            image = Image.open(io.BytesIO(resized)).convert("RGB")
+            image = Image.open(io.BytesIO(resized))
+            image.load()
         else:
             image.load()
-            image = image.convert("RGB")
     except Exception as error:  # noqa: BLE001
         return None, None, f"invalid image: {error}"
     # The published asset is 512px; downscale before analysis so masks stay
@@ -714,16 +850,40 @@ def process_candidate(
             (max(1, round(width * scale)), max(1, round(height * scale))),
             Image.Resampling.LANCZOS,
         )
-    text_ok, text_reason, text_stats = detect_text_fraction(image, work_dir, log_path)
-    if not text_ok:
-        return None, None, f"text/collage rejected: {text_reason}"
-    post["ocrStats"] = text_stats
-    try:
-        mask = segmenter.predict_mask(image)
-    except Exception as error:  # noqa: BLE001
-        return None, None, f"segmentation failed: {error}"
-    alpha = np.asarray(mask, dtype=np.float32) / 255.0
-    ok, reason, stats = analyze_mask(alpha)
+    direct_alpha: np.ndarray | None = None
+    has_alpha_channel = image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info)
+    if has_alpha_channel:
+        rgba = image.convert("RGBA")
+        candidate_alpha = np.asarray(rgba.getchannel("A"), dtype=np.float32) / 255.0
+        foreground = float((candidate_alpha > 0.5).mean())
+        transparent = float((candidate_alpha < 0.05).mean())
+        # Use an already-transparent official render directly; opaque PNGs with
+        # only a stray transparent border still go through segmentation.
+        if transparent > 0.04 and 0.05 < foreground < 0.9:
+            direct_alpha = candidate_alpha
+        white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        white.alpha_composite(rgba)
+        image = white.convert("RGB")
+    else:
+        image = image.convert("RGB")
+
+    if curated_mode:
+        post["ocrStats"] = {"skipped": "curated source"}
+    else:
+        text_ok, text_reason, text_stats = detect_text_fraction(image, work_dir, log_path)
+        if not text_ok:
+            return None, None, f"text/collage rejected: {text_reason}"
+        post["ocrStats"] = text_stats
+    if direct_alpha is not None:
+        alpha = direct_alpha
+    else:
+        try:
+            mask = segmenter.predict_mask(image)
+        except Exception as error:  # noqa: BLE001
+            return None, None, f"segmentation failed: {error}"
+        alpha = np.asarray(mask, dtype=np.float32) / 255.0
+    max_aspect = 1.35 if str(post.get("source_api", "")).startswith("curated") else MAX_CROP_ASPECT
+    ok, reason, stats = analyze_mask(alpha, max_aspect=max_aspect)
     if not ok:
         return None, None, f"mask rejected: {reason} {stats}"
     post["maskStats"] = stats
@@ -741,6 +901,7 @@ def build_ts_module(records: list[dict[str, Any]]) -> str:
         "export interface FigureRecord {",
         "  index: number;",
         "  label: string;",
+        "  group: string;",
         "  file: string;",
         "  mask: string;",
         "  width: number;",
@@ -757,6 +918,7 @@ def build_ts_module(records: list[dict[str, Any]]) -> str:
             "  {"
             f" index: {record['index']},"
             f" label: {json.dumps(record['label'], ensure_ascii=False)},"
+            f" group: {json.dumps(record.get('group', ''), ensure_ascii=False)},"
             f" file: {json.dumps(record['file'])},"
             f" mask: {json.dumps(record['mask'])},"
             f" width: {record['width']},"
@@ -779,6 +941,7 @@ def main() -> int:
     parser.add_argument("--refresh", action="store_true", help="ignore cached candidate queue")
     parser.add_argument("--augment", action="store_true", help="fetch only subreddits missing from cache")
     parser.add_argument("--model", choices=sorted(MODEL_SPECS), default=DEFAULT_MODEL)
+    parser.add_argument("--curated", action="store_true", help="use the curated popular-character list")
     args = parser.parse_args()
 
     work_dir = Path(args.work_dir)
@@ -788,7 +951,10 @@ def main() -> int:
         log_path.unlink()
     log(log_path, f"work dir: {work_dir}")
 
-    queue = collect_candidates(log_path, work_dir, refresh=args.refresh, augment=args.augment)
+    if args.curated:
+        queue = build_curated_candidates(log_path)
+    else:
+        queue = collect_candidates(log_path, work_dir, refresh=args.refresh, augment=args.augment)
     log(log_path, f"total candidate queue: {len(queue)}")
 
     model_path = ensure_model(log_path, args.model)
@@ -824,19 +990,21 @@ def main() -> int:
 
         index = len(accepted) + 1
         stem = f"figure-{index:02d}"
-        out_webp = stage_assets / f"{stem}.webp"
+        out_webp = stage_assets / f"{stem}.png"
         out_mask = stage_masks / f"{stem}-mask.png"
         asset_info = build_acrylic_asset(image, alpha, out_webp, out_mask)
         label = re.sub(r"\s+", " ", post["title"]).strip()
         record = {
             "index": index,
             "label": label,
-            "file": f"{stem}.webp",
+            "group": post.get("group", post["subreddit"]),
+            "file": f"{stem}.png",
             "mask": f"masks/{stem}-mask.png",
             "width": asset_info["width"],
             "height": asset_info["height"],
             "alphaShare": post.get("maskStats", {}).get("alphaShare"),
             "source": {
+                "group": post.get("group", post["subreddit"]),
                 "subreddit": post["subreddit"],
                 "title": post["title"],
                 "author": post["author"],
@@ -853,7 +1021,7 @@ def main() -> int:
             },
         }
         accepted.append(record)
-        log(log_path, f"    accepted -> {stem} ({asset_info['assetBytes']} B webp)")
+        log(log_path, f"    accepted -> {stem} ({asset_info['assetBytes']} B png)")
         time.sleep(0.35)
 
     if len(accepted) < max(4, min(args.target, 6)):
@@ -864,6 +1032,8 @@ def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     MASK_DIR.mkdir(parents=True, exist_ok=True)
     for old in OUT_DIR.glob("*.webp"):
+        old.unlink()
+    for old in OUT_DIR.glob("figure-*.png"):
         old.unlink()
     for old in MASK_DIR.glob("*-mask.png"):
         old.unlink()

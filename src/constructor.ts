@@ -383,7 +383,13 @@ function readConfig(): SharedGiftConfig {
     ribbon: ribbonInput.checked,
     tearOpen: !boxless && tearOpenInput.checked,
     boxless,
-    meme: Math.max(0, Math.min(MEME_COUNT - 1, Number.parseInt(memeSelect.value, 10) || 0)),
+    meme: Math.max(
+      0,
+      Math.min(
+        (kind === 'figure' ? Math.max(1, FIGURE_COUNT) : MEME_COUNT) - 1,
+        Number.parseInt(memeSelect.value, 10) || 0,
+      ),
+    ),
   };
   if (kind === 'painting' || kind === 'ornament' || kind === 'figure') {
     if (customPhotoUrl) config.photoUrl = customPhotoUrl;

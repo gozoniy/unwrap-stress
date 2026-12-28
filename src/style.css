@@ -390,6 +390,23 @@ body::before {
   cursor: pointer;
 }
 
+.debug__check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.debug__check input {
+  margin: 0;
+  accent-color: var(--pine);
+  cursor: pointer;
+}
+
 .pbr-debug {
   padding-top: 8px;
   border-top: 1px solid var(--line);

@@ -241,6 +241,9 @@ describe('gift generator', () => {
     });
     expect(figure.boxless).toBe(false);
 
+    const forcedFigure = generateGift(1, () => 0.99, false, { onlyFigures: true });
+    expect(forcedFigure.item.kind).toBe('figure');
+
     const painting = generateGift(1, () => 0.99);
     expect(painting.item.kind).toBe('painting');
     expect(painting.item.photos).toHaveLength(1);

@@ -52,6 +52,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'hint.hangOrnament': ['Tap the tree to hang the ornament', 'Нажми на ёлку, чтобы повесить шар'],
 
   'debug.strength': ['Film strength', 'Прочность плёнки'],
+  'debug.onlyFigures': ['Only figures', 'Только фигурки'],
 
   'linkError.title': ['Gift link is broken', 'Ссылка на подарок повреждена'],
   'linkError.text': [

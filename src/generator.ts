@@ -514,14 +514,20 @@ const PATTERN_WEIGHTS: Array<[WrapperPattern, number]> = [
   ['gingham', 0.04],
 ];
 
-function pickItem(rng: Rng): ItemDef {
+function pickItem(rng: Rng, onlyFigures = false): ItemDef {
   // Roughly a third each: semi-mirror meme ornament, 2D acrylic figure from
   // the character pool, or a framed meme picture. Other 3D models stay
   // available for custom gifts but are no longer spawned randomly.
+  if (onlyFigures) return ITEMS.figure;
   const roll = rng();
   if (roll < 0.34) return ITEMS.ornament;
   if (roll < 0.67) return ITEMS.figure;
   return ITEMS.painting;
+}
+
+export interface GenerateGiftOptions {
+  /** Restrict random gifts to 2D acrylic figures. */
+  onlyFigures?: boolean;
 }
 
 function makeLayers(count: number, rng: Rng, lowTier: boolean, outerPalette: Palette): WrapperSpec[] {
@@ -618,11 +624,16 @@ function makeInnerStage(
   return stage;
 }
 
-export function generateGift(openedCount: number, rng: Rng = Math.random, lowTier = false): GiftSpec {
+export function generateGift(
+  openedCount: number,
+  rng: Rng = Math.random,
+  lowTier = false,
+  options: GenerateGiftOptions = {},
+): GiftSpec {
   const giftNumber = openedCount + 1;
   const theme = pickGiftTheme(rng);
   const palette = pickThemePalette(theme, rng);
-  const picked = pickItem(rng);
+  const picked = pickItem(rng, Boolean(options.onlyFigures));
   let item: ItemSpec;
   if (picked.kind === 'ornament') {
     const photoIndex = drawMeme(rng);

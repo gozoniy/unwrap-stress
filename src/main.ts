@@ -36,6 +36,7 @@ const treeBackButton = document.querySelector<HTMLButtonElement>('#tree-back');
 const treeOpenButton = document.querySelector<HTMLButtonElement>('#tree-open');
 const treeCountElement = document.querySelector<HTMLElement>('#tree-count');
 const strengthInput = document.querySelector<HTMLInputElement>('#strength');
+const onlyFiguresInput = document.querySelector<HTMLInputElement>('#only-figures');
 const strengthValue = document.querySelector<HTMLSpanElement>('#strength-value');
 const pbrDebugElement = document.querySelector<HTMLDivElement>('#pbr-debug');
 const soundButton = document.querySelector<HTMLButtonElement>('#sound');
@@ -195,6 +196,12 @@ let lastFrame = performance.now();
 let perfSamples = 0;
 let perfSum = 0;
 let filmStrength = 2;
+let onlyFigures = false;
+try {
+  onlyFigures = window.localStorage.getItem('unwrap-stress-only-figures') === '1';
+} catch {
+  onlyFigures = false;
+}
 let baseSolverConfig: SolverConfig | null = null;
 const initialSharedState = readSharedGiftStateFromLocation();
 let pendingSharedGift: SharedGiftConfig | null = initialSharedState.status === 'ok'
@@ -485,6 +492,18 @@ if (strengthInput) {
   });
 }
 
+if (onlyFiguresInput) {
+  onlyFiguresInput.checked = onlyFigures;
+  onlyFiguresInput.addEventListener('change', () => {
+    onlyFigures = onlyFiguresInput.checked;
+    try {
+      window.localStorage.setItem('unwrap-stress-only-figures', onlyFigures ? '1' : '0');
+    } catch {
+      // Storage may be unavailable; the current session still honours the toggle.
+    }
+  });
+}
+
 function updatePbrDebug(): void {
   if (!pbrDebugElement) return;
   const info = view.getPbrDebugInfo();
@@ -568,7 +587,7 @@ function startGift(): void {
     pendingSharedGift = null;
   } else {
     currentSharedConfig = null;
-    next = generateGift(opened, Math.random, quality.low);
+    next = generateGift(opened, Math.random, quality.low, { onlyFigures });
     giftNote = null;
   }
   hideGiftNote();

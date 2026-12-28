@@ -2,6 +2,7 @@
 export interface FigureRecord {
   index: number;
   label: string;
+  group: string;
   file: string;
   mask: string;
   width: number;
@@ -12,11 +13,33 @@ export interface FigureRecord {
 }
 
 export const FIGURES: FigureRecord[] = [
-  { index: 1, label: "An alternative to Miku", file: "figure-01.webp", mask: "masks/figure-01-mask.png", width: 512, height: 512, subreddit: "AnimeART", post: "https://www.reddit.com/r/AnimeART/comments/1qbkch3/an_alternative_to_miku/", author: "nisp_art" },
-  { index: 2, label: "Goth Esdeath [Akame ga Kill!]", file: "figure-02.webp", mask: "masks/figure-02-mask.png", width: 512, height: 512, subreddit: "AnimeART", post: "https://www.reddit.com/r/AnimeART/comments/1jgrr90/goth_esdeath_akame_ga_kill/", author: "Faoovo" },
-  { index: 3, label: "Asuka [Evangelion]", file: "figure-03.webp", mask: "masks/figure-03-mask.png", width: 512, height: 512, subreddit: "AnimeART", post: "https://www.reddit.com/r/AnimeART/comments/1u3xhsy/asuka_evangelion/", author: "Adventurous_Mood_492" },
-  { index: 4, label: "[TotK] [OC] What if Zelda had a hybrid half-dragon form?", file: "figure-04.webp", mask: "masks/figure-04-mask.png", width: 512, height: 512, subreddit: "zelda", post: "https://www.reddit.com/r/zelda/comments/1nwza7h/totk_oc_what_if_zelda_had_a_hybrid_halfdragon_form/", author: "KabukiwiArt" },
-  { index: 5, label: "Do you believe in God?", file: "figure-05.webp", mask: "masks/figure-05-mask.png", width: 512, height: 512, subreddit: "AnimeART", post: "https://www.reddit.com/r/AnimeART/comments/1rs7b70/do_you_believe_in_god/", author: "nisp_art" },
-  { index: 6, label: "Raven and berry", file: "figure-06.webp", mask: "masks/figure-06-mask.png", width: 512, height: 512, subreddit: "AnimeART", post: "https://www.reddit.com/r/AnimeART/comments/1nk8too/raven_and_berry/", author: "nisp_art" },
-  { index: 7, label: "The Blacksmith, what would you have her forge?", file: "figure-07.webp", mask: "masks/figure-07-mask.png", width: 512, height: 512, subreddit: "AnimeART", post: "https://www.reddit.com/r/AnimeART/comments/1nc05yx/the_blacksmith_what_would_you_have_her_forge/", author: "moongirlljazz" },
+  { index: 1, label: "Steve", group: "Minecraft", file: "figure-01.png", mask: "masks/figure-01-mask.png", width: 512, height: 512, subreddit: "Minecraft", post: "https://minecraft.fandom.com/wiki/Player", author: "Curated" },
+  { index: 2, label: "Creeper", group: "Minecraft", file: "figure-02.png", mask: "masks/figure-02-mask.png", width: 512, height: 512, subreddit: "Minecraft", post: "https://minecraft.fandom.com/wiki/Creeper", author: "Curated" },
+  { index: 3, label: "Pig", group: "Minecraft", file: "figure-03.png", mask: "masks/figure-03-mask.png", width: 512, height: 512, subreddit: "Minecraft", post: "https://minecraft.fandom.com/wiki/Pig", author: "Curated" },
+  { index: 4, label: "Cow", group: "Minecraft", file: "figure-04.png", mask: "masks/figure-04-mask.png", width: 512, height: 512, subreddit: "Minecraft", post: "https://minecraft.fandom.com/wiki/File%3ACow_JE5_BE2.png", author: "Curated" },
+  { index: 5, label: "Pikachu", group: "Pokémon", file: "figure-05.png", mask: "masks/figure-05-mask.png", width: 512, height: 512, subreddit: "Pok\u00e9mon", post: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png", author: "Curated" },
+  { index: 6, label: "Charizard", group: "Pokémon", file: "figure-06.png", mask: "masks/figure-06-mask.png", width: 512, height: 512, subreddit: "Pok\u00e9mon", post: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/6.png", author: "Curated" },
+  { index: 7, label: "Gengar", group: "Pokémon", file: "figure-07.png", mask: "masks/figure-07-mask.png", width: 512, height: 512, subreddit: "Pok\u00e9mon", post: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/94.png", author: "Curated" },
+  { index: 8, label: "Mario", group: "Super Mario", file: "figure-08.png", mask: "masks/figure-08-mask.png", width: 512, height: 512, subreddit: "Super Mario", post: "https://mario.fandom.com/wiki/Mario", author: "Curated" },
+  { index: 9, label: "Luigi", group: "Super Mario", file: "figure-09.png", mask: "masks/figure-09-mask.png", width: 512, height: 512, subreddit: "Super Mario", post: "https://mario.fandom.com/wiki/Luigi", author: "Curated" },
+  { index: 10, label: "Bowser", group: "Super Mario", file: "figure-10.png", mask: "masks/figure-10-mask.png", width: 512, height: 512, subreddit: "Super Mario", post: "https://mario.fandom.com/wiki/Bowser", author: "Curated" },
+  { index: 11, label: "Sonic", group: "Sonic", file: "figure-11.png", mask: "masks/figure-11-mask.png", width: 512, height: 512, subreddit: "Sonic", post: "https://sonic.fandom.com/wiki/Sonic_the_Hedgehog", author: "Curated" },
+  { index: 12, label: "Tails", group: "Sonic", file: "figure-12.png", mask: "masks/figure-12-mask.png", width: 512, height: 512, subreddit: "Sonic", post: "https://sonic.fandom.com/wiki/Miles_%22Tails%22_Prower", author: "Curated" },
+  { index: 13, label: "Shadow", group: "Sonic", file: "figure-13.png", mask: "masks/figure-13-mask.png", width: 512, height: 512, subreddit: "Sonic", post: "https://sonic.fandom.com/wiki/Shadow_the_Hedgehog", author: "Curated" },
+  { index: 14, label: "Tracer", group: "Overwatch", file: "figure-14.png", mask: "masks/figure-14-mask.png", width: 512, height: 512, subreddit: "Overwatch", post: "https://overwatch.fandom.com/wiki/Tracer", author: "Curated" },
+  { index: 15, label: "D.Va", group: "Overwatch", file: "figure-15.png", mask: "masks/figure-15-mask.png", width: 512, height: 512, subreddit: "Overwatch", post: "https://overwatch.fandom.com/wiki/D.Va", author: "Curated" },
+  { index: 16, label: "Mercy", group: "Overwatch", file: "figure-16.png", mask: "masks/figure-16-mask.png", width: 512, height: 512, subreddit: "Overwatch", post: "https://overwatch.fandom.com/wiki/Mercy", author: "Curated" },
+  { index: 17, label: "Link", group: "The Legend of Zelda", file: "figure-17.png", mask: "masks/figure-17-mask.png", width: 512, height: 512, subreddit: "The Legend of Zelda", post: "https://zelda.fandom.com/wiki/Link", author: "Curated" },
+  { index: 18, label: "Zelda", group: "The Legend of Zelda", file: "figure-18.png", mask: "masks/figure-18-mask.png", width: 512, height: 512, subreddit: "The Legend of Zelda", post: "https://zelda.fandom.com/wiki/File%3ABotW_Zelda_Artwork.png", author: "Curated" },
+  { index: 19, label: "Ganondorf", group: "The Legend of Zelda", file: "figure-19.png", mask: "masks/figure-19-mask.png", width: 512, height: 512, subreddit: "The Legend of Zelda", post: "https://zelda.fandom.com/wiki/File%3ASSBU_Ganondorf_Render.png", author: "Curated" },
+  { index: 20, label: "Leon S. Kennedy", group: "Resident Evil", file: "figure-20.png", mask: "masks/figure-20-mask.png", width: 512, height: 512, subreddit: "Resident Evil", post: "https://residentevil.fandom.com/wiki/Leon_Scott_Kennedy", author: "Curated" },
+  { index: 21, label: "Chris Redfield", group: "Resident Evil", file: "figure-21.png", mask: "masks/figure-21-mask.png", width: 512, height: 512, subreddit: "Resident Evil", post: "https://residentevil.fandom.com/wiki/Chris_Redfield", author: "Curated" },
+  { index: 22, label: "Ada Wong", group: "Resident Evil", file: "figure-22.png", mask: "masks/figure-22-mask.png", width: 512, height: 512, subreddit: "Resident Evil", post: "https://residentevil.fandom.com/wiki/Ada_Wong", author: "Curated" },
+  { index: 23, label: "Lucia", group: "GTA", file: "figure-23.png", mask: "masks/figure-23-mask.png", width: 512, height: 512, subreddit: "GTA", post: "https://gta.fandom.com/wiki/Lucia_Caminos", author: "Curated" },
+  { index: 24, label: "Jason", group: "GTA", file: "figure-24.png", mask: "masks/figure-24-mask.png", width: 512, height: 512, subreddit: "GTA", post: "https://gta.fandom.com/wiki/Jason_Duval", author: "Curated" },
+  { index: 25, label: "Tommy Vercetti", group: "GTA", file: "figure-25.png", mask: "masks/figure-25-mask.png", width: 512, height: 512, subreddit: "GTA", post: "https://gta.fandom.com/wiki/Tommy_Vercetti", author: "Curated" },
+  { index: 26, label: "Doom Slayer", group: "DOOM", file: "figure-26.png", mask: "masks/figure-26-mask.png", width: 512, height: 512, subreddit: "DOOM", post: "https://doom.fandom.com/wiki/File%3ADoomSlayerPro-League_Armor_%28Quake_Champions.jpg.jpg", author: "Curated" },
+  { index: 27, label: "Hatsune Miku", group: "Vocaloid", file: "figure-27.png", mask: "masks/figure-27-mask.png", width: 512, height: 512, subreddit: "Vocaloid", post: "https://vocaloid.fandom.com/wiki/Hatsune_Miku", author: "Curated" },
+  { index: 28, label: "Megurine Luka", group: "Vocaloid", file: "figure-28.png", mask: "masks/figure-28-mask.png", width: 512, height: 512, subreddit: "Vocaloid", post: "https://vocaloid.fandom.com/wiki/Megurine_Luka", author: "Curated" },
+  { index: 29, label: "Asuka", group: "Evangelion", file: "figure-29.png", mask: "masks/figure-29-mask.png", width: 512, height: 512, subreddit: "Evangelion", post: "https://evangelion.fandom.com/wiki/Asuka_Langley_Sohryu", author: "Curated" },
 ];

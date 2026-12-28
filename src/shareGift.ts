@@ -186,7 +186,7 @@ export function sanitizeSharedGift(input: unknown): SharedGiftConfig | null {
     ribbon: raw.ribbon === undefined ? true : Boolean(raw.ribbon),
     tearOpen: Boolean(raw.tearOpen),
     boxless: kind === 'painting' && Boolean(raw.boxless),
-    meme: clampInt(raw.meme, 0, 19, 0),
+    meme: clampInt(raw.meme, 0, 99, 0),
   };
   // A URL is shorter and easier to replace, so it wins over an embedded data
   // URL if both happen to be present.
