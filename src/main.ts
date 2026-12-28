@@ -45,8 +45,7 @@ const giftNoteElement = document.querySelector<HTMLDivElement>('#gift-note');
 const giftNoteScrollElement = document.querySelector<HTMLDivElement>('#gift-note-scroll');
 const giftNoteFromElement = document.querySelector<HTMLDivElement>('#gift-note-from');
 const giftNoteTextElement = document.querySelector<HTMLDivElement>('#gift-note-text');
-const giftNoteActionsElement = document.querySelector<HTMLDivElement>('#gift-note-actions');
-const giftNoteStatusElement = document.querySelector<HTMLParagraphElement>('#gift-note-status');
+const giftNoteStatusElement = document.querySelector<HTMLParagraphElement>('#share-status');
 const shareSnapshotButton = document.querySelector<HTMLButtonElement>('#share-snapshot');
 const linkErrorElement = document.querySelector<HTMLDivElement>('#link-error');
 const linkErrorHomeButton = document.querySelector<HTMLButtonElement>('#link-error-home');
@@ -218,6 +217,7 @@ let treeHanging: MemeTreeOrnament | null = null;
 
 function setInterfaceVisible(visible: boolean): void {
   document.body.classList.toggle('ui-hidden', !visible);
+  updateShareButton();
 }
 
 function hideGiftNote(): void {
@@ -230,10 +230,10 @@ function hideGiftNote(): void {
 }
 
 function showGiftNote(): void {
+  updateShareButton();
   if (!giftNoteElement) return;
   const hasText = Boolean(giftNote && (giftNote.from || giftNote.msg));
-  const hasActions = Boolean(currentSharedConfig);
-  if (!hasText && !hasActions) {
+  if (!hasText) {
     hideGiftNote();
     return;
   }
@@ -247,7 +247,6 @@ function showGiftNote(): void {
     giftNoteTextElement.textContent = giftNote?.msg ?? '';
     giftNoteTextElement.hidden = !giftNote?.msg;
   }
-  if (giftNoteActionsElement) giftNoteActionsElement.hidden = !hasActions;
   if (giftNoteStatusElement) {
     giftNoteStatusElement.hidden = true;
     giftNoteStatusElement.textContent = '';
@@ -259,6 +258,13 @@ function showGiftNote(): void {
     Boolean(giftNoteScrollElement
       && giftNoteScrollElement.scrollHeight > giftNoteScrollElement.clientHeight + 1),
   );
+}
+
+function updateShareButton(): void {
+  if (!shareSnapshotButton) return;
+  shareSnapshotButton.hidden = !currentSharedConfig
+    || treeOpen
+    || !(phase === 'reveal' || phase === 'next');
 }
 
 async function copyText(value: string): Promise<boolean> {
@@ -416,6 +422,7 @@ function openTree(newestIndex = -1): void {
   if (treeOpenButton) treeOpenButton.hidden = true;
   hideGiftNote();
   view.showTree(treeOrnaments, newestIndex);
+  updateShareButton();
   setHint('hint.spinTree', true);
 }
 
@@ -457,6 +464,7 @@ function closeTree(): void {
   view.endTreePlacement();
   view.endTreeDrag();
   view.hideTree();
+  updateShareButton();
   if (treeBackButton) treeBackButton.hidden = true;
   if (treeOpenButton) treeOpenButton.hidden = false;
   if (phase === 'next') {
@@ -720,6 +728,7 @@ function nextGift(): void {
   audio.playNext();
   giftNote = null;
   currentSharedConfig = null;
+  updateShareButton();
   hideGiftNote();
   if (window.location.hash.includes('gift=') || new URLSearchParams(window.location.search).has('gift')) {
     window.history.replaceState(null, '', window.location.pathname);
