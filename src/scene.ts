@@ -1683,6 +1683,8 @@ function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
   return group;
 }
 
+// Ornaments lean their top slightly towards the trunk; rope endpoints follow.
+const TREE_ORNAMENT_TILT = -0.14;
 const MEME_TREE_TIERS: Array<{ radius: number; baseY: number; height: number }> = [
   { radius: 1.25, baseY: 0.72, height: 1.65 },
   { radius: 0.98, baseY: 1.52, height: 1.45 },
@@ -2046,6 +2048,7 @@ export class GameView {
     baseY: number;
     baseScale: number;
     baseRotY: number;
+    tilt: number;
     phase: number;
     appear: boolean;
     age: number;
@@ -5910,7 +5913,7 @@ export class GameView {
     const angle = this.treeHeldAngle;
     const surface = memeTreeRadiusAt(y) + (this.treeHeldKind === 'figure' ? 0.2 : 0.13);
     held.position.set(Math.cos(angle) * surface, y, Math.sin(angle) * surface);
-    held.rotation.set(0, Math.PI / 2 - angle, 0);
+    held.rotation.set(TREE_ORNAMENT_TILT, Math.PI / 2 - angle, 0, 'YXZ');
   }
 
   private clearTreePlacement(): void {
@@ -6139,17 +6142,21 @@ export class GameView {
       const baseScale = isFigure ? 0.48 : 1;
       const baseRotY = Math.PI / 2 - angle;
       ornament.position.set(x, y, z);
-      ornament.rotation.y = baseRotY;
+      ornament.rotation.set(TREE_ORNAMENT_TILT, baseRotY, 0, 'YXZ');
       ornament.scale.setScalar(baseScale);
       root.add(ornament);
 
-      const topY = y + (isFigure ? 0.69 * baseScale : 0.225 * 1.35);
-      const anchorRadius = Math.max(0.08, radiusAt(y + 0.42) - 0.02);
+      const topLocal = isFigure ? 0.69 * baseScale : 0.225 * 1.35;
+      const topY = y + Math.cos(TREE_ORNAMENT_TILT) * topLocal;
+      // Keep the string nearly vertical (only a slight lean towards the trunk),
+      // starting at the tilted eyelet instead of spanning far inwards.
+      const topRadius = Math.max(0.02, surface + Math.sin(TREE_ORNAMENT_TILT) * topLocal);
+      const anchorRadius = Math.max(0.05, surface - 0.14);
       const stringGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(x * 0.985, topY, z * 0.985),
+        new THREE.Vector3(Math.cos(angle) * topRadius, topY, Math.sin(angle) * topRadius),
         new THREE.Vector3(
           Math.cos(angle) * anchorRadius,
-          y + 0.42,
+          y + 0.38,
           Math.sin(angle) * anchorRadius,
         ),
       ]);
@@ -6161,6 +6168,7 @@ export class GameView {
         baseY: y,
         baseScale,
         baseRotY,
+        tilt: TREE_ORNAMENT_TILT,
         phase: index * 1.73,
         appear,
         age: 0,
@@ -6205,8 +6213,8 @@ export class GameView {
           item.group.scale.setScalar(item.baseScale);
         }
       }
-      item.group.rotation.x = Math.sin(this.treeTime * 1.15 + item.phase) * 0.045;
-      item.group.rotation.y = item.baseRotY + Math.sin(this.treeTime * 0.7 + item.phase) * 0.06;
+      item.group.rotation.x = item.tilt + Math.sin(this.treeTime * 1.15 + item.phase) * 0.035;
+      item.group.rotation.y = item.baseRotY + Math.sin(this.treeTime * 0.7 + item.phase) * 0.05;
     }
   }
 
