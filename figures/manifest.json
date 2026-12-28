@@ -1,125 +1,561 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-28T11:27:23.527800+00:00",
+  "generatedAt": "2026-12-28T11:59:47.391243+00:00",
   "segmenter": "rembg u2netp ONNX (local onnxruntime)",
   "model": "u2netp",
-  "count": 7,
+  "count": 29,
   "figures": [
     {
       "index": 1,
-      "label": "An alternative to Miku",
-      "file": "figure-01.webp",
+      "label": "Steve",
+      "group": "Minecraft",
+      "file": "figure-01.png",
       "mask": "masks/figure-01-mask.png",
       "width": 512,
       "height": 512,
-      "alphaShare": 0.3653,
+      "alphaShare": 0.5777,
       "source": {
-        "subreddit": "AnimeART",
-        "title": "An alternative to Miku",
-        "author": "nisp_art",
-        "permalink": "https://www.reddit.com/r/AnimeART/comments/1qbkch3/an_alternative_to_miku/",
-        "url": "https://i.redd.it/bbyuaimxb2dg1.png",
-        "score": 2472,
-        "api": "pullpush"
+        "group": "Minecraft",
+        "subreddit": "Minecraft",
+        "title": "Steve",
+        "author": "Curated",
+        "permalink": "https://minecraft.fandom.com/wiki/Player",
+        "url": "https://static.wikia.nocookie.net/minecraft_gamepedia/images/8/8f/Steve_%28classic%29_JE6.png/revision/latest?cb=20250617163359",
+        "score": 0,
+        "api": "curated-fandom:minecraft.fandom.com"
       },
       "stats": {
         "mask": {
-          "alphaShare": 0.3653,
+          "alphaShare": 0.5777,
           "components": 1,
           "largestShare": 1.0,
           "secondRatio": 0.0,
-          "bboxAspect": 0.444,
+          "bboxAspect": 0.48,
           "bbox": [
-            214,
-            43,
-            649,
-            1023
+            10,
+            70,
+            444,
+            976
           ]
         },
-        "assetBytes": 41818,
-        "maskBytes": 1502,
+        "assetBytes": 72003,
+        "maskBytes": 1504,
         "contentBox": {
-          "x": 153,
+          "x": 142,
           "y": 19,
-          "width": 206,
+          "width": 227,
           "height": 474
         }
       }
     },
     {
       "index": 2,
-      "label": "Goth Esdeath [Akame ga Kill!]",
-      "file": "figure-02.webp",
+      "label": "Creeper",
+      "group": "Minecraft",
+      "file": "figure-02.png",
       "mask": "masks/figure-02-mask.png",
       "width": 512,
       "height": 512,
-      "alphaShare": 0.5169,
+      "alphaShare": 0.689,
       "source": {
-        "subreddit": "AnimeART",
-        "title": "Goth Esdeath [Akame ga Kill!]",
-        "author": "Faoovo",
-        "permalink": "https://www.reddit.com/r/AnimeART/comments/1jgrr90/goth_esdeath_akame_ga_kill/",
-        "url": "https://i.redd.it/6m401ecpz3qe1.jpeg",
-        "score": 2082,
-        "api": "pullpush"
+        "group": "Minecraft",
+        "subreddit": "Minecraft",
+        "title": "Creeper",
+        "author": "Curated",
+        "permalink": "https://minecraft.fandom.com/wiki/Creeper",
+        "url": "https://static.wikia.nocookie.net/minecraft_gamepedia/images/5/5b/Creeper_JE2_BE1.png/revision/latest?cb=20191229172043",
+        "score": 0,
+        "api": "curated-fandom:minecraft.fandom.com"
       },
       "stats": {
         "mask": {
-          "alphaShare": 0.5169,
+          "alphaShare": 0.689,
           "components": 1,
-          "largestShare": 0.998,
-          "secondRatio": 0.001,
-          "bboxAspect": 0.604,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.49,
           "bbox": [
-            77,
             0,
-            695,
-            1023
+            0,
+            471,
+            963
           ]
         },
-        "assetBytes": 42568,
-        "maskBytes": 1544,
+        "assetBytes": 78311,
+        "maskBytes": 1409,
         "contentBox": {
-          "x": 135,
+          "x": 140,
           "y": 19,
-          "width": 242,
+          "width": 232,
           "height": 474
         }
       }
     },
     {
       "index": 3,
-      "label": "Asuka [Evangelion]",
-      "file": "figure-03.webp",
+      "label": "Pig",
+      "group": "Minecraft",
+      "file": "figure-03.png",
       "mask": "masks/figure-03-mask.png",
       "width": 512,
       "height": 512,
-      "alphaShare": 0.5337,
+      "alphaShare": 0.6653,
       "source": {
-        "subreddit": "AnimeART",
-        "title": "Asuka [Evangelion]",
-        "author": "Adventurous_Mood_492",
-        "permalink": "https://www.reddit.com/r/AnimeART/comments/1u3xhsy/asuka_evangelion/",
-        "url": "https://i.redd.it/a8g4my1u7v6h1.jpeg",
-        "score": 1919,
-        "api": "pullpush"
+        "group": "Minecraft",
+        "subreddit": "Minecraft",
+        "title": "Pig",
+        "author": "Curated",
+        "permalink": "https://minecraft.fandom.com/wiki/Pig",
+        "url": "https://static.wikia.nocookie.net/minecraft_gamepedia/images/1/1a/Pig_JE3_BE2.png/revision/latest?cb=20251004183015",
+        "score": 0,
+        "api": "curated-fandom:minecraft.fandom.com"
       },
       "stats": {
         "mask": {
-          "alphaShare": 0.5337,
+          "alphaShare": 0.6653,
           "components": 1,
-          "largestShare": 0.999,
-          "secondRatio": 0.001,
-          "bboxAspect": 0.658,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 1.079,
           "bbox": [
-            63,
-            42,
-            708,
+            0,
+            0,
+            725,
+            672
+          ]
+        },
+        "assetBytes": 69667,
+        "maskBytes": 1970,
+        "contentBox": {
+          "x": 19,
+          "y": 36,
+          "width": 474,
+          "height": 439
+        }
+      }
+    },
+    {
+      "index": 4,
+      "label": "Cow",
+      "group": "Minecraft",
+      "file": "figure-04.png",
+      "mask": "masks/figure-04-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.7052,
+      "source": {
+        "group": "Minecraft",
+        "subreddit": "Minecraft",
+        "title": "Cow",
+        "author": "Curated",
+        "permalink": "https://minecraft.fandom.com/wiki/File%3ACow_JE5_BE2.png",
+        "url": "https://static.wikia.nocookie.net/minecraft_gamepedia/images/5/5e/Cow_JE5_BE2.png/revision/latest?cb=20240729214026",
+        "score": 0,
+        "api": "curated-fandom_file:minecraft.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.7052,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.811,
+          "bbox": [
+            0,
+            0,
+            584,
+            720
+          ]
+        },
+        "assetBytes": 77730,
+        "maskBytes": 1786,
+        "contentBox": {
+          "x": 63,
+          "y": 19,
+          "width": 385,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 5,
+      "label": "Pikachu",
+      "group": "Pokémon",
+      "file": "figure-05.png",
+      "mask": "masks/figure-05-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.3441,
+      "source": {
+        "group": "Pokémon",
+        "subreddit": "Pokémon",
+        "title": "Pikachu",
+        "author": "Curated",
+        "permalink": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png",
+        "url": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png",
+        "score": 0,
+        "api": "curated-url"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.3441,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 1.064,
+          "bbox": [
+            22,
+            35,
+            452,
+            439
+          ]
+        },
+        "assetBytes": 178638,
+        "maskBytes": 2920,
+        "contentBox": {
+          "x": 19,
+          "y": 33,
+          "width": 474,
+          "height": 445
+        }
+      }
+    },
+    {
+      "index": 6,
+      "label": "Charizard",
+      "group": "Pokémon",
+      "file": "figure-06.png",
+      "mask": "masks/figure-06-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.3033,
+      "source": {
+        "group": "Pokémon",
+        "subreddit": "Pokémon",
+        "title": "Charizard",
+        "author": "Curated",
+        "permalink": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/6.png",
+        "url": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/6.png",
+        "score": 0,
+        "api": "curated-url"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.3033,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 1.275,
+          "bbox": [
+            22,
+            68,
+            452,
+            405
+          ]
+        },
+        "assetBytes": 204321,
+        "maskBytes": 3229,
+        "contentBox": {
+          "x": 19,
+          "y": 70,
+          "width": 474,
+          "height": 372
+        }
+      }
+    },
+    {
+      "index": 7,
+      "label": "Gengar",
+      "group": "Pokémon",
+      "file": "figure-07.png",
+      "mask": "masks/figure-07-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4313,
+      "source": {
+        "group": "Pokémon",
+        "subreddit": "Pokémon",
+        "title": "Gengar",
+        "author": "Curated",
+        "permalink": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/94.png",
+        "url": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/94.png",
+        "score": 0,
+        "api": "curated-url"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4313,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.979,
+          "bbox": [
+            26,
+            22,
+            447,
+            452
+          ]
+        },
+        "assetBytes": 203733,
+        "maskBytes": 2662,
+        "contentBox": {
+          "x": 24,
+          "y": 19,
+          "width": 464,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 8,
+      "label": "Mario",
+      "group": "Super Mario",
+      "file": "figure-08.png",
+      "mask": "masks/figure-08-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.5581,
+      "source": {
+        "group": "Super Mario",
+        "subreddit": "Super Mario",
+        "title": "Mario",
+        "author": "Curated",
+        "permalink": "https://mario.fandom.com/wiki/Mario",
+        "url": "https://static.wikia.nocookie.net/mario/images/0/0d/MarioAlternateJamboreeRender.png/revision/latest/scale-to-width-down/1189?cb=20260203182408",
+        "score": 0,
+        "api": "curated-fandom:mario.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.5581,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.595,
+          "bbox": [
+            0,
+            0,
+            608,
             1023
           ]
         },
-        "assetBytes": 54754,
-        "maskBytes": 2227,
+        "assetBytes": 193064,
+        "maskBytes": 2154,
+        "contentBox": {
+          "x": 115,
+          "y": 19,
+          "width": 282,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 9,
+      "label": "Luigi",
+      "group": "Super Mario",
+      "file": "figure-09.png",
+      "mask": "masks/figure-09-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4716,
+      "source": {
+        "group": "Super Mario",
+        "subreddit": "Super Mario",
+        "title": "Luigi",
+        "author": "Curated",
+        "permalink": "https://mario.fandom.com/wiki/Luigi",
+        "url": "https://static.wikia.nocookie.net/mario/images/7/76/SMPJ_Luigi.png/revision/latest?cb=20241220173902",
+        "score": 0,
+        "api": "curated-fandom:mario.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4716,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.582,
+          "bbox": [
+            0,
+            0,
+            427,
+            734
+          ]
+        },
+        "assetBytes": 163555,
+        "maskBytes": 2078,
+        "contentBox": {
+          "x": 118,
+          "y": 19,
+          "width": 276,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 10,
+      "label": "Bowser",
+      "group": "Super Mario",
+      "file": "figure-10.png",
+      "mask": "masks/figure-10-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.5836,
+      "source": {
+        "group": "Super Mario",
+        "subreddit": "Super Mario",
+        "title": "Bowser",
+        "author": "Curated",
+        "permalink": "https://mario.fandom.com/wiki/Bowser",
+        "url": "https://static.wikia.nocookie.net/mario/images/3/3f/SMBW_Bowser_Artwork.png/revision/latest/scale-to-width-down/1995?cb=20230910142646",
+        "score": 0,
+        "api": "curated-fandom:mario.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.5836,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.997,
+          "bbox": [
+            0,
+            0,
+            1020,
+            1023
+          ]
+        },
+        "assetBytes": 296787,
+        "maskBytes": 2681,
+        "contentBox": {
+          "x": 19,
+          "y": 19,
+          "width": 473,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 11,
+      "label": "Sonic",
+      "group": "Sonic",
+      "file": "figure-11.png",
+      "mask": "masks/figure-11-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4183,
+      "source": {
+        "group": "Sonic",
+        "subreddit": "Sonic",
+        "title": "Sonic",
+        "author": "Curated",
+        "permalink": "https://sonic.fandom.com/wiki/Sonic_the_Hedgehog",
+        "url": "https://static.wikia.nocookie.net/sonic/images/1/10/SRCSonic.png/revision/latest?cb=20251202132714",
+        "score": 0,
+        "api": "curated-fandom:sonic.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4183,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.708,
+          "bbox": [
+            0,
+            0,
+            724,
+            1023
+          ]
+        },
+        "assetBytes": 161843,
+        "maskBytes": 2518,
+        "contentBox": {
+          "x": 88,
+          "y": 19,
+          "width": 336,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 12,
+      "label": "Tails",
+      "group": "Sonic",
+      "file": "figure-12.png",
+      "mask": "masks/figure-12-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4699,
+      "source": {
+        "group": "Sonic",
+        "subreddit": "Sonic",
+        "title": "Tails",
+        "author": "Curated",
+        "permalink": "https://sonic.fandom.com/wiki/Miles_%22Tails%22_Prower",
+        "url": "https://static.wikia.nocookie.net/sonic/images/a/a8/SRCTails.png/revision/latest?cb=20261225004759",
+        "score": 0,
+        "api": "curated-fandom:sonic.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4699,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.956,
+          "bbox": [
+            1,
+            1,
+            905,
+            947
+          ]
+        },
+        "assetBytes": 228571,
+        "maskBytes": 3197,
+        "contentBox": {
+          "x": 29,
+          "y": 19,
+          "width": 453,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 13,
+      "label": "Shadow",
+      "group": "Sonic",
+      "file": "figure-13.png",
+      "mask": "masks/figure-13-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4959,
+      "source": {
+        "group": "Sonic",
+        "subreddit": "Sonic",
+        "title": "Shadow",
+        "author": "Curated",
+        "permalink": "https://sonic.fandom.com/wiki/Shadow_the_Hedgehog",
+        "url": "https://static.wikia.nocookie.net/sonic/images/4/45/SRCShadow.png/revision/latest?cb=20251008005300",
+        "score": 0,
+        "api": "curated-fandom:sonic.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4959,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.656,
+          "bbox": [
+            0,
+            0,
+            671,
+            1023
+          ]
+        },
+        "assetBytes": 157821,
+        "maskBytes": 2567,
         "contentBox": {
           "x": 100,
           "y": 19,
@@ -129,165 +565,689 @@
       }
     },
     {
-      "index": 4,
-      "label": "[TotK] [OC] What if Zelda had a hybrid half-dragon form?",
-      "file": "figure-04.webp",
-      "mask": "masks/figure-04-mask.png",
+      "index": 14,
+      "label": "Tracer",
+      "group": "Overwatch",
+      "file": "figure-14.png",
+      "mask": "masks/figure-14-mask.png",
       "width": 512,
       "height": 512,
-      "alphaShare": 0.4016,
+      "alphaShare": 0.4144,
       "source": {
-        "subreddit": "zelda",
-        "title": "[TotK] [OC] What if Zelda had a hybrid half-dragon form?",
-        "author": "KabukiwiArt",
-        "permalink": "https://www.reddit.com/r/zelda/comments/1nwza7h/totk_oc_what_if_zelda_had_a_hybrid_halfdragon_form/",
-        "url": "https://i.redd.it/2yxj6sh2gwsf1.jpeg",
-        "score": 6359,
-        "api": "pullpush"
+        "group": "Overwatch",
+        "subreddit": "Overwatch",
+        "title": "Tracer",
+        "author": "Curated",
+        "permalink": "https://overwatch.fandom.com/wiki/Tracer",
+        "url": "https://static.wikia.nocookie.net/overwatch_gamepedia/images/6/63/OW2_Tracer.png/revision/latest?cb=20241102134907",
+        "score": 0,
+        "api": "curated-fandom:overwatch.fandom.com"
       },
       "stats": {
         "mask": {
-          "alphaShare": 0.4016,
-          "components": 1,
-          "largestShare": 0.982,
-          "secondRatio": 0.008,
-          "bboxAspect": 0.716,
-          "bbox": [
-            0,
-            77,
-            677,
-            1023
-          ]
-        },
-        "assetBytes": 76396,
-        "maskBytes": 2468,
-        "contentBox": {
-          "x": 110,
-          "y": 19,
-          "width": 291,
-          "height": 474
-        }
-      }
-    },
-    {
-      "index": 5,
-      "label": "Do you believe in God?",
-      "file": "figure-05.webp",
-      "mask": "masks/figure-05-mask.png",
-      "width": 512,
-      "height": 512,
-      "alphaShare": 0.3129,
-      "source": {
-        "subreddit": "AnimeART",
-        "title": "Do you believe in God?",
-        "author": "nisp_art",
-        "permalink": "https://www.reddit.com/r/AnimeART/comments/1rs7b70/do_you_believe_in_god/",
-        "url": "https://i.redd.it/1x8x0ykjapog1.png",
-        "score": 1592,
-        "api": "pullpush"
-      },
-      "stats": {
-        "mask": {
-          "alphaShare": 0.3129,
-          "components": 1,
-          "largestShare": 0.999,
-          "secondRatio": 0.001,
-          "bboxAspect": 0.646,
-          "bbox": [
-            54,
-            60,
-            663,
-            1003
-          ]
-        },
-        "assetBytes": 46860,
-        "maskBytes": 2095,
-        "contentBox": {
-          "x": 99,
-          "y": 19,
-          "width": 314,
-          "height": 474
-        }
-      }
-    },
-    {
-      "index": 6,
-      "label": "Raven and berry",
-      "file": "figure-06.webp",
-      "mask": "masks/figure-06-mask.png",
-      "width": 512,
-      "height": 512,
-      "alphaShare": 0.477,
-      "source": {
-        "subreddit": "AnimeART",
-        "title": "Raven and berry",
-        "author": "nisp_art",
-        "permalink": "https://www.reddit.com/r/AnimeART/comments/1nk8too/raven_and_berry/",
-        "url": "https://i.redd.it/ftqnxvbahxpf1.png",
-        "score": 1480,
-        "api": "pullpush"
-      },
-      "stats": {
-        "mask": {
-          "alphaShare": 0.477,
+          "alphaShare": 0.4144,
           "components": 1,
           "largestShare": 1.0,
           "secondRatio": 0.0,
-          "bboxAspect": 0.62,
+          "bboxAspect": 0.353,
           "bbox": [
-            158,
-            59,
-            755,
+            0,
+            4,
+            359,
             1023
           ]
         },
-        "assetBytes": 38696,
-        "maskBytes": 1841,
+        "assetBytes": 106640,
+        "maskBytes": 1821,
         "contentBox": {
-          "x": 109,
+          "x": 172,
           "y": 19,
-          "width": 294,
+          "width": 167,
           "height": 474
         }
       }
     },
     {
-      "index": 7,
-      "label": "The Blacksmith, what would you have her forge?",
-      "file": "figure-07.webp",
-      "mask": "masks/figure-07-mask.png",
+      "index": 15,
+      "label": "D.Va",
+      "group": "Overwatch",
+      "file": "figure-15.png",
+      "mask": "masks/figure-15-mask.png",
       "width": 512,
       "height": 512,
-      "alphaShare": 0.3254,
+      "alphaShare": 0.3885,
       "source": {
-        "subreddit": "AnimeART",
-        "title": "The Blacksmith, what would you have her forge?",
-        "author": "moongirlljazz",
-        "permalink": "https://www.reddit.com/r/AnimeART/comments/1nc05yx/the_blacksmith_what_would_you_have_her_forge/",
-        "url": "https://i.redd.it/ze7oq9p2c0of1.jpeg",
-        "score": 1200,
-        "api": "pullpush"
+        "group": "Overwatch",
+        "subreddit": "Overwatch",
+        "title": "D.Va",
+        "author": "Curated",
+        "permalink": "https://overwatch.fandom.com/wiki/D.Va",
+        "url": "https://static.wikia.nocookie.net/overwatch_gamepedia/images/1/1a/OW2_Dva.png/revision/latest?cb=20241108201346",
+        "score": 0,
+        "api": "curated-fandom:overwatch.fandom.com"
       },
       "stats": {
         "mask": {
-          "alphaShare": 0.3254,
+          "alphaShare": 0.3885,
           "components": 1,
-          "largestShare": 0.999,
-          "secondRatio": 0.001,
-          "bboxAspect": 0.702,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.941,
           "bbox": [
-            0,
-            31,
-            646,
-            951
+            25,
+            4,
+            678,
+            698
           ]
         },
-        "assetBytes": 35550,
-        "maskBytes": 2167,
+        "assetBytes": 268872,
+        "maskBytes": 2842,
         "contentBox": {
-          "x": 116,
+          "x": 32,
           "y": 19,
-          "width": 280,
+          "width": 447,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 16,
+      "label": "Mercy",
+      "group": "Overwatch",
+      "file": "figure-16.png",
+      "mask": "masks/figure-16-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4054,
+      "source": {
+        "group": "Overwatch",
+        "subreddit": "Overwatch",
+        "title": "Mercy",
+        "author": "Curated",
+        "permalink": "https://overwatch.fandom.com/wiki/Mercy",
+        "url": "https://static.wikia.nocookie.net/overwatch_gamepedia/images/1/11/OW2_Mercy.png/revision/latest?cb=20241102143122",
+        "score": 0,
+        "api": "curated-fandom:overwatch.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4054,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.427,
+          "bbox": [
+            0,
+            0,
+            436,
+            1023
+          ]
+        },
+        "assetBytes": 125154,
+        "maskBytes": 1817,
+        "contentBox": {
+          "x": 155,
+          "y": 19,
+          "width": 202,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 17,
+      "label": "Link",
+      "group": "The Legend of Zelda",
+      "file": "figure-17.png",
+      "mask": "masks/figure-17-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.3042,
+      "source": {
+        "group": "The Legend of Zelda",
+        "subreddit": "The Legend of Zelda",
+        "title": "Link",
+        "author": "Curated",
+        "permalink": "https://zelda.fandom.com/wiki/Link",
+        "url": "https://static.wikia.nocookie.net/zelda_gamepedia_en/images/4/47/TLoZ_Series_Link_Render.png/revision/latest/scale-to-width-down/1306?cb=20210220213135",
+        "score": 0,
+        "api": "curated-fandom:zelda.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.3042,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.637,
+          "bbox": [
+            11,
+            0,
+            646,
+            997
+          ]
+        },
+        "assetBytes": 152969,
+        "maskBytes": 2327,
+        "contentBox": {
+          "x": 105,
+          "y": 19,
+          "width": 302,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 18,
+      "label": "Zelda",
+      "group": "The Legend of Zelda",
+      "file": "figure-18.png",
+      "mask": "masks/figure-18-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.5088,
+      "source": {
+        "group": "The Legend of Zelda",
+        "subreddit": "The Legend of Zelda",
+        "title": "Zelda",
+        "author": "Curated",
+        "permalink": "https://zelda.fandom.com/wiki/File%3ABotW_Zelda_Artwork.png",
+        "url": "https://static.wikia.nocookie.net/zelda_gamepedia_en/images/0/0f/BotW_Zelda_Artwork.png/revision/latest/scale-to-width-down/1800?cb=20170417211716",
+        "score": 0,
+        "api": "curated-fandom_file:zelda.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.5088,
+          "components": 1,
+          "largestShare": 0.996,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.876,
+          "bbox": [
+            0,
+            1,
+            895,
+            1023
+          ]
+        },
+        "assetBytes": 271338,
+        "maskBytes": 2551,
+        "contentBox": {
+          "x": 46,
+          "y": 19,
+          "width": 420,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 19,
+      "label": "Ganondorf",
+      "group": "The Legend of Zelda",
+      "file": "figure-19.png",
+      "mask": "masks/figure-19-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.5005,
+      "source": {
+        "group": "The Legend of Zelda",
+        "subreddit": "The Legend of Zelda",
+        "title": "Ganondorf",
+        "author": "Curated",
+        "permalink": "https://zelda.fandom.com/wiki/File%3ASSBU_Ganondorf_Render.png",
+        "url": "https://static.wikia.nocookie.net/zelda_gamepedia_en/images/b/b3/SSBU_Ganondorf_Render.png/revision/latest/scale-to-width-down/1800?cb=20180615151317",
+        "score": 0,
+        "api": "curated-fandom_file:zelda.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.5005,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.995,
+          "bbox": [
+            33,
+            1,
+            1015,
+            988
+          ]
+        },
+        "assetBytes": 325382,
+        "maskBytes": 2827,
+        "contentBox": {
+          "x": 19,
+          "y": 19,
+          "width": 473,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 20,
+      "label": "Leon S. Kennedy",
+      "group": "Resident Evil",
+      "file": "figure-20.png",
+      "mask": "masks/figure-20-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4509,
+      "source": {
+        "group": "Resident Evil",
+        "subreddit": "Resident Evil",
+        "title": "Leon S. Kennedy",
+        "author": "Curated",
+        "permalink": "https://residentevil.fandom.com/wiki/Leon_Scott_Kennedy",
+        "url": "https://static.wikia.nocookie.net/residentevil/images/7/7d/RE9_-_Leon_Render.png/revision/latest?cb=20251212111407",
+        "score": 0,
+        "api": "curated-fandom:residentevil.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4509,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.346,
+          "bbox": [
+            38,
+            9,
+            381,
+            1003
+          ]
+        },
+        "assetBytes": 110115,
+        "maskBytes": 1850,
+        "contentBox": {
+          "x": 174,
+          "y": 19,
+          "width": 164,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 21,
+      "label": "Chris Redfield",
+      "group": "Resident Evil",
+      "file": "figure-21.png",
+      "mask": "masks/figure-21-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4818,
+      "source": {
+        "group": "Resident Evil",
+        "subreddit": "Resident Evil",
+        "title": "Chris Redfield",
+        "author": "Curated",
+        "permalink": "https://residentevil.fandom.com/wiki/Chris_Redfield",
+        "url": "https://static.wikia.nocookie.net/residentevil/images/d/d8/ChrisBFull.png/revision/latest/scale-to-width-down/805?cb=20231222181841",
+        "score": 0,
+        "api": "curated-fandom:residentevil.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4818,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.402,
+          "bbox": [
+            0,
+            0,
+            411,
+            1023
+          ]
+        },
+        "assetBytes": 112829,
+        "maskBytes": 1925,
+        "contentBox": {
+          "x": 160,
+          "y": 19,
+          "width": 191,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 22,
+      "label": "Ada Wong",
+      "group": "Resident Evil",
+      "file": "figure-22.png",
+      "mask": "masks/figure-22-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.3056,
+      "source": {
+        "group": "Resident Evil",
+        "subreddit": "Resident Evil",
+        "title": "Ada Wong",
+        "author": "Curated",
+        "permalink": "https://residentevil.fandom.com/wiki/Ada_Wong",
+        "url": "https://static.wikia.nocookie.net/residentevil/images/a/a7/Ada_Wong_RE6_render.png/revision/latest?cb=20260116014956",
+        "score": 0,
+        "api": "curated-fandom:residentevil.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.3056,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.436,
+          "bbox": [
+            0,
+            0,
+            445,
+            1023
+          ]
+        },
+        "assetBytes": 103263,
+        "maskBytes": 2044,
+        "contentBox": {
+          "x": 153,
+          "y": 19,
+          "width": 206,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 23,
+      "label": "Lucia",
+      "group": "GTA",
+      "file": "figure-23.png",
+      "mask": "masks/figure-23-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.719,
+      "source": {
+        "group": "GTA",
+        "subreddit": "GTA",
+        "title": "Lucia",
+        "author": "Curated",
+        "permalink": "https://gta.fandom.com/wiki/Lucia_Caminos",
+        "url": "https://static.wikia.nocookie.net/gtawiki/images/9/9f/Lucia_bike_portrait.png/revision/latest?cb=20261210215052",
+        "score": 0,
+        "api": "curated-fandom:gta.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.719,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.777,
+          "bbox": [
+            0,
+            0,
+            795,
+            1023
+          ]
+        },
+        "assetBytes": 273469,
+        "maskBytes": 1853,
+        "contentBox": {
+          "x": 75,
+          "y": 19,
+          "width": 361,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 24,
+      "label": "Jason",
+      "group": "GTA",
+      "file": "figure-24.png",
+      "mask": "masks/figure-24-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.5882,
+      "source": {
+        "group": "GTA",
+        "subreddit": "GTA",
+        "title": "Jason",
+        "author": "Curated",
+        "permalink": "https://gta.fandom.com/wiki/Jason_Duval",
+        "url": "https://static.wikia.nocookie.net/gtawiki/images/b/ba/JasonDuval-GTAVye-DealersChoice.png/revision/latest?cb=20261220110311",
+        "score": 0,
+        "api": "curated-fandom:gta.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.5882,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 1.03,
+          "bbox": [
+            0,
+            29,
+            999,
+            999
+          ]
+        },
+        "assetBytes": 276504,
+        "maskBytes": 1631,
+        "contentBox": {
+          "x": 19,
+          "y": 26,
+          "width": 474,
+          "height": 460
+        }
+      }
+    },
+    {
+      "index": 25,
+      "label": "Tommy Vercetti",
+      "group": "GTA",
+      "file": "figure-25.png",
+      "mask": "masks/figure-25-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.55,
+      "source": {
+        "group": "GTA",
+        "subreddit": "GTA",
+        "title": "Tommy Vercetti",
+        "author": "Curated",
+        "permalink": "https://gta.fandom.com/wiki/Tommy_Vercetti",
+        "url": "https://static.wikia.nocookie.net/gtawiki/images/a/ae/TommyVercetti-GTAVC.jpg/revision/latest?cb=20220618090315",
+        "score": 0,
+        "api": "curated-fandom:gta.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.55,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 1.021,
+          "bbox": [
+            0,
+            19,
+            939,
+            939
+          ]
+        },
+        "assetBytes": 207903,
+        "maskBytes": 1521,
+        "contentBox": {
+          "x": 19,
+          "y": 24,
+          "width": 474,
+          "height": 464
+        }
+      }
+    },
+    {
+      "index": 26,
+      "label": "Doom Slayer",
+      "group": "DOOM",
+      "file": "figure-26.png",
+      "mask": "masks/figure-26-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.2971,
+      "source": {
+        "group": "DOOM",
+        "subreddit": "DOOM",
+        "title": "Doom Slayer",
+        "author": "Curated",
+        "permalink": "https://doom.fandom.com/wiki/File%3ADoomSlayerPro-League_Armor_%28Quake_Champions.jpg.jpg",
+        "url": "https://static.wikia.nocookie.net/doom/images/9/9a/DoomSlayerPro-League_Armor_%28Quake_Champions.jpg.jpg/revision/latest?cb=20250612171943",
+        "score": 0,
+        "api": "curated-fandom_file:doom.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.2971,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.576,
+          "bbox": [
+            96,
+            20,
+            452,
+            639
+          ]
+        },
+        "assetBytes": 156269,
+        "maskBytes": 2110,
+        "contentBox": {
+          "x": 120,
+          "y": 19,
+          "width": 272,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 27,
+      "label": "Hatsune Miku",
+      "group": "Vocaloid",
+      "file": "figure-27.png",
+      "mask": "masks/figure-27-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4371,
+      "source": {
+        "group": "Vocaloid",
+        "subreddit": "Vocaloid",
+        "title": "Hatsune Miku",
+        "author": "Curated",
+        "permalink": "https://vocaloid.fandom.com/wiki/Hatsune_Miku",
+        "url": "https://static.wikia.nocookie.net/vocaloid/images/e/e4/MIKU_SP.png/revision/latest/scale-to-width-down/1500?cb=20241025033142",
+        "score": 0,
+        "api": "curated-fandom:vocaloid.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4371,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.701,
+          "bbox": [
+            57,
+            23,
+            753,
+            1016
+          ]
+        },
+        "assetBytes": 163050,
+        "maskBytes": 2423,
+        "contentBox": {
+          "x": 90,
+          "y": 19,
+          "width": 332,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 28,
+      "label": "Megurine Luka",
+      "group": "Vocaloid",
+      "file": "figure-28.png",
+      "mask": "masks/figure-28-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.3115,
+      "source": {
+        "group": "Vocaloid",
+        "subreddit": "Vocaloid",
+        "title": "Megurine Luka",
+        "author": "Curated",
+        "permalink": "https://vocaloid.fandom.com/wiki/Megurine_Luka",
+        "url": "https://static.wikia.nocookie.net/vocaloid/images/8/80/LUKA_SP.png/revision/latest/scale-to-width-down/1500?cb=20241025030907",
+        "score": 0,
+        "api": "curated-fandom:vocaloid.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.3115,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.433,
+          "bbox": [
+            133,
+            9,
+            571,
+            1022
+          ]
+        },
+        "assetBytes": 126592,
+        "maskBytes": 1820,
+        "contentBox": {
+          "x": 153,
+          "y": 19,
+          "width": 205,
+          "height": 474
+        }
+      }
+    },
+    {
+      "index": 29,
+      "label": "Asuka",
+      "group": "Evangelion",
+      "file": "figure-29.png",
+      "mask": "masks/figure-29-mask.png",
+      "width": 512,
+      "height": 512,
+      "alphaShare": 0.4009,
+      "source": {
+        "group": "Evangelion",
+        "subreddit": "Evangelion",
+        "title": "Asuka",
+        "author": "Curated",
+        "permalink": "https://evangelion.fandom.com/wiki/Asuka_Langley_Sohryu",
+        "url": "https://static.wikia.nocookie.net/evangelion/images/4/46/Asuka_Langley_Soryu_in_her_iconic_outfit.png/revision/latest/scale-to-width-down/817?cb=20180306224921",
+        "score": 0,
+        "api": "curated-fandom:evangelion.fandom.com"
+      },
+      "stats": {
+        "mask": {
+          "alphaShare": 0.4009,
+          "components": 1,
+          "largestShare": 1.0,
+          "secondRatio": 0.0,
+          "bboxAspect": 0.388,
+          "bbox": [
+            11,
+            4,
+            403,
+            1016
+          ]
+        },
+        "assetBytes": 113368,
+        "maskBytes": 1904,
+        "contentBox": {
+          "x": 164,
+          "y": 19,
+          "width": 184,
           "height": 474
         }
       }
