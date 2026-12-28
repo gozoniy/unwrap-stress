@@ -2166,11 +2166,15 @@ export class GameView {
       bumpMap: Boolean(material.bumpMap),
       colorMap: Boolean(material.map),
     };
-    // Crease normal-map filter is disabled for now; keep the code path for
-    // the holo shader only.
-    this.wrapperCreaseUniforms = null;
+    const creaseUniforms: WrapperCreaseUniforms = {
+      map: { value: this.surface.creaseNormal },
+      dir: { value: new THREE.Vector2(1, 0) },
+      scale: { value: new THREE.Vector2(1, 1) },
+      strength: { value: 0 },
+    };
+    this.wrapperCreaseUniforms = creaseUniforms;
     this.wrapperCreaseTension = 0;
-    this.attachHoloToMaterial(material, 0.9);
+    this.attachHoloToMaterial(material, 0.9, creaseUniforms);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.castShadow = true;
