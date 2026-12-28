@@ -3364,6 +3364,7 @@ export class GameView {
           // flips; folded/projected triangles and fringe strips then keep the
           // same lighting and holo gradient as the surrounding sheet.
           normal = normalize(vSheetNormal);
+          nonPerturbedNormal = normal;
           faceDirection = 1.0;`,
         )
         .replace(
@@ -6228,11 +6229,14 @@ export class GameView {
       const edge = this.fringeEdges[edgeIndex];
       const na = solver.nodes[edge.a];
       const nb = solver.nodes[edge.b];
+      const inner = solver.nodes[edge.innerNode];
       const dx = nb.x - na.x;
       const dy = nb.y - na.y;
       const length = Math.hypot(dx, dy) || 1;
       const tx = dx / length;
       const ty = dy / length;
+      const midX = (na.x + nb.x) / 2;
+      const midY = (na.y + nb.y) / 2;
       const edgeNormal = edgeNormals[edgeIndex];
       const startNormal = vertexNormals.get(edge.a);
       const endNormal = vertexNormals.get(edge.b);
@@ -6299,11 +6303,23 @@ export class GameView {
       const vSpan = (0.9 - edgeVShift * 0.07) / FRINGE_STYLES;
       const mappedA = this.mapSheetPoint(na.x, na.y, na.strain, na.dangling);
       const mappedB = this.mapSheetPoint(nb.x, nb.y, nb.strain, nb.dangling);
+      const mappedInner = this.mapSheetPoint(inner.x, inner.y, inner.strain, inner.dangling);
+      const restUx = restB.x - restA.x;
+      const restUy = restB.y - restA.y;
+      const restVx = restInner.x - restMidX;
+      const restVy = restInner.y - restMidY;
+      const physUx = nb.x - na.x;
+      const physUy = nb.y - na.y;
+      const physVx = inner.x - midX;
+      const physVy = inner.y - midY;
+      const basisDet = physUx * physVy - physUy * physVx;
+      const invDet = Math.abs(basisDet) > 1e-7 ? 1 / basisDet : 0;
+      const zMid = (mappedA.z + mappedB.z) / 2;
+      const zU = mappedB.z - mappedA.z;
+      const zV = mappedInner.z - zMid;
 
       for (let alongIndex = 0; alongIndex <= FRINGE_SEGMENTS; alongIndex += 1) {
         const along = alongIndex / FRINGE_SEGMENTS;
-        const baseX = na.x + dx * along;
-        const baseY = na.y + dy * along;
         // Blend from the shared vertex normals at the ends into this edge's
         // own normal in the middle, so neighbouring strips overlap smoothly.
         const fromStart = along < 0.5 ? 1 - along * 2 : 0;
@@ -6341,11 +6357,7 @@ export class GameView {
         const lateralWave = (style === 1 || style === 3)
           ? Math.sin(along * Math.PI * 2 * (waveFreq * 0.8 + 0.4) + skewPhase * 0.8) * baseWidth * 0.22
           : 0;
-        const edgeStrain = na.strain + (nb.strain - na.strain) * along;
         const shadeAlong = 1 + (tensionA + (tensionB - tensionA) * along);
-        const mapBaseX = na.x + dx * along;
-        const mapBaseY = na.y + dy * along;
-        const mappedBase = this.mapSheetPoint(mapBaseX, mapBaseY, edgeStrain, edge.dangling);
         // The wrapper edge is a straight segment between its two vertices;
         // match it exactly at cross=0 so the fringe grows out without a seam.
         const baseX3 = mappedA.x + (mappedB.x - mappedA.x) * along;
@@ -6361,16 +6373,21 @@ export class GameView {
         for (let crossIndex = 0; crossIndex < FRINGE_RINGS; crossIndex += 1) {
           const cross = crossIndex / (FRINGE_RINGS - 1);
           const distance = reach * cross;
-          const lateral = (skew + lateralWave) * cross;
-          const x = baseX + outX * distance + tx * lateral;
-          const y = baseY + outY * distance + ty * lateral;
-          const mappedOut = this.mapSheetPoint(x, y, edgeStrain, edge.dangling);
+          const lateral = (skew + lateralWave) * cross * cross;
+          const dispX = outX * distance + tx * lateral;
+          const dispY = outY * distance + ty * lateral;
+          // Express the outward displacement in the adjacent wrapper
+          // triangle's physical basis, then continue the triangle's rest UV
+          // and plane linearly. This makes position, UV and bump derivatives
+          // C1-continuous across the tear edge.
+          const alpha = invDet !== 0 ? (dispX * physVy - dispY * physVx) * invDet : 0;
+          const beta = invDet !== 0 ? (physUx * dispY - physUy * dispX) * invDet : 0;
           const curlNoise = 0.82
             + 0.18 * Math.sin(along * Math.PI * 2 * (waveFreq * 0.6 + 0.5) + wavePhase * 1.3);
-          const px = baseX3 + (mappedOut.x - mappedBase.x);
-          const py = baseY3 + (mappedOut.y - mappedBase.y);
-          const pz = baseZ3 + (mappedOut.z - mappedBase.z)
-            + curl * cross * cross * curlNoise + 0.0004 * cross;
+          const px = baseX3 + dispX;
+          const py = baseY3 + dispY;
+          const pz = baseZ3 + alpha * zU + beta * zV
+            + curl * cross * cross * curlNoise + 0.0002 * cross * cross;
           const vertex = edgeIndex * (FRINGE_SEGMENTS + 1) * FRINGE_RINGS
             + alongIndex * FRINGE_RINGS
             + crossIndex;
@@ -6380,8 +6397,8 @@ export class GameView {
           // Continue the wrapping pattern from the sheet boundary in rest UV
           // space, so the fringe is the same material instead of a differently
           // sampled texture strip glued next to the sheet.
-          const restX = restA.x + restDx * along + restNx * distance + restTx * lateral;
-          const restY = restA.y + restDy * along + restNy * distance + restTy * lateral;
+          const restX = restA.x + restUx * along + alpha * restUx + beta * restVx;
+          const restY = restA.y + restUy * along + alpha * restUy + beta * restVy;
           this.fringeUv.setXY(vertex, 0.5 + restX / UV_SPAN_X, 0.5 + restY / UV_SPAN_Y);
           // Vary the horizontal phase of the alpha texture per edge too, so
           // every edge gets a different random torn silhouette.
