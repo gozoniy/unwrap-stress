@@ -3013,7 +3013,7 @@ export class GameView {
       }
       card.tearFraction = card.cols > 0 ? desired / card.cols : 0;
       const peelLift = 0.03 + 0.07 * card.tearFraction;
-      this.layoutWallCard(card, false, peelLift);
+      this.layoutWallCard(card, false, peelLift, this.wallDragDx, this.wallDragDy);
     } else {
       // Opening: finish the tear and swing the cardboard flaps open rigidly
       // around their outer hinges (no stretching or rubber-banding).
@@ -3045,6 +3045,8 @@ export class GameView {
     card: WallCardState,
     opening: boolean,
     peelLift: number,
+    dragX = 0,
+    dragY = 0,
   ): void {
     const rowsInRegion = card.rowsHalf;
     const totalRows = Math.floor(card.nodeCount / card.cols);
@@ -3101,7 +3103,12 @@ export class GameView {
           else if (col === tornMin - 1 || col === tornMax + 1) colWeight = 0.35;
           if (colWeight > 0) {
             if (isStrip) {
-              z += peelLift * 1.55 * colWeight;
+              // The torn pull-strip is visibly grabbed: it lifts and follows
+              // the pointer while its unbroken ends stay on the perforation.
+              const follow = Math.min(1, colWeight);
+              x += dragX * 0.85 * follow;
+              y += dragY * 0.85 * follow;
+              z += peelLift * 2.2 * colWeight + 0.04 * colWeight;
             } else {
               const isTopPanel = region === 0;
               const hingeRow = isTopPanel ? 0 : totalRows - 1;
