@@ -380,6 +380,65 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+function createTreeShadowTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.clearRect(0, 0, size, size);
+  const cx = size / 2;
+  const cy = size / 2;
+  // Wide soft penumbra.
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1.0, 0.8);
+  ctx.translate(-cx, -cy);
+  const soft = ctx.createRadialGradient(cx, cy, size * 0.03, cx, cy, size * 0.47);
+  soft.addColorStop(0, 'rgba(32, 38, 31, 0.5)');
+  soft.addColorStop(0.42, 'rgba(32, 38, 31, 0.3)');
+  soft.addColorStop(0.75, 'rgba(32, 38, 31, 0.1)');
+  soft.addColorStop(1, 'rgba(32, 38, 31, 0)');
+  ctx.fillStyle = soft;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.47, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // Tighter baked AO right under the pot.
+  const contact = ctx.createRadialGradient(cx, cy, size * 0.01, cx, cy, size * 0.26);
+  contact.addColorStop(0, 'rgba(22, 27, 22, 0.55)');
+  contact.addColorStop(0.55, 'rgba(22, 27, 22, 0.28)');
+  contact.addColorStop(1, 'rgba(22, 27, 22, 0)');
+  ctx.fillStyle = contact;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.26, 0, Math.PI * 2);
+  ctx.fill();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function applyConeAO(
+  geometry: THREE.BufferGeometry,
+  height: number,
+  baseShade: number,
+  topShade: number,
+): void {
+  const position = geometry.getAttribute('position');
+  const colors = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) {
+    const y = position.getY(i);
+    const t = clamp01((y + height / 2) / Math.max(0.001, height));
+    const shade = lerp(baseShade, topShade, Math.pow(t, 0.85));
+    colors[i * 3] = shade;
+    colors[i * 3 + 1] = shade;
+    colors[i * 3 + 2] = shade;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
 const CONTACT_SHADOW_FOOTPRINT = 0.62;
 
 interface SurfaceTextures {
@@ -1822,6 +1881,85 @@ function createFigureModel(
   return group;
 }
 
+function createPaintingModel(
+  photoTexture: THREE.Texture | null,
+  accentColor: number,
+  envMap: THREE.Texture,
+): THREE.Group {
+  const group = new THREE.Group();
+  const outerW = 1.2;
+  const outerH = 1.32;
+  const depth = 0.1;
+  const frameBar = 0.065;
+  const lip = 0.013;
+  const openW = outerW - 2 * frameBar - 2 * lip;
+  const openH = outerH - 2 * frameBar - 2 * lip;
+  const matMargin = 0.045;
+  const photoW = openW - 2 * matMargin;
+  const photoH = openH - 2 * matMargin;
+  const add = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x = 0,
+    y = 0,
+    z = 0,
+  ): void => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+  const wood = new THREE.MeshStandardMaterial({
+    color: 0x4a3120,
+    roughness: 0.36,
+    metalness: 0.12,
+    envMap,
+    envMapIntensity: 0.7,
+  });
+  const gilded = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    roughness: 0.26,
+    metalness: 0.78,
+    envMap,
+    envMapIntensity: 1.3,
+  });
+  const mount = new THREE.MeshStandardMaterial({
+    color: 0xf3eee3,
+    roughness: 0.94,
+    metalness: 0,
+  });
+  const backing = new THREE.MeshStandardMaterial({
+    color: 0x2f2118,
+    roughness: 0.72,
+    metalness: 0.05,
+  });
+  add(new THREE.BoxGeometry(outerW, frameBar, depth), wood, 0, outerH / 2 - frameBar / 2, 0);
+  add(new THREE.BoxGeometry(outerW, frameBar, depth), wood, 0, -outerH / 2 + frameBar / 2, 0);
+  add(new THREE.BoxGeometry(frameBar, outerH - 2 * frameBar, depth), wood, -outerW / 2 + frameBar / 2, 0, 0);
+  add(new THREE.BoxGeometry(frameBar, outerH - 2 * frameBar, depth), wood, outerW / 2 - frameBar / 2, 0, 0);
+  const lipX = outerW / 2 - frameBar - lip / 2;
+  const lipY = outerH / 2 - frameBar - lip / 2;
+  const lipZ = 0.004;
+  const lipDepth = depth - 0.004;
+  add(new THREE.BoxGeometry(outerW - 2 * frameBar, lip, lipDepth), gilded, 0, lipY, lipZ);
+  add(new THREE.BoxGeometry(outerW - 2 * frameBar, lip, lipDepth), gilded, 0, -lipY, lipZ);
+  add(new THREE.BoxGeometry(lip, outerH - 2 * frameBar - 2 * lip, lipDepth), gilded, -lipX, 0, lipZ);
+  add(new THREE.BoxGeometry(lip, outerH - 2 * frameBar - 2 * lip, lipDepth), gilded, lipX, 0, lipZ);
+  add(new THREE.BoxGeometry(outerW - 0.004, outerH - 0.004, 0.02), backing, 0, 0, -depth / 2 + 0.01);
+  add(new THREE.PlaneGeometry(outerW - 2 * frameBar, outerH - 2 * frameBar), mount, 0, 0, 0.0452);
+  const photoMaterial = new THREE.MeshStandardMaterial({
+    color: photoTexture ? 0xffffff : 0xe3dccf,
+    map: photoTexture,
+    roughness: 0.58,
+    metalness: 0,
+    envMap,
+    envMapIntensity: 0.3,
+  });
+  add(new THREE.PlaneGeometry(photoW, photoH), photoMaterial, 0, 0, 0.0486);
+  return group;
+}
+
 function shimmerLevelForKind(kind: WrapperPreset['look']['kind']): number {
   return kind === 'glitter' ? 0.95 : kind === 'foil' ? 0.55 : kind === 'satin' ? 0.32 : 0.16;
 }
@@ -1922,6 +2060,7 @@ export class GameView {
   private readonly itemTextures: THREE.Texture[] = [];
   private readonly contactShadow: THREE.Mesh;
   private readonly contactShadowMap: THREE.CanvasTexture;
+  private readonly treeShadowTexture: THREE.CanvasTexture;
   private readonly floorReflection: Reflector;
   private reflectionSkip = false;
   private wallMode: WallMode = 'idle';
@@ -1931,6 +2070,8 @@ export class GameView {
   private readonly wallTarget = new THREE.Vector2();
   private wallTearOpen = false;
   private wallCard: WallCardState | null = null;
+  private wallDragStartX = 0;
+  private wallDragStartY = 0;
   private wallDragDx = 0;
   private wallDragDy = 0;
   private wallCardActive = false;
@@ -2073,13 +2214,16 @@ export class GameView {
     phase: number;
     appear: boolean;
     age: number;
+    kind: 'ornament' | 'figure' | 'painting';
   }> = [];
   private treeHeldGroup: THREE.Group | null = null;
   private treePlacementMode = false;
   private treeHeldAngle = Math.PI / 2;
   private treeHeldY = 1.5;
   private treeHeldBaseScale = 1;
-  private treeHeldKind: 'ornament' | 'figure' = 'ornament';
+  private treeHeldKind: 'ornament' | 'figure' | 'painting' = 'ornament';
+  private treeHeldX = 0.55;
+  private treeHeldZ = 0.9;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -2128,6 +2272,7 @@ export class GameView {
     this.scene.add(rim);
 
     this.contactShadowMap = createContactShadowTexture();
+    this.treeShadowTexture = createTreeShadowTexture();
     this.contactShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({
@@ -2682,7 +2827,7 @@ export class GameView {
           rest: 0,
           alive: true,
           weak: true,
-          tearGap: 0.17 + Math.random() * 0.08,
+          tearGap: 0.26 + Math.random() * 0.08,
           damage: 0,
         });
       }
@@ -2988,8 +3133,15 @@ export class GameView {
     }
 
     if (this.wallMode !== 'opening') {
-      // Dragging: tear progressively along the perforation from the grab
-      // column outward, just like pulling a strip of wrapping paper.
+      if (card.stripNodeIds.length > 0) {
+        // Double perforation: the pull-strip is a real Verlet polygon mesh,
+        // grabbed by the pointer and torn away from its seam anchors.
+        this.stepWallStripTear(card, dt);
+        this.updateWallCardGeometry(card);
+        return;
+      }
+      // Single perforation (no strip): tear progressively along the line from
+      // the grab column outward, like pulling a sheet of wrapping paper.
       const dragMag = Math.hypot(this.wallDragDx, this.wallDragDy);
       const target = clamp01((dragMag - 0.03) / 0.56);
       const desired = target > 0.005
@@ -3136,6 +3288,107 @@ export class GameView {
     }
   }
 
+  private stepWallStripTear(card: WallCardState, dt: number): void {
+    const dragMag = Math.hypot(this.wallDragDx, this.wallDragDy);
+    const damping = 0.93;
+    const gravity = 0.0017;
+    const targetZ = LID_Z + 0.025 + Math.min(0.36, dragMag * 0.85);
+    for (const i of card.stripNodeIds) {
+      if (card.grabbed[i]) {
+        const tx = this.wallDragStartX + this.wallDragDx + card.grabOffX[i];
+        const ty = this.wallDragStartY + this.wallDragDy + card.grabOffY[i];
+        const oldX = card.x[i];
+        const oldY = card.y[i];
+        const oldZ = card.z[i];
+        card.x[i] += (tx - card.x[i]) * 0.36;
+        card.y[i] += (ty - card.y[i]) * 0.36;
+        card.z[i] += (targetZ - card.z[i]) * 0.32;
+        card.px[i] = oldX;
+        card.py[i] = oldY;
+        card.pz[i] = oldZ;
+      } else {
+        const vx = (card.x[i] - card.px[i]) * damping;
+        const vy = (card.y[i] - card.py[i]) * damping;
+        const vz = (card.z[i] - card.pz[i]) * damping;
+        card.px[i] = card.x[i];
+        card.py[i] = card.y[i];
+        card.pz[i] = card.z[i];
+        card.x[i] += vx;
+        card.y[i] += vy;
+        card.z[i] += vz - gravity;
+      }
+    }
+    for (let iteration = 0; iteration < 8; iteration += 1) {
+      for (const linkId of card.stripLinkIds) {
+        const link = card.links[linkId];
+        const a = link.a;
+        const b = link.b;
+        const dx = card.x[b] - card.x[a];
+        const dy = card.y[b] - card.y[a];
+        const dz = card.z[b] - card.z[a];
+        const distance = Math.hypot(dx, dy, dz);
+        if (distance < 1e-8) continue;
+        const correction = (distance - link.rest) / distance * 0.5;
+        card.x[a] += dx * correction;
+        card.y[a] += dy * correction;
+        card.z[a] += dz * correction;
+        card.x[b] -= dx * correction;
+        card.y[b] -= dy * correction;
+        card.z[b] -= dz * correction;
+      }
+    }
+    const clampedDt = Math.min(2.2, Math.max(0.35, dt * 60));
+    let total = 0;
+    let broken = 0;
+    for (const seam of card.seams) {
+      for (let col = 0; col < card.cols; col += 1) {
+        const link = card.links[seam[col]];
+        total += 1;
+        if (!link.alive) {
+          broken += 1;
+          continue;
+        }
+        const stripNode = card.strip[link.a] ? link.a : link.b;
+        const anchorNode = stripNode === link.a ? link.b : link.a;
+        const ax = card.restX[anchorNode];
+        const ay = card.restY[anchorNode];
+        const az = card.restZ[anchorNode];
+        let dx = card.x[stripNode] - ax;
+        let dy = card.y[stripNode] - ay;
+        let dz = card.z[stripNode] - az;
+        const gap = Math.hypot(dx, dy, dz);
+        if (gap > 0.07) {
+          link.damage += Math.min(0.35, (gap - 0.07) * 3.4) * clampedDt;
+        }
+        if (gap > link.tearGap) link.damage = 1;
+        if (link.damage >= 1) {
+          link.alive = false;
+          broken += 1;
+          continue;
+        }
+        // Alive perforation links hold the strip softly to the seam; under a
+        // strong pull they stretch and eventually reach their tear threshold.
+        const pull = 0.18;
+        card.x[stripNode] -= dx * pull;
+        card.y[stripNode] -= dy * pull;
+        card.z[stripNode] -= dz * pull;
+        dx = 0; dy = 0; dz = 0;
+        void dx; void dy; void dz;
+      }
+    }
+    for (let col = 0; col < card.cols; col += 1) {
+      let allDead = card.seams.length > 0;
+      for (const seam of card.seams) {
+        if (card.links[seam[col]].alive) {
+          allDead = false;
+          break;
+        }
+      }
+      card.tornCols[col] = allDead ? 1 : 0;
+    }
+    card.tearFraction = total > 0 ? broken / total : 0;
+  }
+
   private stepWallStrip(card: WallCardState): void {
     if (card.stripNodeIds.length === 0) return;
     const damping = 0.988;
@@ -3182,6 +3435,8 @@ export class GameView {
     }
     this.wallMode = 'dragging';
     this.wallOffset.set(0, 0);
+    this.wallDragStartX = x;
+    this.wallDragStartY = y;
     this.wallDragDx = 0;
     this.wallDragDy = 0;
     this.wallCardActive = false;
@@ -3204,6 +3459,24 @@ export class GameView {
       link.damage = 0;
     }
     this.layoutWallCard(card, false, 0);
+    if (card.stripNodeIds.length > 0) {
+      for (const i of card.stripNodeIds) {
+        const col = i % card.cols;
+        if (Math.abs(col - colTarget) <= 1) {
+          card.grabbed[i] = 1;
+          card.grabOffX[i] = card.restX[i] - x;
+          card.grabOffY[i] = card.restY[i] - y;
+        } else {
+          card.grabbed[i] = 0;
+        }
+        card.x[i] = card.restX[i];
+        card.y[i] = card.restY[i];
+        card.z[i] = card.restZ[i];
+        card.px[i] = card.x[i];
+        card.py[i] = card.y[i];
+        card.pz[i] = card.z[i];
+      }
+    }
     this.updateWallCardGeometry(card);
   }
 
@@ -3309,9 +3582,12 @@ export class GameView {
       for (const i of card.stripNodeIds) {
         const rx = card.restX[i] / halfW;
         const ry = card.restY[i] / halfH;
-        const vx = ux * 0.02 * force + (-ry) * 0.004 + (Math.random() - 0.5) * 0.004;
-        const vy = uy * 0.02 * force + rx * 0.004 + (Math.random() - 0.5) * 0.004;
-        const vz = 0.036 * force + Math.abs(rx) * 0.012 + (Math.random() - 0.5) * 0.008;
+        const curVx = card.x[i] - card.px[i];
+        const curVy = card.y[i] - card.py[i];
+        const curVz = card.z[i] - card.pz[i];
+        const vx = curVx * 0.6 + (ux * 0.012 * force + (-ry) * 0.003) * 0.5;
+        const vy = curVy * 0.6 + (uy * 0.012 * force + rx * 0.003) * 0.5;
+        const vz = curVz * 0.6 + (0.028 * force + Math.abs(rx) * 0.008) * 0.5;
         card.px[i] = card.x[i] - vx;
         card.py[i] = card.y[i] - vy;
         card.pz[i] = card.z[i] - vz;
@@ -4385,75 +4661,13 @@ export class GameView {
         break;
       }
       case 'painting': {
-        // A wooden frame with a cream mount and one meme inside.
-        const outerW = 1.2;
-        const outerH = 1.32;
-        const depth = 0.1;
-        const frameBar = 0.065;
-        const lip = 0.013;
-        const openW = outerW - 2 * frameBar - 2 * lip;
-        const openH = outerH - 2 * frameBar - 2 * lip;
-        const matMargin = 0.045;
-        const photoW = openW - 2 * matMargin;
-        const photoH = openH - 2 * matMargin;
-
-        const wood = new THREE.MeshStandardMaterial({
-          color: 0x4a3120,
-          roughness: 0.36,
-          metalness: 0.12,
-          envMap: this.envMap,
-          envMapIntensity: 0.7,
-        });
-        const gilded = new THREE.MeshStandardMaterial({
-          color: palette.accent,
-          roughness: 0.26,
-          metalness: 0.78,
-          envMap: this.envMap,
-          envMapIntensity: 1.3,
-        });
-        const mount = new THREE.MeshStandardMaterial({
-          color: 0xf3eee3,
-          roughness: 0.94,
-          metalness: 0,
-        });
-        const backing = new THREE.MeshStandardMaterial({
-          color: 0x2f2118,
-          roughness: 0.72,
-          metalness: 0.05,
-        });
-
-        add(new THREE.BoxGeometry(outerW, frameBar, depth), wood, 0, outerH / 2 - frameBar / 2, 0);
-        add(new THREE.BoxGeometry(outerW, frameBar, depth), wood, 0, -outerH / 2 + frameBar / 2, 0);
-        add(new THREE.BoxGeometry(frameBar, outerH - 2 * frameBar, depth), wood, -outerW / 2 + frameBar / 2, 0, 0);
-        add(new THREE.BoxGeometry(frameBar, outerH - 2 * frameBar, depth), wood, outerW / 2 - frameBar / 2, 0, 0);
-
-        const lipX = outerW / 2 - frameBar - lip / 2;
-        const lipY = outerH / 2 - frameBar - lip / 2;
-        const lipZ = 0.004;
-        const lipDepth = depth - 0.004;
-        add(new THREE.BoxGeometry(outerW - 2 * frameBar, lip, lipDepth), gilded, 0, lipY, lipZ);
-        add(new THREE.BoxGeometry(outerW - 2 * frameBar, lip, lipDepth), gilded, 0, -lipY, lipZ);
-        add(new THREE.BoxGeometry(lip, outerH - 2 * frameBar - 2 * lip, lipDepth), gilded, -lipX, 0, lipZ);
-        add(new THREE.BoxGeometry(lip, outerH - 2 * frameBar - 2 * lip, lipDepth), gilded, lipX, 0, lipZ);
-
-        add(new THREE.BoxGeometry(outerW - 0.004, outerH - 0.004, 0.02), backing, 0, 0, -depth / 2 + 0.01);
-        add(new THREE.PlaneGeometry(outerW - 2 * frameBar, outerH - 2 * frameBar), mount, 0, 0, 0.0452);
-
         const photoIndex = spec.photos?.[0];
         const photoTexture = spec.customPhoto
           ? getCustomPhotoTexture(spec.customPhoto)
           : photoIndex === undefined
             ? null
             : getMemeTexture(photoIndex);
-        const photoMaterial = new THREE.MeshStandardMaterial({
-          color: photoTexture ? 0xffffff : 0xe3dccf,
-          map: photoTexture,
-          roughness: 0.58,
-          metalness: 0,
-          envMap: this.envMap,
-          envMapIntensity: 0.3,
-        });
-        add(new THREE.PlaneGeometry(photoW, photoH), photoMaterial, 0, 0, 0.0486);
+        group.add(createPaintingModel(photoTexture, palette.accent, this.envMap));
         break;
       }
       case 'ornament': {
@@ -5841,26 +6055,35 @@ export class GameView {
     if (!this.treeRoot) return;
     this.clearTreePlacement();
     const isFigure = entry.kind === 'figure';
-    this.treeHeldKind = isFigure ? 'figure' : 'ornament';
-    this.treeHeldBaseScale = isFigure ? 0.48 : 1;
-    const held = isFigure
-      ? createFigureModel(
-        entry.customPhoto ? getCustomPhotoTexture(entry.customPhoto) : getFigureTexture(entry.meme),
+    const isPainting = entry.kind === 'painting';
+    this.treeHeldKind = isPainting ? 'painting' : isFigure ? 'figure' : 'ornament';
+    this.treeHeldBaseScale = isPainting ? 0.42 : isFigure ? 0.48 : 1;
+    const held = isPainting
+      ? createPaintingModel(
+        entry.customPhoto ? getCustomPhotoTexture(entry.customPhoto) : getMemeTexture(entry.meme),
+        0xd9b36c,
         this.envMap,
-        { showStand: false },
       )
-      : createOrnamentModel({
-        radius: 0.225,
-        photos: [entry.meme],
-        customPhoto: entry.customPhoto,
-        tint: entry.tint,
-        envMap: this.envMap,
-      });
+      : isFigure
+        ? createFigureModel(
+          entry.customPhoto ? getCustomPhotoTexture(entry.customPhoto) : getFigureTexture(entry.meme),
+          this.envMap,
+          { showStand: false },
+        )
+        : createOrnamentModel({
+          radius: 0.225,
+          photos: [entry.meme],
+          customPhoto: entry.customPhoto,
+          tint: entry.tint,
+          envMap: this.envMap,
+        });
     held.scale.setScalar(this.treeHeldBaseScale * 1.06);
     this.treeHeldGroup = held;
     this.treePlacementMode = true;
     this.treeHeldY = 1.55;
     this.treeHeldAngle = Math.PI / 2;
+    this.treeHeldX = 0.55;
+    this.treeHeldZ = 0.9;
     this.applyTreeHeldPose();
     this.treeRoot.add(held);
   }
@@ -5871,6 +6094,15 @@ export class GameView {
 
   previewTreePlacement(clientX: number, clientY: number): boolean {
     if (!this.treePlacementMode || !this.treeRoot || !this.treeHeldGroup) return false;
+    if (this.treeHeldKind === 'painting') {
+      const spot = this.treeGroundPlacementAt(clientX, clientY);
+      if (!spot) return false;
+      this.treeHeldX = spot.x;
+      this.treeHeldZ = spot.z;
+      this.treeHeldAngle = spot.angle;
+      this.applyTreeHeldPose();
+      return true;
+    }
     const spot = this.treePlacementAt(clientX, clientY);
     if (!spot) return false;
     this.treeHeldY = spot.y;
@@ -5879,8 +6111,22 @@ export class GameView {
     return true;
   }
 
-  placeTreeOrnament(clientX: number, clientY: number): { y: number; angle: number } | null {
+  placeTreeOrnament(clientX: number, clientY: number): {
+    y?: number;
+    angle: number;
+    x?: number;
+    z?: number;
+  } | null {
     if (!this.treePlacementMode || !this.treeRoot) return null;
+    if (this.treeHeldKind === 'painting') {
+      const spot = this.treeGroundPlacementAt(clientX, clientY);
+      if (!spot) return null;
+      this.treeHeldX = spot.x;
+      this.treeHeldZ = spot.z;
+      this.treeHeldAngle = spot.angle;
+      this.applyTreeHeldPose();
+      return spot;
+    }
     const spot = this.treePlacementAt(clientX, clientY);
     if (!spot) return null;
     this.treeHeldY = spot.y;
@@ -5889,9 +6135,49 @@ export class GameView {
     return spot;
   }
 
+  private treeGroundPlacementAt(clientX: number, clientY: number): { x: number; z: number; angle: number } | null {
+    if (!this.treeRoot) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.camera.updateMatrixWorld();
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    this.treeRoot.updateMatrixWorld(true);
+    const inverse = new THREE.Matrix4().copy(this.treeRoot.matrixWorld).invert();
+    const origin = this.raycaster.ray.origin.clone().applyMatrix4(inverse);
+    const direction = this.raycaster.ray.direction.clone().transformDirection(inverse).normalize();
+    if (Math.abs(direction.y) < 1e-4) return null;
+    const t = -origin.y / direction.y;
+    if (t <= 0) return null;
+    let x = origin.x + direction.x * t;
+    let z = origin.z + direction.z * t;
+    let radius = Math.hypot(x, z);
+    if (radius > 1.65) return null;
+    const clampedRadius = Math.max(0.62, Math.min(1.32, radius));
+    if (radius < 1e-4) {
+      x = 0;
+      z = clampedRadius;
+    } else if (Math.abs(clampedRadius - radius) > 1e-4) {
+      x *= clampedRadius / radius;
+      z *= clampedRadius / radius;
+      radius = clampedRadius;
+    }
+    return { x, z, angle: Math.atan2(z, x) };
+  }
+
   private applyTreeHeldPose(): void {
     const held = this.treeHeldGroup;
     if (!held) return;
+    if (this.treeHeldKind === 'painting') {
+      held.position.set(
+        this.treeHeldX,
+        0.66 * this.treeHeldBaseScale + 0.02,
+        this.treeHeldZ,
+      );
+      held.rotation.set(0, Math.PI / 2 - this.treeHeldAngle, 0, 'YXZ');
+      return;
+    }
     const y = Math.max(0.88, Math.min(3.12, this.treeHeldY));
     const angle = this.treeHeldAngle;
     const surface = memeTreeRadiusAt(y) + (this.treeHeldKind === 'figure' ? 0.2 : 0.13);
@@ -5955,6 +6241,21 @@ export class GameView {
     const root = new THREE.Group();
     root.position.set(0, -0.75, 0);
 
+    const treeShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.3, 3.3),
+      new THREE.MeshBasicMaterial({
+        map: this.treeShadowTexture,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    treeShadow.rotation.x = -Math.PI / 2;
+    treeShadow.position.set(0, 0.004, 0.02);
+    treeShadow.renderOrder = 0;
+    root.add(treeShadow);
+
     const tiers = MEME_TREE_TIERS;
     const radiusAt = memeTreeRadiusAt;
 
@@ -5991,6 +6292,7 @@ export class GameView {
         roughness: 0.86,
         metalness: 0.02,
         flatShading: true,
+        vertexColors: true,
         envMap: this.envMap,
         envMapIntensity: 0.22,
       }),
@@ -5999,6 +6301,7 @@ export class GameView {
         roughness: 0.86,
         metalness: 0.02,
         flatShading: true,
+        vertexColors: true,
         envMap: this.envMap,
         envMapIntensity: 0.22,
       }),
@@ -6007,28 +6310,34 @@ export class GameView {
         roughness: 0.9,
         metalness: 0.02,
         flatShading: true,
+        vertexColors: true,
         envMap: this.envMap,
         envMapIntensity: 0.18,
       }),
     ];
+    const branchMat = new THREE.MeshStandardMaterial({
+      color: 0x244f3a,
+      roughness: 0.9,
+      metalness: 0.02,
+      envMap: this.envMap,
+      envMapIntensity: 0.18,
+    });
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f3, roughness: 0.92, metalness: 0 });
     const dummy = new THREE.Object3D();
     const upVector = new THREE.Vector3(0, 1, 0);
     tiers.forEach((tier, index) => {
       const centerY = tier.baseY + tier.height / 2;
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(tier.radius, tier.height, 20, 1),
-        foliageMats[index % 2],
-      );
+      const coneGeo = new THREE.ConeGeometry(tier.radius, tier.height, 20, 1);
+      applyConeAO(coneGeo, tier.height, 0.58, 1.0);
+      const cone = new THREE.Mesh(coneGeo, foliageMats[index % 2]);
       cone.position.y = centerY;
       cone.rotation.y = index * 0.31;
       root.add(cone);
       // Flared darker skirt under every tier to give the branches depth.
       const skirtHeight = tier.height * 0.24;
-      const skirt = new THREE.Mesh(
-        new THREE.ConeGeometry(tier.radius * 1.045, skirtHeight, 20, 1, true),
-        foliageMats[2],
-      );
+      const skirtGeo = new THREE.ConeGeometry(tier.radius * 1.045, skirtHeight, 20, 1, true);
+      applyConeAO(skirtGeo, skirtHeight, 0.5, 0.82);
+      const skirt = new THREE.Mesh(skirtGeo, foliageMats[2]);
       skirt.position.y = tier.baseY + skirtHeight / 2;
       skirt.rotation.y = index * 0.31;
       root.add(skirt);
@@ -6225,6 +6534,47 @@ export class GameView {
     // Hung meme ornaments, placed deterministically around the branches.
     const stringMat = new THREE.LineBasicMaterial({ color: 0xd8b773, transparent: true, opacity: 0.8 });
     ornaments.forEach((entry, index) => {
+      if (entry.kind === 'painting') {
+        const frameScale = 0.42;
+        let fx: number;
+        let fz: number;
+        let fangle: number;
+        if (typeof entry.x === 'number' && typeof entry.z === 'number') {
+          fx = entry.x;
+          fz = entry.z;
+          fangle = typeof entry.angle === 'number' ? entry.angle : Math.atan2(fz, fx);
+        } else {
+          fangle = index * 2.399963229728653 + 0.85;
+          const fr = 0.74 + (index % 3) * 0.17;
+          fx = Math.cos(fangle) * fr;
+          fz = Math.sin(fangle) * fr;
+        }
+        const frame = createPaintingModel(
+          entry.customPhoto ? getCustomPhotoTexture(entry.customPhoto) : getMemeTexture(entry.meme),
+          0xd9b36c,
+          this.envMap,
+        );
+        frame.scale.setScalar(frameScale);
+        const baseY = 0.66 * frameScale + 0.02;
+        const baseRotY = Math.PI / 2 - fangle;
+        frame.position.set(fx, baseY, fz);
+        frame.rotation.set(0, baseRotY, 0, 'YXZ');
+        const appear = index === newestIndex;
+        if (appear) frame.scale.setScalar(0.001);
+        root.add(frame);
+        this.treeOrnaments.push({
+          group: frame,
+          baseY,
+          baseScale: frameScale,
+          baseRotY,
+          tilt: 0,
+          phase: index * 1.73,
+          appear,
+          age: 0,
+          kind: 'painting',
+        });
+        return;
+      }
       const placed = typeof entry.y === 'number' && typeof entry.angle === 'number';
       const y = placed
         ? Math.max(0.88, Math.min(3.12, entry.y as number))
@@ -6288,7 +6638,7 @@ export class GameView {
       if (branchLength > 0.02) {
         const branch = new THREE.Mesh(
           new THREE.CylinderGeometry(0.012, 0.022, branchLength, 6),
-          foliageMats[2],
+          branchMat,
         );
         branch.position.copy(branchBase).addScaledVector(branchVec, 0.5);
         branch.quaternion.setFromUnitVectors(upVector, branchVec.normalize());
@@ -6309,6 +6659,7 @@ export class GameView {
         phase: index * 1.73,
         appear,
         age: 0,
+        kind: isFigure ? 'figure' : 'ornament',
       });
       if (appear) {
         ornament.scale.setScalar(0.001);
@@ -6343,12 +6694,19 @@ export class GameView {
         const progress = Math.min(1, item.age / 0.7);
         const k = easeOutBack(progress);
         item.group.scale.setScalar(Math.max(0.001, item.baseScale * k));
-        item.group.position.y = item.baseY + (1 - progress) * 0.55;
+        item.group.position.y = item.kind === 'painting'
+          ? item.baseY
+          : item.baseY + (1 - progress) * 0.55;
         if (progress >= 1) {
           item.appear = false;
           item.group.position.y = item.baseY;
           item.group.scale.setScalar(item.baseScale);
         }
+      }
+      if (item.kind === 'painting') {
+        item.group.rotation.x = 0;
+        item.group.rotation.y = item.baseRotY;
+        continue;
       }
       item.group.rotation.x = item.tilt + Math.sin(this.treeTime * 1.15 + item.phase) * 0.035;
       item.group.rotation.y = item.baseRotY + Math.sin(this.treeTime * 0.7 + item.phase) * 0.05;

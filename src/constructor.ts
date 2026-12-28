@@ -1,5 +1,4 @@
 import {
-  ITEMS,
   PALETTES,
   randomBoxColor,
   type ItemKind,
@@ -350,10 +349,13 @@ function fillPictureOptions(preserveValue = false): void {
   memePreview.src = picturePreviewUrl(clamped);
 }
 
+const SELECTABLE_KINDS: ItemKind[] = ['painting', 'ornament', 'figure'];
+
 function fillSelects(preserveValues = false): void {
-  const currentKind = preserveValues ? kindSelect.value : 'painting';
+  const requestedKind = preserveValues ? kindSelect.value : 'painting';
+  const currentKind = SELECTABLE_KINDS.includes(requestedKind as ItemKind) ? requestedKind : 'painting';
   const currentMeme = preserveValues ? memeSelect.value : '0';
-  addOptions(kindSelect, Object.keys(ITEMS) as ItemKind[], (kind) => kindLabel(kind));
+  addOptions(kindSelect, SELECTABLE_KINDS, (kind) => kindLabel(kind));
   kindSelect.value = currentKind;
   fillPictureOptions(false);
   const count = pictureCountForKind();

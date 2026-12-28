@@ -37,6 +37,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'controls.finish': ['Tear the rest', 'Сорвать остаток'],
   'controls.next': ['Next gift', 'Следующий подарок'],
   'controls.hangOrnament': ['Hang on the tree', 'Повесить на ёлку'],
+  'controls.placeUnderTree': ['Put under the tree', 'Поставить под ёлку'],
   'controls.backToGift': ['Back to gift', 'К подарку'],
 
   'hint.pullFilm': ['Pull and tear the film', 'Потяни и порви плёнку'],
@@ -50,6 +51,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'hint.inspectOrReset': ['Drag the gift to look around, or reset it below', 'Потяни подарок, чтобы осмотреть, или сбрось его кнопкой ниже'],
   'hint.spinTree': ['Drag to spin the meme tree', 'Потяни, чтобы покрутить ёлку мемов'],
   'hint.hangOrnament': ['Tap the tree to hang it', 'Нажми на ёлку, чтобы повесить'],
+  'hint.placeFrame': ['Tap under the tree to place the frame', 'Нажми под ёлкой, чтобы поставить рамку'],
 
   'debug.strength': ['Film strength', 'Прочность плёнки'],
   'debug.onlyFigures': ['Only figures', 'Только фигурки'],

@@ -1,17 +1,19 @@
 import { MEME_COUNT } from './memes.ts';
 
 export interface MemeTreeOrnament {
-  /** `ornament` (default for old storage) or `figure` acrylic standee. */
-  kind?: 'ornament' | 'figure';
+  /** `ornament` (default), `figure` acrylic standee, or `painting` frame under the tree. */
+  kind?: 'ornament' | 'figure' | 'painting';
   /** Meme/figure index printed on the item. */
   meme: number;
   /** Hex colour of the semi-mirror ornament body (`#rrggbb`). */
   tint: string;
   /** Optional custom picture URL or embedded data URL. */
   customPhoto?: string;
-  /** Optional user-chosen tree position (tree-local height and angle). */
+  /** Optional user-chosen tree position (hanging height/angle, or ground x/z for frames). */
   y?: number;
   angle?: number;
+  x?: number;
+  z?: number;
 }
 
 const STORAGE_KEY = 'unwrap-stress-meme-tree';
@@ -35,7 +37,7 @@ function sanitizePhoto(value: unknown): string | undefined {
 function sanitizeOrnament(value: unknown): MemeTreeOrnament | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
-  const kind = raw.kind === 'figure' ? 'figure' : 'ornament';
+  const kind = raw.kind === 'figure' ? 'figure' : raw.kind === 'painting' ? 'painting' : 'ornament';
   const meme = typeof raw.meme === 'number' ? Math.trunc(raw.meme) : Number.parseInt(String(raw.meme ?? ''), 10);
   const maxIndex = kind === 'figure' ? 99 : MEME_COUNT - 1;
   if (!Number.isFinite(meme) || meme < 0 || meme > maxIndex) return null;
@@ -46,11 +48,19 @@ function sanitizeOrnament(value: unknown): MemeTreeOrnament | null {
   };
   const customPhoto = sanitizePhoto(raw.customPhoto);
   if (customPhoto) ornament.customPhoto = customPhoto;
-  if (typeof raw.y === 'number' && Number.isFinite(raw.y)) {
+  if (kind !== 'painting' && typeof raw.y === 'number' && Number.isFinite(raw.y)) {
     ornament.y = Math.min(3.35, Math.max(0.82, raw.y));
   }
   if (typeof raw.angle === 'number' && Number.isFinite(raw.angle)) {
     ornament.angle = raw.angle;
+  }
+  if (kind === 'painting') {
+    if (typeof raw.x === 'number' && Number.isFinite(raw.x)) {
+      ornament.x = Math.min(1.5, Math.max(-1.5, raw.x));
+    }
+    if (typeof raw.z === 'number' && Number.isFinite(raw.z)) {
+      ornament.z = Math.min(1.5, Math.max(-1.5, raw.z));
+    }
   }
   return ornament;
 }

@@ -395,8 +395,10 @@ function showGiftActions(): void {
   if (treeOpen) return;
   if (nextButton) nextButton.hidden = false;
   if (hangButton) {
+    const kind = gift?.item.kind;
+    hangButton.textContent = t(kind === 'painting' ? 'controls.placeUnderTree' : 'controls.hangOrnament');
     hangButton.hidden = !(
-      (gift?.item.kind === 'ornament' || gift?.item.kind === 'figure') && !hungThisGift
+      (kind === 'ornament' || kind === 'figure' || kind === 'painting') && !hungThisGift
     );
   }
   if (treeBackButton) treeBackButton.hidden = true;
@@ -429,15 +431,14 @@ function beginTreeHanging(entry: MemeTreeOrnament): void {
   hideGiftNote();
   view.showTree(treeOrnaments, -1);
   view.beginTreePlacement(entry);
-  setHint('hint.hangOrnament', true);
+  setHint(entry.kind === 'painting' ? 'hint.placeFrame' : 'hint.hangOrnament', true);
 }
 
-function finishTreeHanging(spot: { y: number; angle: number }): void {
+function finishTreeHanging(spot: { y?: number; angle: number; x?: number; z?: number }): void {
   if (!treeHanging) return;
   const placed: MemeTreeOrnament = {
     ...treeHanging,
-    y: spot.y,
-    angle: spot.angle,
+    ...spot,
   };
   treeHanging = null;
   view.endTreePlacement();
@@ -1007,18 +1008,20 @@ nextButton?.addEventListener('click', () => {
 });
 
 hangButton?.addEventListener('click', () => {
-  if (!gift || (gift.item.kind !== 'ornament' && gift.item.kind !== 'figure') || hungThisGift) return;
+  if (!gift || (gift.item.kind !== 'ornament' && gift.item.kind !== 'figure' && gift.item.kind !== 'painting') || hungThisGift) return;
   audio.unlock();
   audio.playClick();
   const meme = gift.item.photos?.[0] ?? 0;
-  const isFigure = gift.item.kind === 'figure';
-  const entry: MemeTreeOrnament = isFigure
+  const kind = gift.item.kind;
+  const entry: MemeTreeOrnament = kind === 'figure'
     ? { kind: 'figure', meme, tint: '#d9b36c' }
-    : {
-      kind: 'ornament',
-      meme,
-      tint: gift.item.tint ?? ornamentTintFor(meme, gift.palette),
-    };
+    : kind === 'painting'
+      ? { kind: 'painting', meme, tint: '#d9b36c' }
+      : {
+        kind: 'ornament',
+        meme,
+        tint: gift.item.tint ?? ornamentTintFor(meme, gift.palette),
+      };
   if (gift.item.customPhoto) entry.customPhoto = gift.item.customPhoto;
   beginTreeHanging(entry);
 });
@@ -1126,6 +1129,9 @@ function frame(now: number): void {
 
 onLanguageChange(() => {
   renderHint();
+  if (hangButton && gift && !hungThisGift) {
+    hangButton.textContent = t(gift.item.kind === 'painting' ? 'controls.placeUnderTree' : 'controls.hangOrnament');
+  }
   if (giftNoteElement && !giftNoteElement.hidden) {
     const savedStatus = snapshotStatusState;
     showGiftNote();
