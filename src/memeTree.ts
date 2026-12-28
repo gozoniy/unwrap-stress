@@ -14,6 +14,8 @@ export interface MemeTreeOrnament {
   angle?: number;
   x?: number;
   z?: number;
+  /** Relative size multiplier on the tree (~0.7..1.3). */
+  scale?: number;
 }
 
 const STORAGE_KEY = 'unwrap-stress-meme-tree';
@@ -53,6 +55,9 @@ function sanitizeOrnament(value: unknown): MemeTreeOrnament | null {
   }
   if (typeof raw.angle === 'number' && Number.isFinite(raw.angle)) {
     ornament.angle = raw.angle;
+  }
+  if (typeof raw.scale === 'number' && Number.isFinite(raw.scale)) {
+    ornament.scale = Math.min(1.35, Math.max(0.65, raw.scale));
   }
   if (kind === 'painting') {
     if (typeof raw.x === 'number' && Number.isFinite(raw.x)) {

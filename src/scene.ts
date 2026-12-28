@@ -440,6 +440,148 @@ function applyConeAO(
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 }
 
+function createTreeFoliageTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.fillStyle = '#e6f0e9';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 160; i += 1) {
+    const x = ((i * 73) % size) + ((i * 11) % 5);
+    const y = ((i * 47) % size) + ((i * 7) % 5);
+    const len = 5 + ((i * 13) % 7);
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(255,255,255,0.45)' : 'rgba(70,105,85,0.34)';
+    ctx.lineWidth = 1 + (i % 2) * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len * 0.7, y - len);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 32; i += 1) {
+    const x = (i * 29) % size;
+    const y = (i * 53) % size;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.7)' : 'rgba(110,145,125,0.3)';
+    ctx.beginPath();
+    ctx.arc(x, y, 1.2 + (i % 3), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(3, 2);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function createTreeBarkTexture(): THREE.CanvasTexture {
+  const width = 64;
+  const height = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.fillStyle = '#e9dfd5';
+  ctx.fillRect(0, 0, width, height);
+  for (let x = 0; x < width; x += 5) {
+    ctx.strokeStyle = x % 10 === 0 ? 'rgba(70,45,30,0.35)' : 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let y = 0; y <= height; y += 8) {
+      const px = x + Math.sin(y * 0.11 + x) * 2.2;
+      if (y === 0) ctx.moveTo(px, y);
+      else ctx.lineTo(px, y);
+    }
+    ctx.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2, 2);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function createTreePotTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.fillStyle = '#f2e9e2';
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = 'rgba(70,25,35,0.28)';
+  for (let y = 16; y < size; y += 32) {
+    for (let x = 10; x < size; x += 24) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 6);
+      ctx.lineTo(x + 6, y);
+      ctx.lineTo(x, y + 6);
+      ctx.lineTo(x - 6, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.strokeStyle = 'rgba(255,240,220,0.55)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(5, 5, size - 10, size - 10);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2, 1);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function createGiftPatternTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context is unavailable');
+  ctx.fillStyle = '#f2f2f2';
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 5;
+  for (let i = -size; i < size * 2; i += 28) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + size, size);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(70,70,70,0.15)';
+  ctx.lineWidth = 2;
+  for (let i = -size; i < size * 2; i += 28) {
+    ctx.beginPath();
+    ctx.moveTo(i + 9, 0);
+    ctx.lineTo(i + 9 + size, size);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  for (let y = 12; y < size; y += 30) {
+    for (let x = 14; x < size; x += 30) {
+      ctx.beginPath();
+      ctx.arc(x + ((y / 30) % 2) * 12, y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1.5, 1.5);
+  texture.anisotropy = 4;
+  return texture;
+}
+
 const CONTACT_SHADOW_FOOTPRINT = 0.62;
 
 interface SurfaceTextures {
@@ -2062,6 +2204,10 @@ export class GameView {
   private readonly contactShadow: THREE.Mesh;
   private readonly contactShadowMap: THREE.CanvasTexture;
   private readonly treeShadowTexture: THREE.CanvasTexture;
+  private readonly treeFoliageTexture: THREE.CanvasTexture;
+  private readonly treeBarkTexture: THREE.CanvasTexture;
+  private readonly treePotTexture: THREE.CanvasTexture;
+  private readonly treeGiftTexture: THREE.CanvasTexture;
   private readonly floorReflection: Reflector;
   private reflectionSkip = false;
   private wallMode: WallMode = 'idle';
@@ -2212,6 +2358,7 @@ export class GameView {
     baseScale: number;
     baseRotY: number;
     tilt: number;
+    roll: number;
     phase: number;
     appear: boolean;
     age: number;
@@ -2274,6 +2421,10 @@ export class GameView {
 
     this.contactShadowMap = createContactShadowTexture();
     this.treeShadowTexture = createTreeShadowTexture();
+    this.treeFoliageTexture = createTreeFoliageTexture();
+    this.treeBarkTexture = createTreeBarkTexture();
+    this.treePotTexture = createTreePotTexture();
+    this.treeGiftTexture = createGiftPatternTexture();
     this.contactShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({
@@ -2404,17 +2555,6 @@ export class GameView {
     this.floorReflection.visible = true;
   }
 
-  private updateTreeFloorReflection(): void {
-    this.floorReflection.position.set(0, TREE_BASE_Y - 0.003, 0);
-    const material = this.floorReflection.material as THREE.ShaderMaterial;
-    material.uniforms.uContactCenter.value.set(0, 0);
-    material.uniforms.uContactHalf.value.set(1.22, 1.22);
-    material.uniforms.uBlur.value = 0.011;
-    material.uniforms.uOpacity.value = 0.5;
-    material.uniforms.uFadeStart.value = 0.08;
-    material.uniforms.uFadeEnd.value = 0.72;
-    this.floorReflection.visible = true;
-  }
 
   setGift(gift: GiftSpec): void {
     this.clearUnderlayer();
@@ -6031,7 +6171,7 @@ export class GameView {
     this.treeTargetYaw = keepYaw ? previousTargetYaw : -0.32;
     this.treeDragging = false;
     this.stage.visible = false;
-    this.updateTreeFloorReflection();
+    this.floorReflection.visible = false;
     this.contactShadow.visible = false;
     this.particles.clear();
     this.fitTreeCamera(false);
@@ -6076,7 +6216,8 @@ export class GameView {
     const isFigure = entry.kind === 'figure';
     const isPainting = entry.kind === 'painting';
     this.treeHeldKind = isPainting ? 'painting' : isFigure ? 'figure' : 'ornament';
-    this.treeHeldBaseScale = isPainting ? 0.42 : isFigure ? 0.48 : 1;
+    const sizeMul = typeof entry.scale === 'number' ? Math.min(1.35, Math.max(0.65, entry.scale)) : 1;
+    this.treeHeldBaseScale = (isPainting ? 0.42 : isFigure ? 0.48 : 1) * sizeMul;
     const held = isPainting
       ? createPaintingModel(
         entry.customPhoto ? getCustomPhotoTexture(entry.customPhoto) : getMemeTexture(entry.meme),
@@ -6189,17 +6330,19 @@ export class GameView {
     const held = this.treeHeldGroup;
     if (!held) return;
     if (this.treeHeldKind === 'painting') {
+      const tiltX = -0.12;
       held.position.set(
         this.treeHeldX,
-        0.66 * this.treeHeldBaseScale + 0.02,
+        0.66 * this.treeHeldBaseScale * Math.cos(tiltX) + 0.02,
         this.treeHeldZ,
       );
-      held.rotation.set(0, Math.PI / 2 - this.treeHeldAngle, 0, 'YXZ');
+      held.rotation.set(tiltX, Math.PI / 2 - this.treeHeldAngle, 0.03, 'YXZ');
       return;
     }
     const y = Math.max(0.88, Math.min(3.12, this.treeHeldY));
     const angle = this.treeHeldAngle;
-    const surface = memeTreeRadiusAt(y) + (this.treeHeldKind === 'figure' ? 0.2 : 0.13);
+    const itemRadius = (this.treeHeldKind === 'figure' ? 0.52 : 0.225) * this.treeHeldBaseScale;
+    const surface = memeTreeRadiusAt(y) + itemRadius * 0.55;
     held.position.set(Math.cos(angle) * surface, y, Math.sin(angle) * surface);
     held.rotation.set(TREE_ORNAMENT_TILT, Math.PI / 2 - angle, 0, 'YXZ');
   }
@@ -6280,6 +6423,7 @@ export class GameView {
 
     const potMat = new THREE.MeshStandardMaterial({
       color: 0x8e2f3c,
+      map: this.treePotTexture,
       roughness: 0.55,
       metalness: 0.08,
       envMap: this.envMap,
@@ -6300,7 +6444,7 @@ export class GameView {
     potRim.position.y = 0.46;
     root.add(potRim);
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x593e2a, roughness: 0.85, metalness: 0 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x593e2a, map: this.treeBarkTexture, roughness: 0.85, metalness: 0 });
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.55, 14), trunkMat);
     trunk.position.y = 0.62;
     root.add(trunk);
@@ -6308,6 +6452,7 @@ export class GameView {
     const foliageMats = [
       new THREE.MeshStandardMaterial({
         color: 0x2c5943,
+        map: this.treeFoliageTexture,
         roughness: 0.86,
         metalness: 0.02,
         flatShading: true,
@@ -6317,6 +6462,7 @@ export class GameView {
       }),
       new THREE.MeshStandardMaterial({
         color: 0x32664d,
+        map: this.treeFoliageTexture,
         roughness: 0.86,
         metalness: 0.02,
         flatShading: true,
@@ -6326,6 +6472,7 @@ export class GameView {
       }),
       new THREE.MeshStandardMaterial({
         color: 0x234b38,
+        map: this.treeFoliageTexture,
         roughness: 0.9,
         metalness: 0.02,
         flatShading: true,
@@ -6496,6 +6643,7 @@ export class GameView {
     for (const [gx, gy, gz, gw, gh, gd, color] of giftSpecs) {
       const boxMat = new THREE.MeshStandardMaterial({
         color,
+        map: this.treeGiftTexture,
         roughness: 0.62,
         metalness: 0.02,
         envMap: this.envMap,
@@ -6554,7 +6702,11 @@ export class GameView {
     const stringMat = new THREE.LineBasicMaterial({ color: 0xd8b773, transparent: true, opacity: 0.8 });
     ornaments.forEach((entry, index) => {
       if (entry.kind === 'painting') {
-        const frameScale = 0.42;
+        const storedScale = typeof entry.scale === 'number' ? clamp01((entry.scale - 0.65) / 0.7) : -1;
+        const sizeMul = storedScale >= 0
+          ? lerp(0.65, 1.35, storedScale)
+          : 1 + ((((index * 37 + 11) % 13) - 6) / 20);
+        const frameScale = 0.42 * sizeMul;
         let fx: number;
         let fz: number;
         let fangle: number;
@@ -6574,10 +6726,12 @@ export class GameView {
           this.envMap,
         );
         frame.scale.setScalar(frameScale);
-        const baseY = 0.66 * frameScale + 0.02;
+        const tiltX = -0.12 + (((index % 5) - 2) * 0.012);
+        const roll = (((index * 17 + 5) % 9) - 4) * 0.012;
+        const baseY = 0.66 * frameScale * Math.cos(tiltX) + 0.02;
         const baseRotY = Math.PI / 2 - fangle;
         frame.position.set(fx, baseY, fz);
-        frame.rotation.set(0, baseRotY, 0, 'YXZ');
+        frame.rotation.set(tiltX, baseRotY, roll, 'YXZ');
         const appear = index === newestIndex;
         if (appear) frame.scale.setScalar(0.001);
         root.add(frame);
@@ -6586,7 +6740,8 @@ export class GameView {
           baseY,
           baseScale: frameScale,
           baseRotY,
-          tilt: 0,
+          tilt: tiltX,
+          roll,
           phase: index * 1.73,
           appear,
           age: 0,
@@ -6599,10 +6754,16 @@ export class GameView {
         ? Math.max(0.88, Math.min(3.12, entry.y as number))
         : 0.98 + ((index * 0.3819660112501051) % 1) * 2.08;
       const angle = placed ? entry.angle as number : index * 2.399963229728653 + 0.45;
-      const surface = radiusAt(y) + 0.13;
+      const isFigure = entry.kind === 'figure';
+      const storedScale = typeof entry.scale === 'number' ? clamp01((entry.scale - 0.65) / 0.7) : -1;
+      const sizeMul = storedScale >= 0
+        ? lerp(0.65, 1.35, storedScale)
+        : 1 + ((((index * 37 + 11) % 13) - 6) / 20);
+      const baseScale = (isFigure ? 0.48 : 1) * sizeMul;
+      const itemRadius = (isFigure ? 0.52 : 0.225) * baseScale;
+      const surface = radiusAt(y) + itemRadius * 0.55;
       const x = Math.cos(angle) * surface;
       const z = Math.sin(angle) * surface;
-      const isFigure = entry.kind === 'figure';
       const ornament = isFigure
         ? createFigureModel(
           entry.customPhoto ? getCustomPhotoTexture(entry.customPhoto) : getFigureTexture(entry.meme),
@@ -6616,14 +6777,13 @@ export class GameView {
           tint: entry.tint,
           envMap: this.envMap,
         });
-      const baseScale = isFigure ? 0.48 : 1;
       const baseRotY = Math.PI / 2 - angle;
       ornament.position.set(x, y, z);
       ornament.rotation.set(TREE_ORNAMENT_TILT, baseRotY, 0, 'YXZ');
       ornament.scale.setScalar(baseScale);
       root.add(ornament);
 
-      const topLocal = isFigure ? 0.69 * baseScale : 0.225 * 1.35;
+      const topLocal = isFigure ? 0.69 * baseScale : 0.225 * 1.35 * baseScale;
       const topY = y + Math.cos(TREE_ORNAMENT_TILT) * topLocal;
       // Keep the string nearly vertical (only a slight lean towards the trunk),
       // starting at the tilted eyelet instead of spanning far inwards.
@@ -6675,6 +6835,7 @@ export class GameView {
         baseScale,
         baseRotY,
         tilt: TREE_ORNAMENT_TILT,
+        roll: 0,
         phase: index * 1.73,
         appear,
         age: 0,
@@ -6723,8 +6884,9 @@ export class GameView {
         }
       }
       if (item.kind === 'painting') {
-        item.group.rotation.x = 0;
+        item.group.rotation.x = item.tilt;
         item.group.rotation.y = item.baseRotY;
+        item.group.rotation.z = item.roll;
         continue;
       }
       item.group.rotation.x = item.tilt + Math.sin(this.treeTime * 1.15 + item.phase) * 0.035;

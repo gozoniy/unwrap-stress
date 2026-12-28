@@ -1023,6 +1023,7 @@ hangButton?.addEventListener('click', () => {
         tint: gift.item.tint ?? ornamentTintFor(meme, gift.palette),
       };
   if (gift.item.customPhoto) entry.customPhoto = gift.item.customPhoto;
+  entry.scale = 0.7 + Math.random() * 0.6;
   beginTreeHanging(entry);
 });
 
