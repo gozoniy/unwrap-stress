@@ -660,3 +660,95 @@ html, body {
     font-size: 16px;
   }
 }
+
+/* Narrow-screen overflow fixes */
+.builder__grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.panel > *,
+.field,
+.frame-section,
+.boxes-config,
+.box-card,
+.box-card__layers,
+.layer-row,
+.compact-field,
+.photo-row {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.field input[type='text'],
+.field textarea,
+.field select,
+.link-input,
+.compact-field select,
+.compact-field input[type='color'],
+.file-field input[type='file'] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.file-field input[type='file'] {
+  width: 100%;
+}
+
+.layer-row > * {
+  min-width: 0;
+}
+
+.photo-row {
+  flex-wrap: wrap;
+}
+
+.help,
+.summary,
+.status,
+.short-link-label,
+.photo-status {
+  overflow-wrap: anywhere;
+}
+
+.link-row > * {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .builder__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 420px) {
+  .builder {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .panel {
+    padding: 14px;
+    border-radius: 18px;
+  }
+
+  .toggles {
+    grid-template-columns: 1fr;
+  }
+
+  .box-card__controls {
+    flex-wrap: wrap;
+  }
+
+  .layer-row {
+    padding: 8px;
+  }
+
+  .compact-field select {
+    width: 100%;
+  }
+}
