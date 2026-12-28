@@ -127,9 +127,8 @@ export class Solver2D {
 
   private readonly adjacency: number[][] = [];
   private readonly linkLookup = new Map<number, number>();
-  private grabIndexInternal: number | null = null;
-  private grabTargetXInternal = 0;
-  private grabTargetYInternal = 0;
+  private readonly grabs = new Map<number, { index: number; targetX: number; targetY: number }>();
+  private readonly grabbedNodes = new Set<number>();
   private totalBrokenInternal = 0;
 
   constructor(config: SolverConfig) {
@@ -233,15 +232,29 @@ export class Solver2D {
   }
 
   get grabIndex(): number | null {
-    return this.grabIndexInternal;
+    const first = this.grabs.values().next();
+    return first.done ? null : first.value.index;
+  }
+
+  get grabIndices(): number[] {
+    return Array.from(this.grabs.values(), (grab) => grab.index);
   }
 
   get grabTargetX(): number {
-    return this.grabTargetXInternal;
+    const first = this.grabs.values().next();
+    return first.done ? 0 : first.value.targetX;
   }
 
   get grabTargetY(): number {
-    return this.grabTargetYInternal;
+    const first = this.grabs.values().next();
+    return first.done ? 0 : first.value.targetY;
+  }
+
+  grabLagFor(pointerId: number): number {
+    const grab = this.grabs.get(pointerId);
+    if (!grab) return 0;
+    const node = this.nodes[grab.index];
+    return Math.hypot(grab.targetX - node.x, grab.targetY - node.y);
   }
 
   indexAt(col: number, row: number): number {
@@ -306,37 +319,35 @@ export class Solver2D {
     return best;
   }
 
-  grab(index: number): boolean {
+  grab(index: number, pointerId = 0): boolean {
     const node = this.nodes[index];
     if (!node || !node.active || node.pinned) return false;
-    this.clearShield();
-    this.grabIndexInternal = index;
-    this.grabTargetXInternal = node.x;
-    this.grabTargetYInternal = node.y;
-    // Protect a compact patch around the fingertip so the grabbed piece tears
-    // out as a dense flap instead of unravelling into a long toothed trail.
-    const radius = 0.27;
-    for (const link of this.links) {
-      if (!link.alive) continue;
-      const a = this.nodes[link.a];
-      const b = this.nodes[link.b];
-      const midX = (a.x + b.x) / 2;
-      const midY = (a.y + b.y) / 2;
-      if (Math.hypot(midX - node.x, midY - node.y) <= radius) link.shielded = true;
-    }
+    if (this.grabbedNodes.has(index)) return false;
+    this.grabs.set(pointerId, { index, targetX: node.x, targetY: node.y });
+    this.grabbedNodes.add(index);
+    this.rebuildShield();
     return true;
   }
 
-  setGrabTarget(x: number, y: number): void {
-    if (this.grabIndexInternal === null) return;
-    this.grabTargetXInternal = x;
-    this.grabTargetYInternal = y;
+  setGrabTarget(x: number, y: number, pointerId = 0): void {
+    const grab = this.grabs.get(pointerId);
+    if (!grab) return;
+    grab.targetX = x;
+    grab.targetY = y;
   }
 
-  release(): void {
-    if (this.grabIndexInternal === null) return;
-    this.grabIndexInternal = null;
-    this.clearShield();
+  /** Releases one pointer's grab, or every active grab when no id is given. */
+  release(pointerId?: number): void {
+    if (pointerId === undefined) {
+      if (this.grabs.size === 0) return;
+      this.grabs.clear();
+    } else if (!this.grabs.delete(pointerId)) {
+      return;
+    }
+    this.grabbedNodes.clear();
+    for (const grab of this.grabs.values()) this.grabbedNodes.add(grab.index);
+    if (this.grabs.size === 0) this.clearShield();
+    else this.rebuildShield();
     this.recomputeActive();
     this.geometryVersion += 1;
   }
@@ -345,10 +356,32 @@ export class Solver2D {
     for (const link of this.links) link.shielded = false;
   }
 
+  private rebuildShield(): void {
+    this.clearShield();
+    // Protect compact patches around every fingertip so each grabbed piece
+    // tears out as a dense flap instead of unravelling into a toothed trail.
+    const radius = 0.27;
+    for (const grab of this.grabs.values()) {
+      const node = this.nodes[grab.index];
+      for (const link of this.links) {
+        if (!link.alive) continue;
+        const a = this.nodes[link.a];
+        const b = this.nodes[link.b];
+        const midX = (a.x + b.x) / 2;
+        const midY = (a.y + b.y) / 2;
+        if (Math.hypot(midX - node.x, midY - node.y) <= radius) link.shielded = true;
+      }
+    }
+  }
+
   grabLag(): number {
-    if (this.grabIndexInternal === null) return 0;
-    const node = this.nodes[this.grabIndexInternal];
-    return Math.hypot(this.grabTargetXInternal - node.x, this.grabTargetYInternal - node.y);
+    let maxLag = 0;
+    for (const grab of this.grabs.values()) {
+      const node = this.nodes[grab.index];
+      const lag = Math.hypot(grab.targetX - node.x, grab.targetY - node.y);
+      if (lag > maxLag) maxLag = lag;
+    }
+    return maxLag;
   }
 
   step(): void {
@@ -370,11 +403,11 @@ export class Solver2D {
       node.y += vy;
     }
 
-    if (this.grabIndexInternal !== null) {
-      const node = this.nodes[this.grabIndexInternal];
+    for (const grab of this.grabs.values()) {
+      const node = this.nodes[grab.index];
       if (node.active && !node.pinned) {
-        const dx = this.grabTargetXInternal - node.x;
-        const dy = this.grabTargetYInternal - node.y;
+        const dx = grab.targetX - node.x;
+        const dy = grab.targetY - node.y;
         const distance = Math.hypot(dx, dy);
         if (distance > 1e-6) {
           const move = Math.min(distance, cfg.grabMaxStep, distance * cfg.grabFollow);
@@ -621,8 +654,8 @@ export class Solver2D {
       const b = this.nodes[link.b];
       if (a.active === false && a.dangling === false) continue;
       if (b.active === false && b.dangling === false) continue;
-      const weightA = a.pinned || a.anchored || link.a === this.grabIndexInternal ? 0 : 1;
-      const weightB = b.pinned || b.anchored || link.b === this.grabIndexInternal ? 0 : 1;
+      const weightA = a.pinned || a.anchored || this.grabbedNodes.has(link.a) ? 0 : 1;
+      const weightB = b.pinned || b.anchored || this.grabbedNodes.has(link.b) ? 0 : 1;
       const weightSum = weightA + weightB;
       if (weightSum === 0) continue;
       const dx = b.x - a.x;
@@ -652,9 +685,11 @@ export class Solver2D {
         queue.push(i);
       }
     }
-    if (this.grabIndexInternal !== null && reachable[this.grabIndexInternal] === 0) {
-      reachable[this.grabIndexInternal] = 1;
-      queue.push(this.grabIndexInternal);
+    for (const index of this.grabbedNodes) {
+      if (reachable[index] === 0) {
+        reachable[index] = 1;
+        queue.push(index);
+      }
     }
     let cursor = 0;
     while (cursor < queue.length) {

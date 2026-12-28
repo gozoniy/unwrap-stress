@@ -4,6 +4,7 @@ import {
   BUTTON_REVEAL_COVERAGE,
   generateGift,
   innerBoxGift,
+  ornamentTintFor,
   packagingPoints,
   revealRectFor,
   solverConfigFor,
@@ -176,13 +177,13 @@ let betweenUntil = 0;
 let manualAvailable = false;
 let maxCoverage = 0;
 let finishRequested = false;
-let grabPointerId: number | null = null;
+const grabPointerIds = new Set<number>();
 let ribbonPointerId: number | null = null;
 let ribbonStartX = 0;
 let ribbonStartY = 0;
 let ribbonDx = 0;
 let ribbonDy = 0;
-let snowPointerId: number | null = null;
+const snowPointerIds = new Set<number>();
 let inspectPointerId: number | null = null;
 let wallPointerId: number | null = null;
 let wallStartX = 0;
@@ -207,6 +208,7 @@ let treeOrnaments: MemeTreeOrnament[] = loadTreeOrnaments();
 let hungThisGift = false;
 let treeOpen = false;
 let treePointerId: number | null = null;
+let treeHanging: MemeTreeOrnament | null = null;
 
 function setInterfaceVisible(visible: boolean): void {
   document.body.classList.toggle('ui-hidden', !visible);
@@ -397,6 +399,8 @@ function showGiftActions(): void {
 }
 
 function openTree(newestIndex = -1): void {
+  treeHanging = null;
+  view.endTreePlacement();
   treeOpen = true;
   treePointerId = null;
   if (finishButton) finishButton.hidden = true;
@@ -409,10 +413,44 @@ function openTree(newestIndex = -1): void {
   setHint('hint.spinTree', true);
 }
 
+function beginTreeHanging(entry: MemeTreeOrnament): void {
+  treeHanging = entry;
+  treeOpen = true;
+  treePointerId = null;
+  if (finishButton) finishButton.hidden = true;
+  if (nextButton) nextButton.hidden = true;
+  if (hangButton) hangButton.hidden = true;
+  if (treeBackButton) treeBackButton.hidden = false;
+  if (treeOpenButton) treeOpenButton.hidden = true;
+  hideGiftNote();
+  view.showTree(treeOrnaments, -1);
+  view.beginTreePlacement(entry);
+  setHint('hint.hangOrnament', true);
+}
+
+function finishTreeHanging(spot: { y: number; angle: number }): void {
+  if (!treeHanging) return;
+  const placed: MemeTreeOrnament = {
+    ...treeHanging,
+    y: spot.y,
+    angle: spot.angle,
+  };
+  treeHanging = null;
+  view.endTreePlacement();
+  treeOrnaments = saveTreeOrnaments([...treeOrnaments, placed]);
+  hungThisGift = true;
+  updateTreeCount();
+  view.showTree(treeOrnaments, treeOrnaments.length - 1, true);
+  if (treeBackButton) treeBackButton.hidden = false;
+  setHint('hint.spinTree', true);
+}
+
 function closeTree(): void {
   if (!treeOpen) return;
   treeOpen = false;
+  treeHanging = null;
   treePointerId = null;
+  view.endTreePlacement();
   view.endTreeDrag();
   view.hideTree();
   if (treeBackButton) treeBackButton.hidden = true;
@@ -498,9 +536,11 @@ function beginLayer(): void {
   manualAvailable = false;
   maxCoverage = 0;
   finishRequested = false;
-  grabPointerId = null;
+  for (const pointerId of grabPointerIds) releasePointer(pointerId);
+  for (const pointerId of snowPointerIds) releasePointer(pointerId);
+  grabPointerIds.clear();
+  snowPointerIds.clear();
   ribbonPointerId = null;
-  snowPointerId = null;
   inspectPointerId = null;
   hideButtons();
   if (layerIndex > 0) {
@@ -547,12 +587,12 @@ function clearLayer(): void {
   if (!gift || phase !== 'wrapping') return;
   audio.playUnwrap(currentSoundKind);
   solver?.release();
-  releasePointer(grabPointerId);
+  for (const pointerId of grabPointerIds) releasePointer(pointerId);
+  for (const pointerId of snowPointerIds) releasePointer(pointerId);
+  grabPointerIds.clear();
+  snowPointerIds.clear();
   releasePointer(ribbonPointerId);
-  releasePointer(snowPointerId);
-  grabPointerId = null;
   ribbonPointerId = null;
-  snowPointerId = null;
   finishRequested = false;
   manualAvailable = false;
   hideButtons();
@@ -690,14 +730,27 @@ view.canvas.addEventListener('pointerdown', (event) => {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
 
   if (treeOpen) {
-    treePointerId = event.pointerId;
-    view.beginTreeDrag(event.clientX);
-    view.canvas.setPointerCapture(event.pointerId);
+    if (treeHanging) {
+      const spot = view.placeTreeOrnament(event.clientX, event.clientY);
+      if (spot) {
+        audio.unlock();
+        audio.playClick();
+        finishTreeHanging(spot);
+        event.preventDefault();
+        return;
+      }
+    }
+    if (treePointerId === null) {
+      treePointerId = event.pointerId;
+      view.beginTreeDrag(event.clientX);
+      view.canvas.setPointerCapture(event.pointerId);
+    }
     event.preventDefault();
     return;
   }
 
   if (phase === 'next') {
+    if (inspectPointerId !== null) return;
     inspectPointerId = event.pointerId;
     view.beginInspect(event.clientX, event.clientY);
     view.canvas.setPointerCapture(event.pointerId);
@@ -710,7 +763,7 @@ view.canvas.addEventListener('pointerdown', (event) => {
     const point = view.screenToSheet(event.clientX, event.clientY);
     if (!point) return;
 
-    if (view.hasRibbon() && view.hitRibbon(point.x, point.y)) {
+    if (ribbonPointerId === null && view.hasRibbon() && view.hitRibbon(point.x, point.y)) {
       ribbonPointerId = event.pointerId;
       ribbonStartX = point.x;
       ribbonStartY = point.y;
@@ -725,7 +778,7 @@ view.canvas.addEventListener('pointerdown', (event) => {
     }
 
     if (view.hasSnow() && view.snowPointHasSnow(point.x, point.y)) {
-      snowPointerId = event.pointerId;
+      snowPointerIds.add(event.pointerId);
       view.wipeSnowAt(point.x, point.y, SNOW_WIPE_RADIUS);
       audio.playSnow();
       view.canvas.setPointerCapture(event.pointerId);
@@ -736,11 +789,11 @@ view.canvas.addEventListener('pointerdown', (event) => {
 
     const index = solver.nearestGrabNode(point.x, point.y, 0.5);
     if (index === null) return;
-    if (!solver.grab(index)) return;
+    if (!solver.grab(index, event.pointerId)) return;
     audio.playGrab(currentSoundKind);
 
-    grabPointerId = event.pointerId;
-    solver.setGrabTarget(point.x, point.y);
+    grabPointerIds.add(event.pointerId);
+    solver.setGrabTarget(point.x, point.y, event.pointerId);
     view.canvas.setPointerCapture(event.pointerId);
     setHint('', false);
     event.preventDefault();
@@ -748,6 +801,7 @@ view.canvas.addEventListener('pointerdown', (event) => {
   }
 
   if (phase === 'wall') {
+    if (wallPointerId !== null) return;
     const point = view.screenToSheet(event.clientX, event.clientY);
     if (!point) return;
     wallPointerId = event.pointerId;
@@ -765,6 +819,12 @@ view.canvas.addEventListener('pointerdown', (event) => {
 view.canvas.addEventListener('pointermove', (event) => {
   if (event.pointerId === treePointerId) {
     view.updateTreeDrag(event.clientX);
+    event.preventDefault();
+    return;
+  }
+
+  if (treeOpen && treeHanging) {
+    view.previewTreePlacement(event.clientX, event.clientY);
     event.preventDefault();
     return;
   }
@@ -788,7 +848,7 @@ view.canvas.addEventListener('pointermove', (event) => {
     return;
   }
 
-  if (event.pointerId === snowPointerId) {
+  if (snowPointerIds.has(event.pointerId)) {
     if (phase === 'wrapping') {
       const point = view.screenToSheet(event.clientX, event.clientY);
       if (point) {
@@ -811,10 +871,10 @@ view.canvas.addEventListener('pointermove', (event) => {
     return;
   }
 
-  if (event.pointerId !== grabPointerId) return;
+  if (!grabPointerIds.has(event.pointerId)) return;
   if (phase !== 'wrapping' || !solver) return;
   const point = view.screenToSheet(event.clientX, event.clientY);
-  if (point) solver.setGrabTarget(point.x, point.y);
+  if (point) solver.setGrabTarget(point.x, point.y, event.pointerId);
   event.preventDefault();
 });
 
@@ -848,8 +908,8 @@ view.canvas.addEventListener('pointerup', (event) => {
     return;
   }
 
-  if (event.pointerId === snowPointerId) {
-    snowPointerId = null;
+  if (snowPointerIds.has(event.pointerId)) {
+    snowPointerIds.delete(event.pointerId);
     releasePointer(event.pointerId);
     return;
   }
@@ -874,9 +934,9 @@ view.canvas.addEventListener('pointerup', (event) => {
     return;
   }
 
-  if (event.pointerId !== grabPointerId) return;
-  solver?.release();
-  grabPointerId = null;
+  if (!grabPointerIds.has(event.pointerId)) return;
+  grabPointerIds.delete(event.pointerId);
+  solver?.release(event.pointerId);
   releasePointer(event.pointerId);
 });
 
@@ -902,8 +962,8 @@ view.canvas.addEventListener('pointercancel', (event) => {
     return;
   }
 
-  if (event.pointerId === snowPointerId) {
-    snowPointerId = null;
+  if (snowPointerIds.has(event.pointerId)) {
+    snowPointerIds.delete(event.pointerId);
     releasePointer(event.pointerId);
     return;
   }
@@ -915,9 +975,9 @@ view.canvas.addEventListener('pointercancel', (event) => {
     return;
   }
 
-  if (event.pointerId !== grabPointerId) return;
-  solver?.release();
-  grabPointerId = null;
+  if (!grabPointerIds.has(event.pointerId)) return;
+  grabPointerIds.delete(event.pointerId);
+  solver?.release(event.pointerId);
   releasePointer(event.pointerId);
 });
 
@@ -935,15 +995,13 @@ hangButton?.addEventListener('click', () => {
   if (!gift || gift.item.kind !== 'ornament' || hungThisGift) return;
   audio.unlock();
   audio.playClick();
+  const meme = gift.item.photos?.[0] ?? 0;
   const entry: MemeTreeOrnament = {
-    meme: gift.item.photos?.[0] ?? 0,
-    tint: `#${gift.palette.item.toString(16).padStart(6, '0')}`,
+    meme,
+    tint: gift.item.tint ?? ornamentTintFor(meme, gift.palette),
   };
   if (gift.item.customPhoto) entry.customPhoto = gift.item.customPhoto;
-  treeOrnaments = saveTreeOrnaments([...treeOrnaments, entry]);
-  hungThisGift = true;
-  updateTreeCount();
-  openTree(treeOrnaments.length - 1);
+  beginTreeHanging(entry);
 });
 
 treeOpenButton?.addEventListener('click', () => {

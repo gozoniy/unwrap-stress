@@ -73,13 +73,13 @@ export class GiftPreview {
   private maxCoverage = 0;
   private finishRequested = false;
 
-  private grabPointerId: number | null = null;
+  private readonly grabPointerIds = new Set<number>();
   private ribbonPointerId: number | null = null;
   private ribbonStartX = 0;
   private ribbonStartY = 0;
   private ribbonDx = 0;
   private ribbonDy = 0;
-  private snowPointerId: number | null = null;
+  private readonly snowPointerIds = new Set<number>();
   private inspectPointerId: number | null = null;
   private wallPointerId: number | null = null;
   private wallStartX = 0;
@@ -236,18 +236,14 @@ export class GiftPreview {
 
   private releaseAllPointers(): void {
     this.solver?.release();
-    for (const pointerId of [
-      this.grabPointerId,
-      this.ribbonPointerId,
-      this.snowPointerId,
-      this.inspectPointerId,
-      this.wallPointerId,
-    ]) {
-      this.releasePointer(pointerId);
-    }
-    this.grabPointerId = null;
+    for (const pointerId of this.grabPointerIds) this.releasePointer(pointerId);
+    for (const pointerId of this.snowPointerIds) this.releasePointer(pointerId);
+    this.releasePointer(this.ribbonPointerId);
+    this.releasePointer(this.inspectPointerId);
+    this.releasePointer(this.wallPointerId);
+    this.grabPointerIds.clear();
+    this.snowPointerIds.clear();
     this.ribbonPointerId = null;
-    this.snowPointerId = null;
     this.inspectPointerId = null;
     this.wallPointerId = null;
   }
@@ -279,9 +275,11 @@ export class GiftPreview {
     this.manualAvailable = false;
     this.maxCoverage = 0;
     this.finishRequested = false;
-    this.grabPointerId = null;
+    for (const pointerId of this.grabPointerIds) this.releasePointer(pointerId);
+    for (const pointerId of this.snowPointerIds) this.releasePointer(pointerId);
+    this.grabPointerIds.clear();
+    this.snowPointerIds.clear();
     this.ribbonPointerId = null;
-    this.snowPointerId = null;
     this.inspectPointerId = null;
     this.setFinishVisible(false);
     if (this.layerIndex > 0) {
@@ -301,12 +299,12 @@ export class GiftPreview {
     if (!this.gift || this.phase !== 'wrapping') return;
     this.audio?.playUnwrap(this.currentSoundKind);
     this.solver?.release();
-    this.releasePointer(this.grabPointerId);
+    for (const pointerId of this.grabPointerIds) this.releasePointer(pointerId);
+    for (const pointerId of this.snowPointerIds) this.releasePointer(pointerId);
+    this.grabPointerIds.clear();
+    this.snowPointerIds.clear();
     this.releasePointer(this.ribbonPointerId);
-    this.releasePointer(this.snowPointerId);
-    this.grabPointerId = null;
     this.ribbonPointerId = null;
-    this.snowPointerId = null;
     this.finishRequested = false;
     this.manualAvailable = false;
     this.setFinishVisible(false);
@@ -388,6 +386,7 @@ export class GiftPreview {
     this.ensureAudio();
 
     if (this.phase === 'next') {
+      if (this.inspectPointerId !== null) return;
       this.inspectPointerId = event.pointerId;
       this.view.beginInspect(event.clientX, event.clientY);
       this.view.canvas.setPointerCapture(event.pointerId);
@@ -400,7 +399,7 @@ export class GiftPreview {
       const point = this.view.screenToSheet(event.clientX, event.clientY);
       if (!point) return;
 
-      if (this.view.hasRibbon() && this.view.hitRibbon(point.x, point.y)) {
+      if (this.ribbonPointerId === null && this.view.hasRibbon() && this.view.hitRibbon(point.x, point.y)) {
         this.ribbonPointerId = event.pointerId;
         this.ribbonStartX = point.x;
         this.ribbonStartY = point.y;
@@ -415,7 +414,7 @@ export class GiftPreview {
       }
 
       if (this.view.hasSnow() && this.view.snowPointHasSnow(point.x, point.y)) {
-        this.snowPointerId = event.pointerId;
+        this.snowPointerIds.add(event.pointerId);
         this.view.wipeSnowAt(point.x, point.y, SNOW_WIPE_RADIUS);
         this.audio?.playSnow();
         this.view.canvas.setPointerCapture(event.pointerId);
@@ -426,11 +425,11 @@ export class GiftPreview {
 
       const index = this.solver.nearestGrabNode(point.x, point.y, 0.5);
       if (index === null) return;
-      if (!this.solver.grab(index)) return;
+      if (!this.solver.grab(index, event.pointerId)) return;
       this.audio?.playGrab(this.currentSoundKind);
 
-      this.grabPointerId = event.pointerId;
-      this.solver.setGrabTarget(point.x, point.y);
+      this.grabPointerIds.add(event.pointerId);
+      this.solver.setGrabTarget(point.x, point.y, event.pointerId);
       this.view.canvas.setPointerCapture(event.pointerId);
       this.setHint('', false);
       event.preventDefault();
@@ -438,6 +437,7 @@ export class GiftPreview {
     }
 
     if (this.phase === 'wall') {
+      if (this.wallPointerId !== null) return;
       const point = this.view.screenToSheet(event.clientX, event.clientY);
       if (!point) return;
       this.wallPointerId = event.pointerId;
@@ -472,7 +472,7 @@ export class GiftPreview {
       return;
     }
 
-    if (event.pointerId === this.snowPointerId) {
+    if (this.snowPointerIds.has(event.pointerId)) {
       if (this.phase === 'wrapping') {
         const point = this.view.screenToSheet(event.clientX, event.clientY);
         if (point) {
@@ -495,10 +495,10 @@ export class GiftPreview {
       return;
     }
 
-    if (event.pointerId !== this.grabPointerId) return;
+    if (!this.grabPointerIds.has(event.pointerId)) return;
     if (this.phase !== 'wrapping' || !this.solver) return;
     const point = this.view.screenToSheet(event.clientX, event.clientY);
-    if (point) this.solver.setGrabTarget(point.x, point.y);
+    if (point) this.solver.setGrabTarget(point.x, point.y, event.pointerId);
     event.preventDefault();
   };
 
@@ -525,8 +525,8 @@ export class GiftPreview {
       return;
     }
 
-    if (event.pointerId === this.snowPointerId) {
-      this.snowPointerId = null;
+    if (this.snowPointerIds.has(event.pointerId)) {
+      this.snowPointerIds.delete(event.pointerId);
       this.releasePointer(event.pointerId);
       return;
     }
@@ -551,9 +551,9 @@ export class GiftPreview {
       return;
     }
 
-    if (event.pointerId !== this.grabPointerId) return;
-    this.solver?.release();
-    this.grabPointerId = null;
+    if (!this.grabPointerIds.has(event.pointerId)) return;
+    this.grabPointerIds.delete(event.pointerId);
+    this.solver?.release(event.pointerId);
     this.releasePointer(event.pointerId);
   };
 
@@ -572,8 +572,8 @@ export class GiftPreview {
       return;
     }
 
-    if (event.pointerId === this.snowPointerId) {
-      this.snowPointerId = null;
+    if (this.snowPointerIds.has(event.pointerId)) {
+      this.snowPointerIds.delete(event.pointerId);
       this.releasePointer(event.pointerId);
       return;
     }
@@ -585,9 +585,9 @@ export class GiftPreview {
       return;
     }
 
-    if (event.pointerId !== this.grabPointerId) return;
-    this.solver?.release();
-    this.grabPointerId = null;
+    if (!this.grabPointerIds.has(event.pointerId)) return;
+    this.grabPointerIds.delete(event.pointerId);
+    this.solver?.release(event.pointerId);
     this.releasePointer(event.pointerId);
   };
 

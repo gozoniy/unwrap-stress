@@ -7,6 +7,9 @@ export interface MemeTreeOrnament {
   tint: string;
   /** Optional custom picture URL or embedded data URL. */
   customPhoto?: string;
+  /** Optional user-chosen tree position (tree-local height and angle). */
+  y?: number;
+  angle?: number;
 }
 
 const STORAGE_KEY = 'unwrap-stress-meme-tree';
@@ -38,6 +41,12 @@ function sanitizeOrnament(value: unknown): MemeTreeOrnament | null {
   };
   const customPhoto = sanitizePhoto(raw.customPhoto);
   if (customPhoto) ornament.customPhoto = customPhoto;
+  if (typeof raw.y === 'number' && Number.isFinite(raw.y)) {
+    ornament.y = Math.min(3.35, Math.max(0.82, raw.y));
+  }
+  if (typeof raw.angle === 'number' && Number.isFinite(raw.angle)) {
+    ornament.angle = raw.angle;
+  }
   return ornament;
 }
 

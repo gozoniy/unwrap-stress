@@ -244,8 +244,30 @@ export interface ItemSpec {
   name: string;
   /** Meme index shown inside a picture frame or on an ornament. */
   photos?: number[];
-  /** Custom picture-frame image: an external URL or an uploaded data URL. */
+  /** Custom picture-frame / ornament image: an external URL or an uploaded data URL. */
   customPhoto?: string;
+  /** Base colour of a semi-mirror ornament (`#rrggbb`). */
+  tint?: string;
+}
+
+const ORNAMENT_TINTS = [
+  '#b52f45',
+  '#2f6fb3',
+  '#2f8f5d',
+  '#d39a3a',
+  '#7b4fa8',
+  '#c8643c',
+  '#2f9a9c',
+  '#d26a8e',
+  '#415f9e',
+  '#b9553f',
+];
+
+/** Picks a distinct, repeatable base colour for an ornament. */
+export function ornamentTintFor(meme: number, palette: Palette): string {
+  const index = ((Math.trunc(meme) % ORNAMENT_TINTS.length) + ORNAMENT_TINTS.length) % ORNAMENT_TINTS.length;
+  const offset = palette.name.length % ORNAMENT_TINTS.length;
+  return ORNAMENT_TINTS[(index + offset) % ORNAMENT_TINTS.length];
 }
 
 export interface ItemDef extends ItemSpec {
@@ -596,8 +618,14 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const theme = pickGiftTheme(rng);
   const palette = pickThemePalette(theme, rng);
   const picked = pickItem(rng);
+  const photoIndex = drawMeme(rng);
   const item: ItemSpec = picked.kind === 'painting' || picked.kind === 'ornament'
-    ? { kind: picked.kind, name: picked.name, photos: [drawMeme(rng)] }
+    ? {
+      kind: picked.kind,
+      name: picked.name,
+      photos: [photoIndex],
+      ...(picked.kind === 'ornament' ? { tint: ornamentTintFor(photoIndex, palette) } : {}),
+    }
     : picked;
   const box: BoxSpec = { width: picked.boxWidth, height: picked.boxHeight, depth: picked.boxDepth };
   const boxColor = theme.boxColor;

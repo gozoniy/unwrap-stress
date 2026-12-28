@@ -2,6 +2,7 @@ import {
   ITEMS,
   PALETTES,
   defaultRibbonLookFor,
+  ornamentTintFor,
   type BoxSpec,
   type BoxStage,
   type GiftSpec,
@@ -331,6 +332,7 @@ export function giftFromSharedConfig(config: SharedGiftConfig): GiftSpec {
       kind,
       name: def.name,
       ...(customPhoto ? { customPhoto } : { photos: [config.meme] }),
+      ...(kind === 'ornament' ? { tint: ornamentTintFor(config.meme, palette) } : {}),
     }
     : { kind, name: def.name };
   const inner = !boxless && config.boxes.length > 1

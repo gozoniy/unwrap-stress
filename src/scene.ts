@@ -13,6 +13,7 @@ const FILM_Z = 0.0005;
 const UNDERLAYER_Z = -0.008;
 const LID_Z = -0.014;
 const LID_LIFT = 0.06;
+const WALL_CARD_THICKNESS = 0.014;
 const INNER_INSET = 0.018;
 const BOXLESS_SHELL_DEPTH = 0.18;
 
@@ -509,18 +510,18 @@ function createCreaseNormalTexture(): THREE.DataTexture {
       // sharp or too dense on the sheet.
       const bend = 0.2 * Math.sin(TAU * (u + 0.6 * Math.sin(TAU * v)))
         + 0.08 * Math.sin(TAU * (2 * u + v) + 0.8);
-      const longFoldA = ridge(TAU * (2 * v + bend) + 0.5, 2.1);
+      const longFoldA = ridge(TAU * (2 * v + bend) + 0.5, 2.25);
       const longFoldB = ridge(
         TAU * (3 * v + 0.3 * Math.sin(TAU * v) + 0.14 * Math.sin(TAU * (u + 2 * v))) + 1.7,
-        2.6,
+        2.85,
       );
       const offAngle = ridge(TAU * (v - u + 0.25 * Math.sin(TAU * (u + v))) + 0.9, 3.0);
       const undulation = 0.055
         * Math.sin(TAU * (u + 0.35 * Math.sin(TAU * (v + 0.2))))
         * (0.55 + 0.45 * Math.sin(TAU * (2 * v) + 0.3));
       const fineFibre = ridge(TAU * (5 * v + 0.16 * Math.sin(TAU * (2 * u))) + 1.1, 5.0);
-      heights[y * size + x] = 0.4 * longFoldA + 0.2 * longFoldB
-        + 0.035 * offAngle + undulation + 0.025 * fineFibre;
+      heights[y * size + x] = 0.43 * longFoldA + 0.22 * longFoldB
+        + 0.04 * offAngle + undulation + 0.03 * fineFibre;
     }
   }
   const data = new Uint8Array(size * size * 4);
@@ -529,8 +530,8 @@ function createCreaseNormalTexture(): THREE.DataTexture {
   );
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
-      const dx = (at(x + 1, y) - at(x - 1, y)) * 6.5;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * 6.5;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 7.4;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 7.4;
       let nx = -dx;
       let ny = -dy;
       let nz = 1;
@@ -1293,6 +1294,16 @@ interface WallCardState {
   position: THREE.BufferAttribute;
   mesh: THREE.Mesh;
   material: THREE.MeshStandardMaterial;
+  thickness: number;
+  backGeometry: THREE.BufferGeometry;
+  backPosition: THREE.BufferAttribute;
+  backMesh: THREE.Mesh;
+  backMaterial: THREE.MeshStandardMaterial;
+  sideGeometry: THREE.BufferGeometry;
+  sidePosition: THREE.BufferAttribute;
+  sideMesh: THREE.Mesh;
+  sideMaterial: THREE.MeshStandardMaterial;
+  sideEdges: Array<[number, number]>;
   overlayGeometry: THREE.BufferGeometry;
   overlayPosition: THREE.BufferAttribute;
   overlayMesh: THREE.Mesh;
@@ -1562,7 +1573,10 @@ function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
   const tint = new THREE.Color(0xe9edf2);
   if (options.tint !== undefined) {
     try {
-      tint.lerp(new THREE.Color(options.tint), 0.34);
+      // Keep the base colour clearly readable instead of washing it out to
+      // silver; the metallic/clearcoat response still supplies the semi-mirror
+      // reflections on top of it.
+      tint.lerp(new THREE.Color(options.tint), 0.82);
     } catch {
       // Ignore malformed tint strings and keep the silver default.
     }
@@ -1574,12 +1588,12 @@ function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
     new THREE.SphereGeometry(radius, 48, 32),
     new THREE.MeshPhysicalMaterial({
       color: tint,
-      metalness: 0.86,
-      roughness: 0.2,
-      clearcoat: 1,
+      metalness: 0.8,
+      roughness: 0.22,
+      clearcoat: 0.9,
       clearcoatRoughness: 0.12,
       envMap: options.envMap,
-      envMapIntensity: 1.3,
+      envMapIntensity: 1.32,
     }),
   );
   body.castShadow = true;
@@ -1588,9 +1602,9 @@ function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
 
   // Curved picture window on the front of the ball, surrounded by a thin
   // gilded rim so the printed meme reads like a Christmas ornament medallion.
-  const phiLength = 1.04;
-  const thetaLength = 1.16;
-  const rimScale = 1.09;
+  const phiLength = 1.64;
+  const thetaLength = 1.84;
+  const rimScale = 1.06;
   const gold = new THREE.MeshStandardMaterial({
     color: 0xd7b26c,
     metalness: 0.92,
@@ -1666,6 +1680,22 @@ function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
   group.add(loop);
 
   return group;
+}
+
+const MEME_TREE_TIERS: Array<{ radius: number; baseY: number; height: number }> = [
+  { radius: 1.25, baseY: 0.72, height: 1.65 },
+  { radius: 0.98, baseY: 1.52, height: 1.45 },
+  { radius: 0.7, baseY: 2.28, height: 1.35 },
+];
+
+function memeTreeRadiusAt(y: number): number {
+  let best = 0;
+  for (const tier of MEME_TREE_TIERS) {
+    if (y < tier.baseY || y > tier.baseY + tier.height) continue;
+    const r = tier.radius * (tier.baseY + tier.height - y) / tier.height;
+    if (r > best) best = r;
+  }
+  return best;
 }
 
 function shimmerLevelForKind(kind: WrapperPreset['look']['kind']): number {
@@ -1922,6 +1952,10 @@ export class GameView {
     appear: boolean;
     age: number;
   }> = [];
+  private treeHeldGroup: THREE.Group | null = null;
+  private treePlacementMode = false;
+  private treeHeldAngle = Math.PI / 2;
+  private treeHeldY = 1.5;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -2554,7 +2588,78 @@ export class GameView {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.renderOrder = 2;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     root.add(mesh);
+
+    // Cardboard thickness: a darker back face plus thin edge strips around
+    // every cardboard panel (including both sides of each perforation seam).
+    // This keeps the perforated lid looking like cardboard when it lifts and
+    // tears instead of a paper-thin plane.
+    const thickness = WALL_CARD_THICKNESS;
+    const backPositions = new Float32Array(nodeCount * 3);
+    for (let i = 0; i < nodeCount; i += 1) {
+      backPositions[i * 3] = restX[i];
+      backPositions[i * 3 + 1] = restY[i];
+      backPositions[i * 3 + 2] = restZ[i] - thickness;
+    }
+    const backGeometry = new THREE.BufferGeometry();
+    const backPosition = new THREE.BufferAttribute(backPositions, 3);
+    backPosition.setUsage(THREE.DynamicDrawUsage);
+    backGeometry.setAttribute('position', backPosition);
+    backGeometry.setAttribute('uv', new THREE.BufferAttribute(uvs.slice(), 2));
+    backGeometry.setIndex(indices.slice());
+    backGeometry.computeVertexNormals();
+    const backMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(boxColor).multiplyScalar(0.82),
+      map: this.surface.boxMap,
+      roughness: 0.76,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    const backMesh = new THREE.Mesh(backGeometry, backMaterial);
+    backMesh.frustumCulled = false;
+    backMesh.renderOrder = 2;
+    backMesh.castShadow = true;
+    backMesh.receiveShadow = true;
+    root.add(backMesh);
+
+    const sideEdges: Array<[number, number]> = [];
+    for (let region = 0; region < regionCount; region += 1) {
+      const rowStart = region * rowsInRegion;
+      const rowEnd = rowStart + rowsInRegion - 1;
+      for (let col = 0; col < colsSeg; col += 1) {
+        sideEdges.push([rowStart * cols + col, rowStart * cols + col + 1]);
+        sideEdges.push([rowEnd * cols + col, rowEnd * cols + col + 1]);
+      }
+      for (let row = 0; row < rowsInRegion - 1; row += 1) {
+        sideEdges.push([(rowStart + row) * cols, (rowStart + row + 1) * cols]);
+        sideEdges.push([(rowStart + row) * cols + colsSeg, (rowStart + row + 1) * cols + colsSeg]);
+      }
+    }
+    const sidePositions = new Float32Array(sideEdges.length * 4 * 3);
+    const sideIndices: number[] = [];
+    for (let edge = 0; edge < sideEdges.length; edge += 1) {
+      const base = edge * 4;
+      sideIndices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const sideGeometry = new THREE.BufferGeometry();
+    const sidePosition = new THREE.BufferAttribute(sidePositions, 3);
+    sidePosition.setUsage(THREE.DynamicDrawUsage);
+    sideGeometry.setAttribute('position', sidePosition);
+    sideGeometry.setIndex(sideIndices);
+    const sideMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(boxColor).multiplyScalar(0.88),
+      roughness: 0.8,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    const sideMesh = new THREE.Mesh(sideGeometry, sideMaterial);
+    sideMesh.frustumCulled = false;
+    sideMesh.renderOrder = 2;
+    sideMesh.castShadow = true;
+    sideMesh.receiveShadow = true;
+    root.add(sideMesh);
 
     // Perforation dots are a decal attached to the seam nodes, not a separate
     // strip: it stretches/moves with the seam and disappears on opening.
@@ -2621,6 +2726,16 @@ export class GameView {
       position,
       mesh,
       material,
+      thickness,
+      backGeometry,
+      backPosition,
+      backMesh,
+      backMaterial,
+      sideGeometry,
+      sidePosition,
+      sideMesh,
+      sideMaterial,
+      sideEdges,
       overlayGeometry,
       overlayPosition,
       overlayMesh,
@@ -2633,8 +2748,10 @@ export class GameView {
   private updateWallCardGeometry(card: WallCardState): void {
     for (let i = 0; i < card.nodeCount; i += 1) {
       card.position.setXYZ(i, card.x[i], card.y[i], card.z[i]);
+      card.backPosition.setXYZ(i, card.x[i], card.y[i], card.z[i] - card.thickness);
     }
     card.position.needsUpdate = true;
+    card.backPosition.needsUpdate = true;
     if (card.indexDirty) {
       const indices: number[] = [];
       for (const triangle of card.triangles) {
@@ -2645,9 +2762,23 @@ export class GameView {
         }
       }
       card.geometry.setIndex(indices);
+      card.backGeometry.setIndex(indices.slice());
       card.indexDirty = false;
     }
     card.geometry.computeVertexNormals();
+    card.backGeometry.computeVertexNormals();
+    for (let edgeIndex = 0; edgeIndex < card.sideEdges.length; edgeIndex += 1) {
+      const [a, b] = card.sideEdges[edgeIndex];
+      const base = edgeIndex * 4;
+      const ax = card.x[a]; const ay = card.y[a]; const az = card.z[a];
+      const bx = card.x[b]; const by = card.y[b]; const bz = card.z[b];
+      card.sidePosition.setXYZ(base, ax, ay, az);
+      card.sidePosition.setXYZ(base + 1, bx, by, bz);
+      card.sidePosition.setXYZ(base + 2, bx, by, bz - card.thickness);
+      card.sidePosition.setXYZ(base + 3, ax, ay, az - card.thickness);
+    }
+    card.sidePosition.needsUpdate = true;
+    card.sideGeometry.computeVertexNormals();
 
     const halfWidth = 0.009;
     for (let seam = 0; seam < card.seams.length; seam += 1) {
@@ -2780,25 +2911,9 @@ export class GameView {
     }
 
     if (!returning) {
-      // Cardboard itself can also tear if overstretched, not only along perforation.
-      for (const link of card.links) {
-        if (!link.alive || link.weak) continue;
-        const a = link.a;
-        const b = link.b;
-        const distance = Math.hypot(
-          card.x[b] - card.x[a],
-          card.y[b] - card.y[a],
-          card.z[b] - card.z[a],
-        );
-        const strain = (distance - link.rest) / Math.max(1e-4, link.rest);
-        if (strain > 0.28) {
-          link.damage += (strain - 0.28) * 4.5;
-        }
-        if (strain > 0.6 || link.damage >= 1) {
-          link.alive = false;
-          card.indexDirty = true;
-        }
-      }
+      // Cardboard panels are intentionally indestructible: only the weak
+      // perforation links between them may break, so the lid tears strictly
+      // along the dotted line no matter how hard the player pulls.
       this.wallCardBreakTimer = Math.max(0, this.wallCardBreakTimer - dt);
       const clampedDt = Math.min(2.2, Math.max(0.35, dt * 60));
       const candidates: Array<{ seamIndex: number; col: number; link: WallCardLink }> = [];
@@ -4215,7 +4330,7 @@ export class GameView {
           radius: 0.31,
           photos: spec.photos,
           customPhoto: spec.customPhoto,
-          tint: palette.item,
+          tint: spec.tint ?? palette.item,
           envMap: this.envMap,
         });
         group.add(ornament);
@@ -5533,14 +5648,17 @@ export class GameView {
     this.inspecting = false;
   }
 
-  showTree(ornaments: MemeTreeOrnament[], newestIndex = -1): void {
+  showTree(ornaments: MemeTreeOrnament[], newestIndex = -1, keepYaw = false): void {
+    const previousYaw = this.treeYaw;
+    const previousTargetYaw = this.treeTargetYaw;
+    this.clearTreePlacement();
     this.disposeTree();
     this.treeRoot = this.buildMemeTree(ornaments, newestIndex);
     this.scene.add(this.treeRoot);
     this.treeVisible = true;
     this.treeTime = 0;
-    this.treeYaw = -0.32;
-    this.treeTargetYaw = -0.32;
+    this.treeYaw = keepYaw ? previousYaw : -0.32;
+    this.treeTargetYaw = keepYaw ? previousTargetYaw : -0.32;
     this.treeDragging = false;
     this.stage.visible = false;
     this.floorReflection.visible = false;
@@ -5553,6 +5671,7 @@ export class GameView {
     if (!this.treeVisible) return;
     this.treeVisible = false;
     this.treeDragging = false;
+    this.clearTreePlacement();
     this.disposeTree();
     this.stage.visible = true;
     if (this.gift) {
@@ -5579,6 +5698,102 @@ export class GameView {
     this.treeDragging = false;
   }
 
+  beginTreePlacement(entry: MemeTreeOrnament): void {
+    if (!this.treeRoot) return;
+    this.clearTreePlacement();
+    const held = createOrnamentModel({
+      radius: 0.225,
+      photos: [entry.meme],
+      customPhoto: entry.customPhoto,
+      tint: entry.tint,
+      envMap: this.envMap,
+    });
+    held.scale.setScalar(1.06);
+    this.treeHeldGroup = held;
+    this.treePlacementMode = true;
+    this.treeHeldY = 1.55;
+    this.treeHeldAngle = Math.PI / 2;
+    this.applyTreeHeldPose();
+    this.treeRoot.add(held);
+  }
+
+  endTreePlacement(): void {
+    this.clearTreePlacement();
+  }
+
+  previewTreePlacement(clientX: number, clientY: number): boolean {
+    if (!this.treePlacementMode || !this.treeRoot || !this.treeHeldGroup) return false;
+    const spot = this.treePlacementAt(clientX, clientY);
+    if (!spot) return false;
+    this.treeHeldY = spot.y;
+    this.treeHeldAngle = spot.angle;
+    this.applyTreeHeldPose();
+    return true;
+  }
+
+  placeTreeOrnament(clientX: number, clientY: number): { y: number; angle: number } | null {
+    if (!this.treePlacementMode || !this.treeRoot) return null;
+    const spot = this.treePlacementAt(clientX, clientY);
+    if (!spot) return null;
+    this.treeHeldY = spot.y;
+    this.treeHeldAngle = spot.angle;
+    this.applyTreeHeldPose();
+    return spot;
+  }
+
+  private applyTreeHeldPose(): void {
+    const held = this.treeHeldGroup;
+    if (!held) return;
+    const y = Math.max(0.86, Math.min(3.3, this.treeHeldY));
+    const angle = this.treeHeldAngle;
+    const surface = memeTreeRadiusAt(y) + 0.13;
+    held.position.set(Math.cos(angle) * surface, y, Math.sin(angle) * surface);
+    held.rotation.set(0, Math.PI / 2 - angle, 0);
+  }
+
+  private clearTreePlacement(): void {
+    if (this.treeHeldGroup) {
+      if (this.treeHeldGroup.parent) this.treeHeldGroup.parent.remove(this.treeHeldGroup);
+      disposeObject(this.treeHeldGroup);
+      this.treeHeldGroup = null;
+    }
+    this.treePlacementMode = false;
+  }
+
+  private treePlacementAt(clientX: number, clientY: number): { y: number; angle: number } | null {
+    if (!this.treeRoot) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.camera.updateMatrixWorld();
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    this.treeRoot.updateMatrixWorld(true);
+    const inverse = new THREE.Matrix4().copy(this.treeRoot.matrixWorld).invert();
+    const origin = this.raycaster.ray.origin.clone().applyMatrix4(inverse);
+    const direction = this.raycaster.ray.direction.clone().transformDirection(inverse).normalize();
+    // Minimal y of the tree relative to ray origin; march along the ray until
+    // it enters the silhouette of the stacked cones.
+    let previousInside = false;
+    let hit: THREE.Vector3 | null = null;
+    for (let t = 0.5; t < 32; t += 0.03) {
+      const px = origin.x + direction.x * t;
+      const py = origin.y + direction.y * t;
+      const pz = origin.z + direction.z * t;
+      const radius = memeTreeRadiusAt(py);
+      const inside = radius > 0.02 && Math.hypot(px, pz) <= radius
+        && py > 0.8 && py < 3.45;
+      if (inside && !previousInside) {
+        hit = new THREE.Vector3(px, py, pz);
+        break;
+      }
+      previousInside = inside;
+    }
+    if (!hit) return null;
+    const y = Math.max(0.88, Math.min(3.28, hit.y));
+    return { y, angle: Math.atan2(hit.z, hit.x) };
+  }
+
   private disposeTree(): void {
     if (this.treeRoot) {
       this.scene.remove(this.treeRoot);
@@ -5592,20 +5807,8 @@ export class GameView {
     const root = new THREE.Group();
     root.position.set(0, -0.75, 0);
 
-    const tiers: Array<{ radius: number; baseY: number; height: number }> = [
-      { radius: 1.25, baseY: 0.72, height: 1.65 },
-      { radius: 0.98, baseY: 1.52, height: 1.45 },
-      { radius: 0.7, baseY: 2.28, height: 1.35 },
-    ];
-    const radiusAt = (y: number): number => {
-      let best = 0;
-      for (const tier of tiers) {
-        if (y < tier.baseY || y > tier.baseY + tier.height) continue;
-        const r = tier.radius * (tier.baseY + tier.height - y) / tier.height;
-        if (r > best) best = r;
-      }
-      return best;
-    };
+    const tiers = MEME_TREE_TIERS;
+    const radiusAt = memeTreeRadiusAt;
 
     const potMat = new THREE.MeshStandardMaterial({
       color: 0x8e2f3c,
@@ -5749,8 +5952,11 @@ export class GameView {
     // Hung meme ornaments, placed deterministically around the branches.
     const stringMat = new THREE.LineBasicMaterial({ color: 0xd8b773, transparent: true, opacity: 0.8 });
     ornaments.forEach((entry, index) => {
-      const y = 0.96 + ((index * 0.3819660112501051) % 1) * 2.3;
-      const angle = index * 2.399963229728653 + 0.45;
+      const placed = typeof entry.y === 'number' && typeof entry.angle === 'number';
+      const y = placed
+        ? Math.max(0.88, Math.min(3.28, entry.y as number))
+        : 0.96 + ((index * 0.3819660112501051) % 1) * 2.3;
+      const angle = placed ? entry.angle as number : index * 2.399963229728653 + 0.45;
       const surface = radiusAt(y) + 0.13;
       const x = Math.cos(angle) * surface;
       const z = Math.sin(angle) * surface;
@@ -5812,6 +6018,10 @@ export class GameView {
       const blend = 1 - Math.exp(-dt * 12);
       this.treeYaw += (this.treeTargetYaw - this.treeYaw) * blend;
       this.treeRoot.rotation.y = this.treeYaw;
+    }
+    if (this.treePlacementMode && this.treeHeldGroup) {
+      const pulse = 1.06 + Math.sin(this.treeTime * 4.2) * 0.05;
+      this.treeHeldGroup.scale.setScalar(pulse);
     }
     for (const item of this.treeOrnaments) {
       if (item.appear) {
@@ -6003,7 +6213,7 @@ export class GameView {
 
     // Shift right and down on screen (solver y grows up, canvas y grows down).
     const offsetX = (0.055 / width) * cw;
-    const offsetY = (0.045 / height) * ch;
+    const offsetY = (0.09 / height) * ch;
     ctx.save();
     if (typeof ctx.filter === 'string') {
       // Almost unblurred polygon silhouette: just enough edge softness to
@@ -6386,11 +6596,18 @@ export class GameView {
     });
   }
 
-  private mapSheetPoint(x: number, y: number, strain: number, dangling = false): { x: number; y: number; z: number } {
+  private mapSheetPoint(
+    x: number,
+    y: number,
+    strain: number,
+    dangling = false,
+    restX?: number,
+    restY?: number,
+  ): { x: number; y: number; z: number } {
     const mapping = this.wrapperMapping;
     const solver = this.wrapperSolver;
     if (!mapping || !solver) return { x, y: y + BOX_Y, z: FILM_Z };
-    return this.mapSheetPointFor(x, y, strain, dangling, mapping, solver, FILM_Z);
+    return this.mapSheetPointFor(x, y, strain, dangling, mapping, solver, FILM_Z, restX, restY);
   }
 
   private mapSheetPointFor(
@@ -6401,6 +6618,8 @@ export class GameView {
     mapping: WrapperMapping,
     solver: Solver2D,
     zBase: number,
+    restX?: number,
+    restY?: number,
   ): { x: number; y: number; z: number } {
     const width = solver.config.width;
     const height = solver.config.height;
@@ -6453,7 +6672,25 @@ export class GameView {
       + 0.0015 * Math.sin(diagA * 17.0 + creaseSeed * 3.1) * foldA
     ) * slack * center;
 
-    const z = Math.max(zBase + bulge + wrinkle + creases + lift, zBase - 0.0003) + (dangling ? 0.008 : 0);
+    // A folded flap can overlap another part of the same sheet in 2D. A smooth
+    // rest-space relief plus a lift proportional to displacement from rest
+    // keeps the moved flap consistently above the sheet below, so overlapping
+    // layers never become exactly coplanar and stop flickering / z-fighting.
+    let layerOffset = 0;
+    if (restX !== undefined && restY !== undefined) {
+      const restU = restX / Math.max(0.01, width) + 0.5;
+      const restV = restY / Math.max(0.01, height) + 0.5;
+      const displacement = Math.hypot(x - restX, y - restY);
+      const foldLift = clamp01(displacement / Math.max(0.12, Math.min(width, height) * 0.32)) * 0.0048;
+      const restRelief = 0.0011 * restV
+        + 0.00055 * Math.sin(restU * 7.3 + restV * 5.1 + creaseSeed)
+        + 0.00035 * Math.sin(restU * 13.0 - restV * 9.0 + creaseSeed * 2.3);
+      layerOffset = foldLift + restRelief;
+    }
+
+    const z = Math.max(zBase + bulge + wrinkle + creases + lift, zBase - 0.0003)
+      + (dangling ? 0.008 : 0)
+      + layerOffset;
     return { x, y: y + BOX_Y, z };
   }
 
@@ -6822,9 +7059,9 @@ export class GameView {
       const edgeVShift = hash2(seed * 5.3 + 2.8, 4.4);
       const vBase = (style + 0.02) / FRINGE_STYLES;
       const vSpan = (0.9 - edgeVShift * 0.07) / FRINGE_STYLES;
-      const mappedA = this.mapSheetPoint(na.x, na.y, na.strain, na.dangling);
-      const mappedB = this.mapSheetPoint(nb.x, nb.y, nb.strain, nb.dangling);
-      const mappedInner = this.mapSheetPoint(inner.x, inner.y, inner.strain, inner.dangling);
+      const mappedA = this.mapSheetPoint(na.x, na.y, na.strain, na.dangling, restA.x, restA.y);
+      const mappedB = this.mapSheetPoint(nb.x, nb.y, nb.strain, nb.dangling, restB.x, restB.y);
+      const mappedInner = this.mapSheetPoint(inner.x, inner.y, inner.strain, inner.dangling, restInner.x, restInner.y);
       const restUx = restB.x - restA.x;
       const restUy = restB.y - restA.y;
       const restVx = restInner.x - restMidX;
@@ -7085,12 +7322,16 @@ export class GameView {
 
     for (let i = 0; i < solver.nodeCount; i++) {
       const node = solver.nodes[i];
-      const mapped = this.mapSheetPoint(node.x, node.y, node.strain, node.dangling);
+      const col = i % solver.cols;
+      const row = Math.floor(i / solver.cols);
+      const restX = (col / Math.max(1, solver.cols - 1) - 0.5) * solver.config.width;
+      const restY = (0.5 - row / Math.max(1, solver.rows - 1)) * solver.config.height;
+      const mapped = this.mapSheetPoint(node.x, node.y, node.strain, node.dangling, restX, restY);
       position.setXYZ(i, mapped.x, mapped.y, mapped.z);
       const tension = clamp01(node.strain / mapping.tensionRef);
       const factor = 1 + tension * mapping.highlight;
       color.setXYZ(i, factor, factor, factor);
-      let mask = clamp01((node.strain / strainRef - 0.45) / 0.55);
+      let mask = clamp01((node.strain / strainRef - 0.42) / 0.58);
       if (grabNode && grabPull > 0) {
         const dist = Math.hypot(node.x - grabNode.x, node.y - grabNode.y);
         const falloff = Math.max(0, 1 - dist / Math.max(0.05, grabRadius));
@@ -7206,7 +7447,7 @@ export class GameView {
     this.wrapperCreaseTension += (target - this.wrapperCreaseTension) * blend;
     const tension = clamp01(this.wrapperCreaseTension);
     const eased = tension * tension * (3 - 2 * tension);
-    crease.strength.value = 1.2 * eased;
-    crease.scale.value.set(1 - 0.32 * eased, 1 + 0.04 * eased);
+    crease.strength.value = 1.55 * eased;
+    crease.scale.value.set(1 - 0.36 * eased, 1 + 0.055 * eased);
   }
 }

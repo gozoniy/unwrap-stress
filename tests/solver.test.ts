@@ -179,6 +179,32 @@ describe('solver2d', () => {
     expect(solver.grab(solver.indexAt(Math.floor(solver.cols / 2), 0))).toBe(false);
     expect(solver.grab(solver.indexAt(Math.floor(solver.cols / 2), Math.floor(solver.rows / 2)))).toBe(true);
   });
+
+  it('supports two simultaneous grabs with independent pointers', () => {
+    const solver = makeSolver('satin');
+    const leftNode = solver.nearestGrabNode(-0.4, 0, 0.3);
+    const rightNode = solver.nearestGrabNode(0.4, 0, 0.3);
+    expect(leftNode).not.toBeNull();
+    expect(rightNode).not.toBeNull();
+    expect(leftNode).not.toBe(rightNode);
+    expect(solver.grab(leftNode as number, 1)).toBe(true);
+    expect(solver.grab(rightNode as number, 2)).toBe(true);
+    expect(solver.grab(rightNode as number, 3)).toBe(false);
+    expect(solver.grabIndices).toEqual([leftNode, rightNode]);
+
+    const leftStart = { x: solver.nodes[leftNode as number].x, y: solver.nodes[leftNode as number].y };
+    const rightStart = { x: solver.nodes[rightNode as number].x, y: solver.nodes[rightNode as number].y };
+    solver.setGrabTarget(leftStart.x - 0.3, leftStart.y, 1);
+    solver.setGrabTarget(rightStart.x + 0.3, rightStart.y, 2);
+    for (let i = 0; i < 12; i++) solver.step();
+    expect(solver.nodes[leftNode as number].x).toBeLessThan(leftStart.x - 0.03);
+    expect(solver.nodes[rightNode as number].x).toBeGreaterThan(rightStart.x + 0.03);
+
+    solver.release(1);
+    expect(solver.grabIndices).toEqual([rightNode]);
+    solver.release(2);
+    expect(solver.grabIndices).toEqual([]);
+  });
 });
 
 describe('gift generator', () => {
