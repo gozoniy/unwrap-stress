@@ -495,16 +495,23 @@ function createCreaseNormalTexture(): THREE.DataTexture {
     const v = y / size;
     for (let x = 0; x < size; x += 1) {
       const u = x / size;
-      // Periodic folds, diagonal creases and fine wrinkles. Every frequency is
-      // an integer pair, so the bump/normal map tiles seamlessly.
-      const foldA = ridge(TAU * (2 * u + 2 * v) + 0.6, 5.0);
-      const foldB = ridge(TAU * (3 * u - 2 * v) + 2.1, 6.0);
-      const foldC = ridge(TAU * (u + 3 * v) - 1.4, 4.2);
-      const waves = 0.11 * Math.sin(TAU * (4 * u - v) + 0.5)
-        + 0.07 * Math.sin(TAU * (2 * u + 5 * v) - 1.1);
-      const fibre = 0.045 * ridge(TAU * (9 * u + 7 * v) + 0.8, 8.0)
-        + 0.035 * ridge(TAU * (5 * u - 11 * v) - 0.4, 10.0);
-      heights[y * size + x] = 0.48 * foldA + 0.3 * foldB + 0.18 * foldC + waves + fibre;
+      // Elongated folds running mostly along U with slow waviness and only
+      // sparse off-angle creases, avoiding a cross-hatched/checker pattern.
+      // Every frequency is an integer multiple of the tile period.
+      const bend = 0.24 * Math.sin(TAU * (u + 0.6 * Math.sin(TAU * v)))
+        + 0.12 * Math.sin(TAU * (2 * u + v) + 0.8);
+      const longFoldA = ridge(TAU * (2 * v + bend) + 0.5, 2.4);
+      const longFoldB = ridge(
+        TAU * (3 * v + 0.4 * Math.sin(TAU * v) + 0.22 * Math.sin(TAU * (u + 2 * v))) + 1.7,
+        3.2,
+      );
+      const offAngle = ridge(TAU * (v - u + 0.25 * Math.sin(TAU * (u + v))) + 0.9, 4.0);
+      const undulation = 0.095
+        * Math.sin(TAU * (u + 0.35 * Math.sin(TAU * (v + 0.2))))
+        * (0.55 + 0.45 * Math.sin(TAU * (2 * v) + 0.3));
+      const fineFibre = ridge(TAU * (4 * v + 0.2 * Math.sin(TAU * (3 * u))) + 1.1, 8.0);
+      heights[y * size + x] = 0.52 * longFoldA + 0.24 * longFoldB
+        + 0.1 * offAngle + undulation + 0.055 * fineFibre;
     }
   }
   const data = new Uint8Array(size * size * 4);
@@ -513,8 +520,8 @@ function createCreaseNormalTexture(): THREE.DataTexture {
   );
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
-      const dx = (at(x + 1, y) - at(x - 1, y)) * 4.2;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * 4.2;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 9.0;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 9.0;
       let nx = -dx;
       let ny = -dy;
       let nz = 1;
@@ -3282,7 +3289,7 @@ export class GameView {
               dot(creaseSheet, creasePull),
               dot(creaseSheet, creasePerp)
             ) * uCreaseScale;
-            vCreaseUv = creaseAligned * 2.35 + vec2(0.37, 0.61);
+            vCreaseUv = creaseAligned * 1.05 + vec2(0.37, 0.61);
             vCreaseMask = creaseMask;
           }`
         : '';
@@ -6604,6 +6611,6 @@ export class GameView {
     const tension = clamp01(this.wrapperCreaseTension);
     const eased = tension * tension * (3 - 2 * tension);
     crease.strength.value = 2.0 * eased;
-    crease.scale.value.set(1 - 0.26 * eased, 1 + 0.1 * eased);
+    crease.scale.value.set(1 - 0.42 * eased, 1 + 0.08 * eased);
   }
 }
