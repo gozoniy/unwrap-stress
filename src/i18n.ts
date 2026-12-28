@@ -27,7 +27,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'hud.unwrapped': ['Unwrapped:', 'Распаковано:'],
   'hud.score': ['Score:', 'Очки:'],
   'hud.buildGift': ['Build a gift', 'Собрать подарок'],
-  'hud.memeTree': ['Meme tree', 'Ёлка мемов'],
+  'hud.memeTree': ['Tree', 'Ёлка'],
 
   'note.from': ['From: {name}', 'От: {name}'],
   'note.forYou': ['A gift for you', 'Подарок для тебя'],
