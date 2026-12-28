@@ -2155,7 +2155,7 @@ export class GameView {
     // wrapper samples a constant opaque texel from uv1; fringe geometry maps
     // uv1 onto the torn-edge alpha mask.
     material.alphaMap = this.fringeAlphaTexture;
-    material.alphaTest = 0.2;
+    material.alphaTest = 0.02;
     this.shimmerLevel = shimmerLevelForKind(preset.look.kind);
     const physical = material instanceof THREE.MeshPhysicalMaterial ? material : null;
     this.pbrDebug = {
@@ -3357,6 +3357,15 @@ export class GameView {
         .replace(
           '#include <normal_fragment_maps>',
           creaseFragmentPatch,
+        )
+        .replace(
+          '#include <alphamap_fragment>',
+          `#ifdef USE_ALPHAMAP
+          {
+            float alphaMaskSample = texture2D(alphaMap, vAlphaMapUv).g;
+            if (alphaMaskSample < 0.35) discard;
+          }
+          #endif`,
         )
         .replace(
           '#include <opaque_fragment>',
@@ -6160,8 +6169,9 @@ export class GameView {
       };
     };
 
+    const wrapperNormals = this.wrapperGeometry?.getAttribute('normal') as THREE.BufferAttribute | null;
+    const wrapperMasks = this.wrapperGeometry?.getAttribute('creaseMask') as THREE.BufferAttribute | null;
     const edgeNormals: Array<{ nx: number; ny: number }> = new Array(this.fringeEdges.length);
-    const edgeSurfaceNormals: Array<{ x: number; y: number; z: number }> = new Array(this.fringeEdges.length);
     const vertexNormals = new Map<number, { x: number; y: number }>();
     const addVertexNormal = (nodeIndex: number, x: number, y: number): void => {
       const current = vertexNormals.get(nodeIndex);
@@ -6195,20 +6205,6 @@ export class GameView {
       edgeNormals[edgeIndex] = { nx, ny };
       addVertexNormal(edge.a, nx * length, ny * length);
       addVertexNormal(edge.b, nx * length, ny * length);
-      // Surface normal in the same winding/orientation as the wrapper grid.
-      const pa = this.mapSheetPoint(na.x, na.y, na.strain, na.dangling);
-      const pb = this.mapSheetPoint(nb.x, nb.y, nb.strain, nb.dangling);
-      const pi = this.mapSheetPoint(inner.x, inner.y, inner.strain, inner.dangling);
-      const tx = pb.x - pa.x; const ty = pb.y - pa.y; const tz = pb.z - pa.z;
-      const ix = pi.x - midX; const iy = pi.y - midY; const iz = pi.z - (pa.z + pb.z) / 2;
-      // Fringe strip winding is opposite to the solver triangle winding,
-      // so the stored normal must point the other way too.
-      let sx = -(ty * iz - tz * iy);
-      let sy = -(tz * ix - tx * iz);
-      let sz = -(tx * iy - ty * ix);
-      const sLen = Math.hypot(sx, sy, sz) || 1;
-      sx /= sLen; sy /= sLen; sz /= sLen;
-      edgeSurfaceNormals[edgeIndex] = { x: sx, y: sy, z: sz };
     }
     for (const value of vertexNormals.values()) {
       const length = Math.hypot(value.x, value.y) || 1;
@@ -6249,10 +6245,27 @@ export class GameView {
         restNx = -restNx;
         restNy = -restNy;
       }
-      const averageStrain = (na.strain + nb.strain) / 2;
-      const strainAmount = clamp01(averageStrain / tensionRef);
-      const tension = strainAmount * highlight;
-      const fringeCreaseAmount = strainAmount * strainAmount;
+      const tensionA = clamp01(na.strain / tensionRef) * highlight;
+      const tensionB = clamp01(nb.strain / tensionRef) * highlight;
+      const maskA = wrapperMasks ? wrapperMasks.getX(edge.a) : 0;
+      const maskB = wrapperMasks ? wrapperMasks.getX(edge.b) : 0;
+      let normalAx = -edgeNormal.nx;
+      let normalAy = -edgeNormal.ny;
+      let normalAz = 0;
+      let normalBx = -edgeNormal.nx;
+      let normalBy = -edgeNormal.ny;
+      let normalBz = 0;
+      if (wrapperNormals) {
+        // Fringe strip winding is opposite to the wrapper winding, so negate
+        // the wrapper normal to keep the same physical normal after
+        // DoubleSide faceDirection.
+        normalAx = -wrapperNormals.getX(edge.a);
+        normalAy = -wrapperNormals.getY(edge.a);
+        normalAz = -wrapperNormals.getZ(edge.a);
+        normalBx = -wrapperNormals.getX(edge.b);
+        normalBy = -wrapperNormals.getY(edge.b);
+        normalBz = -wrapperNormals.getZ(edge.b);
+      }
 
       // Four deterministic edge styles: wavy tufts, curls, deep shreds, wide peel.
       const seed = hash2(edge.a * 1.37 + edge.b * 2.11 + edge.innerNode * 0.73, 3.3) * 17;
@@ -6316,6 +6329,13 @@ export class GameView {
           ? Math.sin(along * Math.PI * 2 * (waveFreq * 0.8 + 0.4) + skewPhase * 0.8) * baseWidth * 0.22
           : 0;
         const edgeStrain = na.strain + (nb.strain - na.strain) * along;
+        const shadeAlong = 1 + (tensionA + (tensionB - tensionA) * along);
+        const maskAlong = maskA + (maskB - maskA) * along;
+        let nxNorm = normalAx + (normalBx - normalAx) * along;
+        let nyNorm = normalAy + (normalBy - normalAy) * along;
+        let nzNorm = normalAz + (normalBz - normalAz) * along;
+        const nLen = Math.hypot(nxNorm, nyNorm, nzNorm) || 1;
+        nxNorm /= nLen; nyNorm /= nLen; nzNorm /= nLen;
 
         for (let crossIndex = 0; crossIndex < FRINGE_RINGS; crossIndex += 1) {
           const cross = crossIndex / (FRINGE_RINGS - 1);
@@ -6331,7 +6351,7 @@ export class GameView {
             + alongIndex * FRINGE_RINGS
             + crossIndex;
           this.fringePosition.setXYZ(vertex, mapped.x, mapped.y, z);
-          const shade = 1 + tension * (1 - 0.1 * cross);
+          const shade = shadeAlong * (1 - 0.035 * cross);
           this.fringeColor.setXYZ(vertex, shade, shade, shade);
           // Continue the wrapping pattern from the sheet boundary in rest UV
           // space, so the fringe is the same material instead of a differently
@@ -6346,9 +6366,8 @@ export class GameView {
             along * repeats + edgePhase,
             vBase + cross * vSpan,
           );
-          this.fringeCreaseMask.setX(vertex, fringeCreaseAmount);
-          const surfaceNormal = edgeSurfaceNormals[edgeIndex];
-          this.fringeNormal.setXYZ(vertex, surfaceNormal.x, surfaceNormal.y, surfaceNormal.z);
+          this.fringeCreaseMask.setX(vertex, maskAlong);
+          this.fringeNormal.setXYZ(vertex, nxNorm, nyNorm, nzNorm);
         }
       }
     }
