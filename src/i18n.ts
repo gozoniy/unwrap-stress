@@ -49,7 +49,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'hint.inspect': ['Drag the gift to look around', 'Потяни подарок, чтобы осмотреть'],
   'hint.inspectOrReset': ['Drag the gift to look around, or reset it below', 'Потяни подарок, чтобы осмотреть, или сбрось его кнопкой ниже'],
   'hint.spinTree': ['Drag to spin the meme tree', 'Потяни, чтобы покрутить ёлку мемов'],
-  'hint.hangOrnament': ['Tap the tree to hang the ornament', 'Нажми на ёлку, чтобы повесить шар'],
+  'hint.hangOrnament': ['Tap the tree to hang it', 'Нажми на ёлку, чтобы повесить'],
 
   'debug.strength': ['Film strength', 'Прочность плёнки'],
   'debug.onlyFigures': ['Only figures', 'Только фигурки'],

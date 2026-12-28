@@ -603,13 +603,6 @@ body::before {
   gap: 6px;
 }
 
-.tree-link b {
-  color: var(--gold);
-  font-size: 12px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
 .btn--gold {
   border-color: rgba(255, 218, 146, 0.62);
   background: #a56a22;

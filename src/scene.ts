@@ -1699,6 +1699,103 @@ function memeTreeRadiusAt(y: number): number {
   return best;
 }
 
+interface FigureModelOptions {
+  /** Include the small transparent table stand; disabled when hanging on a tree. */
+  showStand?: boolean;
+}
+
+function createFigureModel(
+  figureTexture: THREE.Texture,
+  envMap: THREE.Texture,
+  options: FigureModelOptions = {},
+): THREE.Group {
+  const group = new THREE.Group();
+  const plateWidth = 1.04;
+  const plateHeight = 1.04;
+  const add = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x = 0,
+    y = 0,
+    z = 0,
+  ): void => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+
+  const acrylicFront = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: figureTexture,
+    transparent: true,
+    alphaTest: 0.06,
+    roughness: 0.16,
+    metalness: 0.04,
+    clearcoat: 1,
+    clearcoatRoughness: 0.07,
+    envMap,
+    envMapIntensity: 0.85,
+    side: THREE.DoubleSide,
+  });
+  add(new THREE.PlaneGeometry(plateWidth, plateHeight), acrylicFront, 0, 0.02, 0.025);
+  // Stacked tinted copies fake the clear acrylic thickness edge without
+  // needing a full alpha-extruded geometry.
+  for (let layer = 1; layer <= 4; layer += 1) {
+    const edgeMaterial = new THREE.MeshPhysicalMaterial({
+      color: layer % 2 === 0 ? 0xd8f0f2 : 0xbfe0e5,
+      map: figureTexture,
+      transparent: true,
+      opacity: 0.58 - layer * 0.07,
+      alphaTest: 0.06,
+      depthWrite: false,
+      roughness: 0.1,
+      metalness: 0.02,
+      clearcoat: 1,
+      clearcoatRoughness: 0.06,
+      envMap,
+      envMapIntensity: 1.1,
+      side: THREE.DoubleSide,
+    });
+    add(new THREE.PlaneGeometry(plateWidth, plateHeight), edgeMaterial, 0, 0.02, 0.025 - layer * 0.008);
+  }
+
+  const clearAcrylic = new THREE.MeshPhysicalMaterial({
+    color: 0xd6f0f2,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    roughness: 0.08,
+    metalness: 0.04,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
+    envMap,
+    envMapIntensity: 1.25,
+  });
+  // Acrylic hanging tab / eyelet (проушина) above the figure.
+  add(roundedBoxGeometry(0.16, 0.08, 0.04, 0.038), clearAcrylic, 0, 0.56, 0.025);
+  add(new THREE.TorusGeometry(0.044, 0.018, 12, 28), clearAcrylic, 0, 0.638, 0.025);
+
+  if (options.showStand !== false) {
+    add(roundedBoxGeometry(0.56, 0.06, 0.26, 0.025), clearAcrylic, 0, -0.49, 0.03);
+    add(
+      new THREE.BoxGeometry(0.3, 0.018, 0.055),
+      new THREE.MeshStandardMaterial({
+        color: 0x8fb8be,
+        transparent: true,
+        opacity: 0.55,
+        roughness: 0.25,
+        metalness: 0.1,
+      }),
+      0,
+      -0.462,
+      0.03,
+    );
+  }
+  return group;
+}
+
 function shimmerLevelForKind(kind: WrapperPreset['look']['kind']): number {
   return kind === 'glitter' ? 0.95 : kind === 'foil' ? 0.55 : kind === 'satin' ? 0.32 : 0.16;
 }
@@ -1957,6 +2054,8 @@ export class GameView {
   private treePlacementMode = false;
   private treeHeldAngle = Math.PI / 2;
   private treeHeldY = 1.5;
+  private treeHeldBaseScale = 1;
+  private treeHeldKind: 'ornament' | 'figure' = 'ornament';
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -4387,73 +4486,7 @@ export class GameView {
         const figureTexture = spec.customPhoto
           ? getCustomPhotoTexture(spec.customPhoto)
           : getFigureTexture(figureIndex);
-        const plateWidth = 1.04;
-        const plateHeight = 1.04;
-        const acrylicFront = new THREE.MeshPhysicalMaterial({
-          color: 0xffffff,
-          map: figureTexture,
-          transparent: true,
-          alphaTest: 0.06,
-          roughness: 0.16,
-          metalness: 0.04,
-          clearcoat: 1,
-          clearcoatRoughness: 0.07,
-          envMap: this.envMap,
-          envMapIntensity: 0.85,
-          side: THREE.DoubleSide,
-        });
-        add(new THREE.PlaneGeometry(plateWidth, plateHeight), acrylicFront, 0, 0.02, 0.025);
-        // Stacked tinted copies fake the clear acrylic thickness edge without
-        // needing a full alpha-extruded geometry.
-        for (let layer = 1; layer <= 4; layer += 1) {
-          const edgeMaterial = new THREE.MeshPhysicalMaterial({
-            color: layer % 2 === 0 ? 0xd8f0f2 : 0xbfe0e5,
-            map: figureTexture,
-            transparent: true,
-            opacity: 0.58 - layer * 0.07,
-            alphaTest: 0.06,
-            depthWrite: false,
-            roughness: 0.1,
-            metalness: 0.02,
-            clearcoat: 1,
-            clearcoatRoughness: 0.06,
-            envMap: this.envMap,
-            envMapIntensity: 1.1,
-            side: THREE.DoubleSide,
-          });
-          add(
-            new THREE.PlaneGeometry(plateWidth, plateHeight),
-            edgeMaterial,
-            0,
-            0.02,
-            0.025 - layer * 0.008,
-          );
-        }
-        const standMaterial = new THREE.MeshPhysicalMaterial({
-          color: 0xd6f0f2,
-          transparent: true,
-          opacity: 0.56,
-          roughness: 0.08,
-          metalness: 0.04,
-          clearcoat: 1,
-          clearcoatRoughness: 0.05,
-          envMap: this.envMap,
-          envMapIntensity: 1.25,
-        });
-        add(roundedBoxGeometry(0.56, 0.06, 0.26, 0.025), standMaterial, 0, -0.49, 0.03);
-        add(
-          new THREE.BoxGeometry(0.3, 0.018, 0.055),
-          new THREE.MeshStandardMaterial({
-            color: 0x8fb8be,
-            transparent: true,
-            opacity: 0.55,
-            roughness: 0.25,
-            metalness: 0.1,
-          }),
-          0,
-          -0.462,
-          0.03,
-        );
+        group.add(createFigureModel(figureTexture, this.envMap));
         break;
       }
     }
@@ -5821,14 +5854,23 @@ export class GameView {
   beginTreePlacement(entry: MemeTreeOrnament): void {
     if (!this.treeRoot) return;
     this.clearTreePlacement();
-    const held = createOrnamentModel({
-      radius: 0.225,
-      photos: [entry.meme],
-      customPhoto: entry.customPhoto,
-      tint: entry.tint,
-      envMap: this.envMap,
-    });
-    held.scale.setScalar(1.06);
+    const isFigure = entry.kind === 'figure';
+    this.treeHeldKind = isFigure ? 'figure' : 'ornament';
+    this.treeHeldBaseScale = isFigure ? 0.48 : 1;
+    const held = isFigure
+      ? createFigureModel(
+        entry.customPhoto ? getCustomPhotoTexture(entry.customPhoto) : getFigureTexture(entry.meme),
+        this.envMap,
+        { showStand: false },
+      )
+      : createOrnamentModel({
+        radius: 0.225,
+        photos: [entry.meme],
+        customPhoto: entry.customPhoto,
+        tint: entry.tint,
+        envMap: this.envMap,
+      });
+    held.scale.setScalar(this.treeHeldBaseScale * 1.06);
     this.treeHeldGroup = held;
     this.treePlacementMode = true;
     this.treeHeldY = 1.55;
@@ -5866,7 +5908,7 @@ export class GameView {
     if (!held) return;
     const y = Math.max(0.86, Math.min(3.3, this.treeHeldY));
     const angle = this.treeHeldAngle;
-    const surface = memeTreeRadiusAt(y) + 0.13;
+    const surface = memeTreeRadiusAt(y) + (this.treeHeldKind === 'figure' ? 0.2 : 0.13);
     held.position.set(Math.cos(angle) * surface, y, Math.sin(angle) * surface);
     held.rotation.set(0, Math.PI / 2 - angle, 0);
   }
@@ -6080,21 +6122,28 @@ export class GameView {
       const surface = radiusAt(y) + 0.13;
       const x = Math.cos(angle) * surface;
       const z = Math.sin(angle) * surface;
-      const ornament = createOrnamentModel({
-        radius: 0.225,
-        photos: [entry.meme],
-        customPhoto: entry.customPhoto,
-        tint: entry.tint,
-        envMap: this.envMap,
-      });
-      const baseScale = 1;
+      const isFigure = entry.kind === 'figure';
+      const ornament = isFigure
+        ? createFigureModel(
+          entry.customPhoto ? getCustomPhotoTexture(entry.customPhoto) : getFigureTexture(entry.meme),
+          this.envMap,
+          { showStand: false },
+        )
+        : createOrnamentModel({
+          radius: 0.225,
+          photos: [entry.meme],
+          customPhoto: entry.customPhoto,
+          tint: entry.tint,
+          envMap: this.envMap,
+        });
+      const baseScale = isFigure ? 0.48 : 1;
       const baseRotY = Math.PI / 2 - angle;
       ornament.position.set(x, y, z);
       ornament.rotation.y = baseRotY;
       ornament.scale.setScalar(baseScale);
       root.add(ornament);
 
-      const topY = y + 0.225 * 1.35;
+      const topY = y + (isFigure ? 0.69 * baseScale : 0.225 * 1.35);
       const anchorRadius = Math.max(0.08, radiusAt(y + 0.42) - 0.02);
       const stringGeo = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(x * 0.985, topY, z * 0.985),
@@ -6140,7 +6189,7 @@ export class GameView {
       this.treeRoot.rotation.y = this.treeYaw;
     }
     if (this.treePlacementMode && this.treeHeldGroup) {
-      const pulse = 1.06 + Math.sin(this.treeTime * 4.2) * 0.05;
+      const pulse = this.treeHeldBaseScale * (1.06 + Math.sin(this.treeTime * 4.2) * 0.05);
       this.treeHeldGroup.scale.setScalar(pulse);
     }
     for (const item of this.treeOrnaments) {

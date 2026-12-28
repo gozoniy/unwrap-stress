@@ -1,9 +1,11 @@
 import { MEME_COUNT } from './memes.ts';
 
 export interface MemeTreeOrnament {
-  /** Meme index printed on the ornament. */
+  /** `ornament` (default for old storage) or `figure` acrylic standee. */
+  kind?: 'ornament' | 'figure';
+  /** Meme/figure index printed on the item. */
   meme: number;
-  /** Hex colour of the semi-mirror body (`#rrggbb`). */
+  /** Hex colour of the semi-mirror ornament body (`#rrggbb`). */
   tint: string;
   /** Optional custom picture URL or embedded data URL. */
   customPhoto?: string;
@@ -33,9 +35,12 @@ function sanitizePhoto(value: unknown): string | undefined {
 function sanitizeOrnament(value: unknown): MemeTreeOrnament | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
+  const kind = raw.kind === 'figure' ? 'figure' : 'ornament';
   const meme = typeof raw.meme === 'number' ? Math.trunc(raw.meme) : Number.parseInt(String(raw.meme ?? ''), 10);
-  if (!Number.isFinite(meme) || meme < 0 || meme >= MEME_COUNT) return null;
+  const maxIndex = kind === 'figure' ? 99 : MEME_COUNT - 1;
+  if (!Number.isFinite(meme) || meme < 0 || meme > maxIndex) return null;
   const ornament: MemeTreeOrnament = {
+    kind,
     meme,
     tint: typeof raw.tint === 'string' && HEX_COLOR.test(raw.tint) ? raw.tint.toLowerCase() : '#d9b36c',
   };

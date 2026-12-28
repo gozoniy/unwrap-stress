@@ -34,7 +34,6 @@ const nextButton = document.querySelector<HTMLButtonElement>('#next');
 const hangButton = document.querySelector<HTMLButtonElement>('#hang-ornament');
 const treeBackButton = document.querySelector<HTMLButtonElement>('#tree-back');
 const treeOpenButton = document.querySelector<HTMLButtonElement>('#tree-open');
-const treeCountElement = document.querySelector<HTMLElement>('#tree-count');
 const strengthInput = document.querySelector<HTMLInputElement>('#strength');
 const onlyFiguresInput = document.querySelector<HTMLInputElement>('#only-figures');
 const strengthValue = document.querySelector<HTMLSpanElement>('#strength-value');
@@ -392,15 +391,13 @@ function hideButtons(): void {
   if (treeBackButton) treeBackButton.hidden = true;
 }
 
-function updateTreeCount(): void {
-  if (treeCountElement) treeCountElement.textContent = String(treeOrnaments.length);
-}
-
 function showGiftActions(): void {
   if (treeOpen) return;
   if (nextButton) nextButton.hidden = false;
   if (hangButton) {
-    hangButton.hidden = !(gift?.item.kind === 'ornament' && !hungThisGift);
+    hangButton.hidden = !(
+      (gift?.item.kind === 'ornament' || gift?.item.kind === 'figure') && !hungThisGift
+    );
   }
   if (treeBackButton) treeBackButton.hidden = true;
 }
@@ -446,7 +443,6 @@ function finishTreeHanging(spot: { y: number; angle: number }): void {
   view.endTreePlacement();
   treeOrnaments = saveTreeOrnaments([...treeOrnaments, placed]);
   hungThisGift = true;
-  updateTreeCount();
   view.showTree(treeOrnaments, treeOrnaments.length - 1, true);
   if (treeBackButton) treeBackButton.hidden = false;
   setHint('hint.spinTree', true);
@@ -1011,14 +1007,18 @@ nextButton?.addEventListener('click', () => {
 });
 
 hangButton?.addEventListener('click', () => {
-  if (!gift || gift.item.kind !== 'ornament' || hungThisGift) return;
+  if (!gift || (gift.item.kind !== 'ornament' && gift.item.kind !== 'figure') || hungThisGift) return;
   audio.unlock();
   audio.playClick();
   const meme = gift.item.photos?.[0] ?? 0;
-  const entry: MemeTreeOrnament = {
-    meme,
-    tint: gift.item.tint ?? ornamentTintFor(meme, gift.palette),
-  };
+  const isFigure = gift.item.kind === 'figure';
+  const entry: MemeTreeOrnament = isFigure
+    ? { kind: 'figure', meme, tint: '#d9b36c' }
+    : {
+      kind: 'ornament',
+      meme,
+      tint: gift.item.tint ?? ornamentTintFor(meme, gift.palette),
+    };
   if (gift.item.customPhoto) entry.customPhoto = gift.item.customPhoto;
   beginTreeHanging(entry);
 });
@@ -1134,7 +1134,6 @@ onLanguageChange(() => {
 });
 
 updateHud();
-updateTreeCount();
 if (brokenSharedGift) {
   if (linkErrorElement) linkErrorElement.hidden = false;
 } else {
