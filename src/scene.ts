@@ -1316,6 +1316,8 @@ interface WallCardState {
   tearFraction: number;
   openTime: number;
   openAngle: number;
+  stripNodeIds: number[];
+  stripLinkIds: number[];
   overlayGeometry: THREE.BufferGeometry;
   overlayPosition: THREE.BufferAttribute;
   overlayMesh: THREE.Mesh;
@@ -2686,6 +2688,18 @@ export class GameView {
       }
       seams.push(seamLinks);
     }
+    const stripNodeIds: number[] = [];
+    for (let i = 0; i < nodeCount; i += 1) {
+      if (strip[i]) stripNodeIds.push(i);
+    }
+    const stripSet = new Set(stripNodeIds);
+    const stripLinkIds: number[] = [];
+    for (let linkId = 0; linkId < links.length; linkId += 1) {
+      const link = links[linkId];
+      if (!link.weak && stripSet.has(link.a) && stripSet.has(link.b)) {
+        stripLinkIds.push(linkId);
+      }
+    }
 
     const positions = new Float32Array(nodeCount * 3);
     const uvs = new Float32Array(nodeCount * 2);
@@ -2870,6 +2884,8 @@ export class GameView {
       tearFraction: 0,
       openTime: 0,
       openAngle: 0,
+      stripNodeIds,
+      stripLinkIds,
       overlayGeometry,
       overlayPosition,
       overlayMesh,
@@ -2966,7 +2982,7 @@ export class GameView {
           link.damage = 0;
         }
       }
-      this.layoutWallCard(card, false, 0, 0);
+      this.layoutWallCard(card, false, 0);
       this.updateWallCardGeometry(card);
       return;
     }
@@ -2975,7 +2991,7 @@ export class GameView {
       // Dragging: tear progressively along the perforation from the grab
       // column outward, just like pulling a strip of wrapping paper.
       const dragMag = Math.hypot(this.wallDragDx, this.wallDragDy);
-      const target = clamp01((dragMag - 0.015) / 0.36);
+      const target = clamp01((dragMag - 0.03) / 0.56);
       const desired = target > 0.005
         ? Math.max(1, Math.round(target * card.cols))
         : 0;
@@ -2997,7 +3013,7 @@ export class GameView {
       }
       card.tearFraction = card.cols > 0 ? desired / card.cols : 0;
       const peelLift = 0.03 + 0.07 * card.tearFraction;
-      this.layoutWallCard(card, false, peelLift, 0);
+      this.layoutWallCard(card, false, peelLift);
     } else {
       // Opening: finish the tear and swing the cardboard flaps open rigidly
       // around their outer hinges (no stretching or rubber-banding).
@@ -3013,7 +3029,8 @@ export class GameView {
           link.damage = 1;
         }
       }
-      this.layoutWallCard(card, true, 0, progress);
+      this.layoutWallCard(card, true, 0);
+      this.stepWallStrip(card);
     }
     this.updateWallCardGeometry(card);
   }
@@ -3028,7 +3045,6 @@ export class GameView {
     card: WallCardState,
     opening: boolean,
     peelLift: number,
-    openProgress: number,
   ): void {
     const rowsInRegion = card.rowsHalf;
     const totalRows = Math.floor(card.nodeCount / card.cols);
@@ -3041,10 +3057,6 @@ export class GameView {
         if (col > tornMax) tornMax = col;
       }
     }
-    const stripProgress = clamp01(openProgress / 0.85);
-    const stripShrink = Math.max(0, 1 - stripProgress);
-    const cosOpen = Math.cos(card.openAngle);
-    const sinOpen = Math.sin(card.openAngle);
 
     for (let row = 0; row < totalRows; row += 1) {
       const region = Math.floor(row / rowsInRegion);
@@ -3060,47 +3072,28 @@ export class GameView {
         const longRest = card.horizontal ? rx : ry;
 
         if (opening) {
-          if (!isStrip) {
-            const isTopPanel = region === 0;
-            const hingeRow = isTopPanel ? 0 : totalRows - 1;
-            const hingeIdx = hingeRow * card.cols + col;
-            const hingeAcross = card.horizontal ? card.restY[hingeIdx] : card.restX[hingeIdx];
-            const midRow = region * rowsInRegion + Math.floor((rowsInRegion - 1) / 2);
-            const midIdx = midRow * card.cols + col;
-            const midAcross = card.horizontal ? card.restY[midIdx] : card.restX[midIdx];
-            const sign = Math.sign(midAcross - hingeAcross) || (isTopPanel ? -1 : 1);
-            const theta = sign * card.openAngle;
-            const delta = acrossRest - hingeAcross;
-            const newAcross = hingeAcross + delta * Math.cos(theta);
-            z = card.restZ[i] + delta * Math.sin(theta);
-            if (card.horizontal) {
-              y = newAcross;
-              x = longRest;
-            } else {
-              x = newAcross;
-              y = longRest;
-            }
+          // The middle strip (if any) is simulated as a physical polygon mesh
+          // separately in stepWallStrip; only the outer cardboard panels are
+          // laid out analytically here.
+          if (isStrip) continue;
+          const isTopPanel = region === 0;
+          const hingeRow = isTopPanel ? 0 : totalRows - 1;
+          const hingeIdx = hingeRow * card.cols + col;
+          const hingeAcross = card.horizontal ? card.restY[hingeIdx] : card.restX[hingeIdx];
+          const midRow = region * rowsInRegion + Math.floor((rowsInRegion - 1) / 2);
+          const midIdx = midRow * card.cols + col;
+          const midAcross = card.horizontal ? card.restY[midIdx] : card.restX[midIdx];
+          const sign = Math.sign(midAcross - hingeAcross) || (isTopPanel ? -1 : 1);
+          const theta = sign * card.openAngle;
+          const delta = acrossRest - hingeAcross;
+          const newAcross = hingeAcross + delta * Math.cos(theta);
+          z = card.restZ[i] + delta * Math.sin(theta);
+          if (card.horizontal) {
+            y = newAcross;
+            x = longRest;
           } else {
-            // Middle strip of a double perforation tears off, shrinks and
-            // flies up out of the way.
-            const rowStart = region * rowsInRegion;
-            const rowEnd = rowStart + rowsInRegion - 1;
-            const midCol = Math.floor(card.cols / 2);
-            const idxA = rowStart * card.cols + midCol;
-            const idxB = rowEnd * card.cols + midCol;
-            const stripCenterAcross = card.horizontal
-              ? (card.restY[idxA] + card.restY[idxB]) / 2
-              : (card.restX[idxA] + card.restX[idxB]) / 2;
-            const newAcross = stripCenterAcross + (acrossRest - stripCenterAcross) * stripShrink;
-            const newLong = longRest * stripShrink;
-            if (card.horizontal) {
-              x = newLong;
-              y = newAcross;
-            } else {
-              x = newAcross;
-              y = newLong;
-            }
-            z = card.restZ[i] + stripProgress * 0.55 + stripProgress * stripProgress * 0.12;
+            x = newAcross;
+            y = longRest;
           }
         } else if (peelLift > 0 && tornMin <= tornMax) {
           let colWeight = 0;
@@ -3134,8 +3127,44 @@ export class GameView {
         card.pz[i] = z;
       }
     }
-    void cosOpen;
-    void sinOpen;
+  }
+
+  private stepWallStrip(card: WallCardState): void {
+    if (card.stripNodeIds.length === 0) return;
+    const damping = 0.988;
+    const gravity = 0.0015;
+    for (const i of card.stripNodeIds) {
+      const vx = (card.x[i] - card.px[i]) * damping;
+      const vy = (card.y[i] - card.py[i]) * damping;
+      const vz = (card.z[i] - card.pz[i]) * damping;
+      card.px[i] = card.x[i];
+      card.py[i] = card.y[i];
+      card.pz[i] = card.z[i];
+      card.x[i] += vx;
+      card.y[i] += vy;
+      card.z[i] += vz - gravity;
+    }
+    // Keep the cardboard strip shape via its internal polygon links while it
+    // flutters/tumbles physically.
+    for (let iteration = 0; iteration < 8; iteration += 1) {
+      for (const linkId of card.stripLinkIds) {
+        const link = card.links[linkId];
+        const a = link.a;
+        const b = link.b;
+        const dx = card.x[b] - card.x[a];
+        const dy = card.y[b] - card.y[a];
+        const dz = card.z[b] - card.z[a];
+        const distance = Math.hypot(dx, dy, dz);
+        if (distance < 1e-8) continue;
+        const correction = (distance - link.rest) / distance * 0.5;
+        card.x[a] += dx * correction;
+        card.y[a] += dy * correction;
+        card.z[a] += dz * correction;
+        card.x[b] -= dx * correction;
+        card.y[b] -= dy * correction;
+        card.z[b] -= dz * correction;
+      }
+    }
   }
 
   beginWallDrag(x: number, y: number): void {
@@ -3167,7 +3196,7 @@ export class GameView {
       link.alive = true;
       link.damage = 0;
     }
-    this.layoutWallCard(card, false, 0, 0);
+    this.layoutWallCard(card, false, 0);
     this.updateWallCardGeometry(card);
   }
 
@@ -3220,7 +3249,7 @@ export class GameView {
       }
       card.indexDirty = true;
       this.wallCardActive = false;
-      this.layoutWallCard(card, false, 0, 0);
+      this.layoutWallCard(card, false, 0);
       this.updateWallCardGeometry(card);
     }
   }
@@ -3253,9 +3282,6 @@ export class GameView {
       uy = dy / length;
     }
     this.wallTarget.set(ux * 3.9, uy * 3.9);
-    void ux;
-    void uy;
-    void length;
     if (this.wallTearOpen && this.wallCard) {
       const card = this.wallCard;
       card.grabbed.fill(0);
@@ -3270,7 +3296,20 @@ export class GameView {
           link.damage = 1;
         }
       }
-      this.layoutWallCard(card, true, 0, 0);
+      const force = Math.max(0.4, Math.min(1.2, length / 0.28));
+      const halfW = Math.max(0.2, (this.gift?.box.width ?? 1.2) / 2);
+      const halfH = Math.max(0.2, (this.gift?.box.height ?? 1.0) / 2);
+      for (const i of card.stripNodeIds) {
+        const rx = card.restX[i] / halfW;
+        const ry = card.restY[i] / halfH;
+        const vx = ux * 0.02 * force + (-ry) * 0.004 + (Math.random() - 0.5) * 0.004;
+        const vy = uy * 0.02 * force + rx * 0.004 + (Math.random() - 0.5) * 0.004;
+        const vz = 0.036 * force + Math.abs(rx) * 0.012 + (Math.random() - 0.5) * 0.008;
+        card.px[i] = card.x[i] - vx;
+        card.py[i] = card.y[i] - vy;
+        card.pz[i] = card.z[i] - vz;
+      }
+      this.layoutWallCard(card, true, 0);
       this.updateWallCardGeometry(card);
       this.wallCardActive = true;
     }
