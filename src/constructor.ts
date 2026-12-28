@@ -7,6 +7,7 @@ import {
 } from './generator.ts';
 import { PRESET_IDS, type PresetId } from './presets.ts';
 import { MEME_COUNT, memeAssetUrl } from './memes.ts';
+import { FIGURE_COUNT, figureAssetUrl } from './figurePool.ts';
 import {
   encodeSharedGift,
   giftFromSharedConfig,
@@ -193,7 +194,15 @@ function isBoxlessMode(): boolean {
 }
 
 function itemHasPicture(): boolean {
-  return kindSelect.value === 'painting' || kindSelect.value === 'ornament';
+  return kindSelect.value === 'painting' || kindSelect.value === 'ornament' || kindSelect.value === 'figure';
+}
+
+function pictureCountForKind(): number {
+  return kindSelect.value === 'figure' ? Math.max(1, FIGURE_COUNT) : MEME_COUNT;
+}
+
+function picturePreviewUrl(index: number): string {
+  return kindSelect.value === 'figure' ? figureAssetUrl(index) : memeAssetUrl(index);
 }
 
 function renderBoxes(): void {
@@ -326,20 +335,30 @@ function syncBoxCount(): void {
   updateLink();
 }
 
-function fillSelects(preserveValues = false): void {
-  const currentKind = preserveValues ? kindSelect.value : 'painting';
-  const currentMeme = preserveValues ? memeSelect.value : '0';
-  addOptions(kindSelect, Object.keys(ITEMS) as ItemKind[], (kind) => kindLabel(kind));
-
+function fillPictureOptions(preserveValue = false): void {
+  const current = preserveValue ? Number.parseInt(memeSelect.value, 10) || 0 : 0;
+  const count = pictureCountForKind();
   memeSelect.textContent = '';
-  for (let index = 0; index < MEME_COUNT; index += 1) {
+  for (let index = 0; index < count; index += 1) {
     const option = document.createElement('option');
     option.value = String(index);
     option.textContent = t('constructor.memeOption', { n: index + 1 });
     memeSelect.appendChild(option);
   }
+  const clamped = Math.max(0, Math.min(count - 1, current));
+  memeSelect.value = String(clamped);
+  memePreview.src = picturePreviewUrl(clamped);
+}
+
+function fillSelects(preserveValues = false): void {
+  const currentKind = preserveValues ? kindSelect.value : 'painting';
+  const currentMeme = preserveValues ? memeSelect.value : '0';
+  addOptions(kindSelect, Object.keys(ITEMS) as ItemKind[], (kind) => kindLabel(kind));
   kindSelect.value = currentKind;
-  memeSelect.value = currentMeme;
+  fillPictureOptions(false);
+  const count = pictureCountForKind();
+  memeSelect.value = String(Math.max(0, Math.min(count - 1, Number.parseInt(currentMeme, 10) || 0)));
+  memePreview.src = picturePreviewUrl(Number.parseInt(memeSelect.value, 10) || 0);
 }
 
 function readConfig(): SharedGiftConfig {
@@ -366,7 +385,7 @@ function readConfig(): SharedGiftConfig {
     boxless,
     meme: Math.max(0, Math.min(MEME_COUNT - 1, Number.parseInt(memeSelect.value, 10) || 0)),
   };
-  if (kind === 'painting' || kind === 'ornament') {
+  if (kind === 'painting' || kind === 'ornament' || kind === 'figure') {
     if (customPhotoUrl) config.photoUrl = customPhotoUrl;
     else if (customPhotoDataUrl) config.photo = customPhotoDataUrl;
   }
@@ -403,7 +422,7 @@ function renderPreview(config: SharedGiftConfig): void {
   if (config.tearOpen) extras.push(t('constructor.extraTear'));
   if (config.boxless) extras.push(t('constructor.extraBoxless'));
   if (extras.length > 0) details.push(t('constructor.summaryExtras', { extras: extras.join(', ') }));
-  if (config.kind === 'painting' || config.kind === 'ornament') {
+  if (config.kind === 'painting' || config.kind === 'ornament' || config.kind === 'figure') {
     details.push(
       config.photoUrl
         ? t('constructor.summaryPhotoUrl')
@@ -640,7 +659,7 @@ function syncFrameSection(): void {
   boxesSelect.value = String(boxless ? 1 : boxConfigs.length);
   tearOpenInput.disabled = boxless;
   tearOpenInput.closest('label')?.classList.toggle('is-disabled', boxless);
-  memePreview.src = memeAssetUrl(Number.parseInt(memeSelect.value, 10) || 0);
+  fillPictureOptions(true);
   syncPhotoRow();
   renderBoxes();
 }
@@ -827,7 +846,7 @@ photoClear.addEventListener('click', () => {
 });
 
 memeSelect.addEventListener('change', () => {
-  memePreview.src = memeAssetUrl(Number.parseInt(memeSelect.value, 10) || 0);
+  memePreview.src = picturePreviewUrl(Number.parseInt(memeSelect.value, 10) || 0);
   updateLink();
 });
 

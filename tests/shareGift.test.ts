@@ -188,6 +188,25 @@ describe('shared gift links', () => {
     expect(custom.item.customPhoto).toBe('https://example.com/meme.jpg');
   });
 
+  it('round-trips an acrylic figure gift without enabling boxless mode', () => {
+    const decoded = sanitizeSharedGift({
+      ...v2Config,
+      kind: 'figure',
+      boxless: true,
+      boxes: [{
+        color: '#f1ede4',
+        layers: [{ preset: 'satin', palette: 'ruby', pattern: 'snowflakes' }],
+      }],
+      meme: 2,
+    })!;
+    expect(decoded.kind).toBe('figure');
+    expect(decoded.boxless).toBe(false);
+    const gift = giftFromSharedConfig(decoded);
+    expect(gift.item.kind).toBe('figure');
+    expect(gift.item.photos).toHaveLength(1);
+    expect(gift.boxless).toBe(false);
+  });
+
   it('keeps boxless gifts single-stage without box depth flags', () => {
     const decoded = sanitizeSharedGift({
       ...v2Config,

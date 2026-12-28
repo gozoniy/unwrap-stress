@@ -231,6 +231,16 @@ describe('gift generator', () => {
     expect(ornament.box.width).toBe(ornament.box.height);
     expect(ornament.boxless).toBe(false);
 
+    const figure = generateGift(1, () => 0.5);
+    expect(figure.item.kind).toBe('figure');
+    expect(figure.item.photos).toHaveLength(1);
+    expect(figure.box).toEqual({
+      width: ITEMS.figure.boxWidth,
+      height: ITEMS.figure.boxHeight,
+      depth: ITEMS.figure.boxDepth,
+    });
+    expect(figure.boxless).toBe(false);
+
     const painting = generateGift(1, () => 0.99);
     expect(painting.item.kind).toBe('painting');
     expect(painting.item.photos).toHaveLength(1);

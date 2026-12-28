@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "smoke": "node tests/smoke.mjs",
     "memes:fetch": "node scripts/fetch-memes.mjs",
+    "figures:fetch": "python3 scripts/fetch-figures.py",
     "deploy": "node scripts/fetch-memes.mjs --optional && npm run build && gh-pages -d dist --dotfiles"
   },
   "dependencies": {

@@ -13,6 +13,7 @@ import {
   type WrapperSpec,
 } from './generator.ts';
 import { PRESET_IDS, type PresetId } from './presets.ts';
+import { FIGURE_COUNT } from './figurePool.ts';
 
 export interface SharedGiftLayerConfig {
   preset: PresetId;
@@ -327,11 +328,15 @@ export function giftFromSharedConfig(config: SharedGiftConfig): GiftSpec {
   const ribbonLook = defaultRibbonLookFor(boxColor, palette);
   const boxless = config.boxless && kind === 'painting';
   const customPhoto = config.photoUrl ?? config.photo;
-  const item: ItemSpec = kind === 'painting' || kind === 'ornament'
+  const usesPicture = kind === 'painting' || kind === 'ornament' || kind === 'figure';
+  const pictureIndex = kind === 'figure'
+    ? config.meme % Math.max(1, FIGURE_COUNT)
+    : config.meme;
+  const item: ItemSpec = usesPicture
     ? {
       kind,
       name: def.name,
-      ...(customPhoto ? { customPhoto } : { photos: [config.meme] }),
+      ...(customPhoto ? { customPhoto } : { photos: [pictureIndex] }),
       ...(kind === 'ornament' ? { tint: ornamentTintFor(config.meme, palette) } : {}),
     }
     : { kind, name: def.name };

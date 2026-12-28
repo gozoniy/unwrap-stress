@@ -1,0 +1,7 @@
+# For scripts/fetch-figures.py (Python 3.11+).
+# The script uses rembg's local isnet-anime model via onnxruntime directly,
+# which avoids rembg's heavy numba/pymatting import at runtime.
+pillow>=11
+numpy>=2
+scipy>=1.14
+onnxruntime>=1.20

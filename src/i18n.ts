@@ -77,6 +77,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
 
   'kind.painting': ['Painting in a frame', 'Картина в рамке'],
   'kind.ornament': ['Christmas ornament', 'Ёлочный шар'],
+  'kind.figure': ['Acrylic figure', 'Акриловая фигурка'],
   'kind.gpu': ['Graphics card', 'Видеокарта'],
   'kind.cpu': ['Processor', 'Процессор'],
   'kind.smartphone': ['Smartphone', 'Смартфон'],

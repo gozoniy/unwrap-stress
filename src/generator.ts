@@ -1,6 +1,7 @@
 import { PRESETS, PRESET_IDS, type PresetId } from './presets.ts';
 import type { CoverageRect, PinPattern, SolverConfig } from './solver2d.ts';
 import { drawMeme } from './memePool.ts';
+import { drawFigure } from './figurePool.ts';
 
 export interface Palette {
   name: string;
@@ -237,7 +238,7 @@ export interface BoxSpec {
   depth: number;
 }
 
-export type ItemKind = 'gpu' | 'cpu' | 'smartphone' | 'headphones' | 'gamepad' | 'camera' | 'painting' | 'ornament';
+export type ItemKind = 'gpu' | 'cpu' | 'smartphone' | 'headphones' | 'gamepad' | 'camera' | 'painting' | 'ornament' | 'figure';
 
 export interface ItemSpec {
   kind: ItemKind;
@@ -285,6 +286,7 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   camera: { kind: 'camera', name: 'Фотоаппарат', boxWidth: 1.2, boxHeight: 0.9, boxDepth: 0.5 },
   painting: { kind: 'painting', name: 'Картина с мемом', boxWidth: 1.36, boxHeight: 1.48, boxDepth: 0.3 },
   ornament: { kind: 'ornament', name: 'Ёлочный шар', boxWidth: 1.15, boxHeight: 1.15, boxDepth: 0.68 },
+  figure: { kind: 'figure', name: 'Акриловая фигурка', boxWidth: 1.12, boxHeight: 1.24, boxDepth: 0.34 },
 };
 
 export type WrapperPattern =
@@ -513,10 +515,13 @@ const PATTERN_WEIGHTS: Array<[WrapperPattern, number]> = [
 ];
 
 function pickItem(rng: Rng): ItemDef {
-  // Half of the gifts hold a framed meme picture, half hold a semi-mirror
-  // Christmas ornament printed with a meme. Other 3D models stay available
-  // for custom gifts but are no longer spawned randomly.
-  return rng() < 0.5 ? ITEMS.ornament : ITEMS.painting;
+  // Roughly a third each: semi-mirror meme ornament, 2D acrylic figure from
+  // the character pool, or a framed meme picture. Other 3D models stay
+  // available for custom gifts but are no longer spawned randomly.
+  const roll = rng();
+  if (roll < 0.34) return ITEMS.ornament;
+  if (roll < 0.67) return ITEMS.figure;
+  return ITEMS.painting;
 }
 
 function makeLayers(count: number, rng: Rng, lowTier: boolean, outerPalette: Palette): WrapperSpec[] {
@@ -618,15 +623,30 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const theme = pickGiftTheme(rng);
   const palette = pickThemePalette(theme, rng);
   const picked = pickItem(rng);
-  const photoIndex = drawMeme(rng);
-  const item: ItemSpec = picked.kind === 'painting' || picked.kind === 'ornament'
-    ? {
-      kind: picked.kind,
+  let item: ItemSpec;
+  if (picked.kind === 'ornament') {
+    const photoIndex = drawMeme(rng);
+    item = {
+      kind: 'ornament',
       name: picked.name,
       photos: [photoIndex],
-      ...(picked.kind === 'ornament' ? { tint: ornamentTintFor(photoIndex, palette) } : {}),
-    }
-    : picked;
+      tint: ornamentTintFor(photoIndex, palette),
+    };
+  } else if (picked.kind === 'figure') {
+    item = {
+      kind: 'figure',
+      name: picked.name,
+      photos: [drawFigure(rng)],
+    };
+  } else if (picked.kind === 'painting') {
+    item = {
+      kind: 'painting',
+      name: picked.name,
+      photos: [drawMeme(rng)],
+    };
+  } else {
+    item = picked;
+  }
   const box: BoxSpec = { width: picked.boxWidth, height: picked.boxHeight, depth: picked.boxDepth };
   const boxColor = theme.boxColor;
 

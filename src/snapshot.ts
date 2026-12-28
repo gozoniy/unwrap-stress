@@ -6,6 +6,7 @@ import {
   whenCustomPhotoTextureReady,
   whenMemeTextureReady,
 } from './memeTextures.ts';
+import { getFigureTexture, whenFigureTextureReady } from './figureTextures.ts';
 import {
   encodeSharedGift,
   giftFromSharedConfig,
@@ -99,7 +100,7 @@ function finalStageGift(gift: GiftSpec): GiftSpec {
 }
 
 async function preloadGiftPhoto(gift: GiftSpec): Promise<void> {
-  if (gift.item.kind !== 'painting' && gift.item.kind !== 'ornament') return;
+  if (gift.item.kind !== 'painting' && gift.item.kind !== 'ornament' && gift.item.kind !== 'figure') return;
   if (gift.item.customPhoto) {
     getCustomPhotoTexture(gift.item.customPhoto);
     await whenCustomPhotoTextureReady(gift.item.customPhoto);
@@ -107,6 +108,11 @@ async function preloadGiftPhoto(gift: GiftSpec): Promise<void> {
   }
   const photoIndex = gift.item.photos?.[0];
   if (photoIndex === undefined) return;
+  if (gift.item.kind === 'figure') {
+    getFigureTexture(photoIndex);
+    await whenFigureTextureReady(photoIndex);
+    return;
+  }
   getMemeTexture(photoIndex);
   await whenMemeTextureReady(photoIndex);
 }

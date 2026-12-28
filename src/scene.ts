@@ -5,6 +5,7 @@ import type { BreakEvent, Solver2D, TornBoundaryEdge } from './solver2d.ts';
 import { defaultRibbonLookFor } from './generator.ts';
 import type { GiftSpec, ItemSpec, Palette, RibbonStyle, WrapperPattern, WrapperSpec } from './generator.ts';
 import { getCustomPhotoTexture, getMemeTexture } from './memeTextures.ts';
+import { getFigureTexture } from './figureTextures.ts';
 import type { MemeTreeOrnament } from './memeTree.ts';
 import { ParticleSystem } from './effects.ts';
 
@@ -96,7 +97,7 @@ const FRINGE_STYLES = 4;
 // every box size instead of stretching with the box dimensions.
 const UV_SPAN_X = 2.2;
 const UV_SPAN_Y = 1.6;
-const CONTACT_SHADOW_OPACITY = 0.84;
+const CONTACT_SHADOW_OPACITY = 0.96;
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -278,7 +279,7 @@ function applyBoxShadingGradient(
     vertex.set(position.getX(i), position.getY(i), position.getZ(i)).applyEuler(euler);
     const localZ = vertex.z + z;
     const t = clamp01(-localZ / Math.max(0.001, depthSpan));
-    const shade = 1 - 0.34 * Math.pow(t, 1.15);
+    const shade = 1 - 0.46 * Math.pow(t, 1.15);
     colors[i * 3] = shade;
     colors[i * 3 + 1] = shade;
     colors[i * 3 + 2] = shade;
@@ -348,11 +349,11 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   const radius = rectSize * 0.05;
   const layers: Array<[number, number, number, number]> = [
     // dx, dy, blur, alpha (all relative to canvas size)
-    [0.060, 0.074, 0.040, 0.110],
-    [0.041, 0.052, 0.026, 0.170],
-    [0.022, 0.028, 0.015, 0.230],
-    [0.006, 0.008, 0.009, 0.275],
-    [0, 0, 0.005, 0.220],
+    [0.060, 0.074, 0.040, 0.145],
+    [0.041, 0.052, 0.026, 0.225],
+    [0.022, 0.028, 0.015, 0.300],
+    [0.006, 0.008, 0.009, 0.355],
+    [0, 0, 0.005, 0.285],
   ];
   ctx.clearRect(0, 0, size, size);
   for (const [dx, dy, blur, alpha] of layers) {
@@ -2431,11 +2432,18 @@ export class GameView {
     const horizontal = w >= h;
     const longSpan = horizontal ? w : h;
     const acrossSpan = horizontal ? h : w;
-    const stripCenter = (Math.random() - 0.5) * acrossSpan * 0.3;
+    // Inset the card slightly from the outer box walls. Its thickness edge
+    // strips then sit just inside the wall plane instead of being coplanar
+    // with the wrapper side walls (which caused the box card to flicker/show
+    // through the sides on perforated boxes).
+    const cardInset = 0.003;
+    const cardLongSpan = Math.max(0.1, longSpan - 2 * cardInset);
+    const cardAcrossSpan = Math.max(0.1, acrossSpan - 2 * cardInset);
+    const stripCenter = (Math.random() - 0.5) * cardAcrossSpan * 0.3;
     const stripHeight = doubleLine ? 0.09 + Math.random() * 0.045 : 0;
     const bounds: number[] = doubleLine
-      ? [acrossSpan / 2, stripCenter + stripHeight / 2, stripCenter - stripHeight / 2, -acrossSpan / 2]
-      : [acrossSpan / 2, stripCenter, -acrossSpan / 2];
+      ? [cardAcrossSpan / 2, stripCenter + stripHeight / 2, stripCenter - stripHeight / 2, -cardAcrossSpan / 2]
+      : [cardAcrossSpan / 2, stripCenter, -cardAcrossSpan / 2];
 
     const restX = new Float32Array(nodeCount);
     const restY = new Float32Array(nodeCount);
@@ -2447,7 +2455,7 @@ export class GameView {
       const across = bounds[region] + (bounds[region + 1] - bounds[region]) * t;
       for (let col = 0; col < cols; col += 1) {
         const index = row * cols + col;
-        const along = -longSpan / 2 + (col / colsSeg) * longSpan;
+        const along = -cardLongSpan / 2 + (col / colsSeg) * cardLongSpan;
         restX[index] = horizontal ? along : across;
         restY[index] = horizontal ? across : along;
         restZ[index] = LID_Z;
@@ -2551,7 +2559,7 @@ export class GameView {
           rest: 0,
           alive: true,
           weak: true,
-          tearGap: 0.11 + Math.random() * 0.06,
+          tearGap: 0.17 + Math.random() * 0.08,
           damage: 0,
         });
       }
@@ -2671,8 +2679,8 @@ export class GameView {
       for (let seg = 0; seg < colsSeg; seg += 1) {
         const base = (seam * colsSeg + seg) * 4;
         overlayIndices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-        const along0 = -longSpan / 2 + (seg / colsSeg) * longSpan;
-        const along1 = -longSpan / 2 + ((seg + 1) / colsSeg) * longSpan;
+        const along0 = -cardLongSpan / 2 + (seg / colsSeg) * cardLongSpan;
+        const along1 = -cardLongSpan / 2 + ((seg + 1) / colsSeg) * cardLongSpan;
         const u0 = along0 / 0.42;
         const u1 = along1 / 0.42;
         overlayUvs.set([u0, 0, u0, 1, u1, 0, u1, 1], base * 2);
@@ -2910,6 +2918,40 @@ export class GameView {
       }
     }
 
+    // Cardboard is stiff: cap elongation with a few hard projection passes so
+    // a long pull cannot rubber-band a panel across the box.
+    const maxCardStretch = 1.014;
+    for (let pass = 0; pass < 5; pass += 1) {
+      for (const link of card.links) {
+        if (!link.alive || link.weak) continue;
+        const a = link.a;
+        const b = link.b;
+        const weightA = card.pinned[a] || (grabbing && card.grabbed[a]) ? 0 : 1;
+        const weightB = card.pinned[b] || (grabbing && card.grabbed[b]) ? 0 : 1;
+        const weightSum = weightA + weightB;
+        if (weightSum === 0) continue;
+        const dx = card.x[b] - card.x[a];
+        const dy = card.y[b] - card.y[a];
+        const dz = card.z[b] - card.z[a];
+        const distance = Math.hypot(dx, dy, dz);
+        const limit = link.rest * maxCardStretch;
+        if (distance <= limit || distance < 1e-9) continue;
+        const correction = (distance - limit) / distance;
+        if (weightA > 0) {
+          const f = (correction * weightA) / weightSum;
+          card.x[a] += dx * f;
+          card.y[a] += dy * f;
+          card.z[a] += dz * f;
+        }
+        if (weightB > 0) {
+          const f = (correction * weightB) / weightSum;
+          card.x[b] -= dx * f;
+          card.y[b] -= dy * f;
+          card.z[b] -= dz * f;
+        }
+      }
+    }
+
     if (!returning) {
       // Cardboard panels are intentionally indestructible: only the weak
       // perforation links between them may break, so the lid tears strictly
@@ -2928,10 +2970,13 @@ export class GameView {
           const a = link.a;
           const b = link.b;
           const gap = Math.hypot(card.x[b] - card.x[a], card.y[b] - card.y[a], card.z[b] - card.z[a]);
+          if (gap > 0.05) {
+            link.damage += Math.min(0.3, (gap - 0.05) * 4.2 * clampedDt);
+          }
           if (this.wallMode === 'opening') {
-            link.damage += 0.55 * clampedDt;
-          } else if (gap > 0.003) {
-            link.damage += Math.min(0.68, (gap - 0.003) * 9.0 * clampedDt);
+            // Finish an already-started perforation slowly as the lid opens,
+            // instead of unzipping the whole seam in a couple of frames.
+            link.damage += 0.14 * clampedDt;
           }
           if (gap > link.tearGap) link.damage = 1;
           if (link.damage >= 1) candidates.push({ seamIndex, col, link });
@@ -2941,7 +2986,7 @@ export class GameView {
         candidates.sort((a, b) => b.link.damage - a.link.damage);
         const chosen = candidates[0];
         chosen.link.alive = false;
-        this.wallCardBreakTimer = 0.03;
+        this.wallCardBreakTimer = 0.05;
         const front = card.fronts[chosen.seamIndex];
         if (front.left === chosen.col && front.right === chosen.col) {
           front.left = chosen.col - 1;
@@ -2963,7 +3008,7 @@ export class GameView {
         if (gap > 1e-6) {
           const aFree = !card.pinned[a];
           const bFree = !card.pinned[b];
-          const share = aFree && bFree ? 0.16 : aFree || bFree ? 0.22 : 0;
+          const share = aFree && bFree ? 0.24 : aFree || bFree ? 0.32 : 0;
           if (share === 0) continue;
           if (aFree) {
             card.x[a] += dx * share;
@@ -3960,7 +4005,8 @@ export class GameView {
     const fitY = (d - 2 * e - 0.03) / Math.max(0.001, itemSize.y);
     const isPainting = gift.item.kind === 'painting';
     const isOrnament = gift.item.kind === 'ornament';
-    const isUpright = isPainting || isOrnament;
+    const isFigure = gift.item.kind === 'figure';
+    const isUpright = isPainting || isOrnament || isFigure;
     if (isUpright) {
       // A painting or ornament keeps its real size in a normal box, but
       // shrinks to fit a small nested box on the way in, then returns to full
@@ -4334,6 +4380,80 @@ export class GameView {
           envMap: this.envMap,
         });
         group.add(ornament);
+        break;
+      }
+      case 'figure': {
+        const figureIndex = spec.photos?.[0] ?? 0;
+        const figureTexture = spec.customPhoto
+          ? getCustomPhotoTexture(spec.customPhoto)
+          : getFigureTexture(figureIndex);
+        const plateWidth = 1.04;
+        const plateHeight = 1.04;
+        const acrylicFront = new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          map: figureTexture,
+          transparent: true,
+          alphaTest: 0.06,
+          roughness: 0.16,
+          metalness: 0.04,
+          clearcoat: 1,
+          clearcoatRoughness: 0.07,
+          envMap: this.envMap,
+          envMapIntensity: 0.85,
+          side: THREE.DoubleSide,
+        });
+        add(new THREE.PlaneGeometry(plateWidth, plateHeight), acrylicFront, 0, 0.02, 0.025);
+        // Stacked tinted copies fake the clear acrylic thickness edge without
+        // needing a full alpha-extruded geometry.
+        for (let layer = 1; layer <= 4; layer += 1) {
+          const edgeMaterial = new THREE.MeshPhysicalMaterial({
+            color: layer % 2 === 0 ? 0xd8f0f2 : 0xbfe0e5,
+            map: figureTexture,
+            transparent: true,
+            opacity: 0.58 - layer * 0.07,
+            alphaTest: 0.06,
+            depthWrite: false,
+            roughness: 0.1,
+            metalness: 0.02,
+            clearcoat: 1,
+            clearcoatRoughness: 0.06,
+            envMap: this.envMap,
+            envMapIntensity: 1.1,
+            side: THREE.DoubleSide,
+          });
+          add(
+            new THREE.PlaneGeometry(plateWidth, plateHeight),
+            edgeMaterial,
+            0,
+            0.02,
+            0.025 - layer * 0.008,
+          );
+        }
+        const standMaterial = new THREE.MeshPhysicalMaterial({
+          color: 0xd6f0f2,
+          transparent: true,
+          opacity: 0.56,
+          roughness: 0.08,
+          metalness: 0.04,
+          clearcoat: 1,
+          clearcoatRoughness: 0.05,
+          envMap: this.envMap,
+          envMapIntensity: 1.25,
+        });
+        add(roundedBoxGeometry(0.56, 0.06, 0.26, 0.025), standMaterial, 0, -0.49, 0.03);
+        add(
+          new THREE.BoxGeometry(0.3, 0.018, 0.055),
+          new THREE.MeshStandardMaterial({
+            color: 0x8fb8be,
+            transparent: true,
+            opacity: 0.55,
+            roughness: 0.25,
+            metalness: 0.1,
+          }),
+          0,
+          -0.462,
+          0.03,
+        );
         break;
       }
     }
