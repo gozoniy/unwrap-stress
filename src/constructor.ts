@@ -192,6 +192,10 @@ function isBoxlessMode(): boolean {
   return kindSelect.value === 'painting' && boxlessInput.checked;
 }
 
+function itemHasPicture(): boolean {
+  return kindSelect.value === 'painting' || kindSelect.value === 'ornament';
+}
+
 function renderBoxes(): void {
   boxesConfigElement.textContent = '';
   const visibleBoxCount = isBoxlessMode() ? 1 : boxConfigs.length;
@@ -362,7 +366,7 @@ function readConfig(): SharedGiftConfig {
     boxless,
     meme: Math.max(0, Math.min(MEME_COUNT - 1, Number.parseInt(memeSelect.value, 10) || 0)),
   };
-  if (kind === 'painting') {
+  if (kind === 'painting' || kind === 'ornament') {
     if (customPhotoUrl) config.photoUrl = customPhotoUrl;
     else if (customPhotoDataUrl) config.photo = customPhotoDataUrl;
   }
@@ -399,7 +403,7 @@ function renderPreview(config: SharedGiftConfig): void {
   if (config.tearOpen) extras.push(t('constructor.extraTear'));
   if (config.boxless) extras.push(t('constructor.extraBoxless'));
   if (extras.length > 0) details.push(t('constructor.summaryExtras', { extras: extras.join(', ') }));
-  if (config.kind === 'painting') {
+  if (config.kind === 'painting' || config.kind === 'ornament') {
     details.push(
       config.photoUrl
         ? t('constructor.summaryPhotoUrl')
@@ -627,7 +631,8 @@ async function compressPhoto(file: File): Promise<string> {
 
 function syncFrameSection(): void {
   const isPainting = kindSelect.value === 'painting';
-  frameSection.hidden = !isPainting;
+  const hasPicture = itemHasPicture();
+  frameSection.hidden = !hasPicture;
   boxlessRow.hidden = !isPainting;
   if (!isPainting) boxlessInput.checked = false;
   const boxless = isBoxlessMode();

@@ -237,12 +237,12 @@ export interface BoxSpec {
   depth: number;
 }
 
-export type ItemKind = 'gpu' | 'cpu' | 'smartphone' | 'headphones' | 'gamepad' | 'camera' | 'painting';
+export type ItemKind = 'gpu' | 'cpu' | 'smartphone' | 'headphones' | 'gamepad' | 'camera' | 'painting' | 'ornament';
 
 export interface ItemSpec {
   kind: ItemKind;
   name: string;
-  /** Meme index shown inside a picture frame; only set for paintings. */
+  /** Meme index shown inside a picture frame or on an ornament. */
   photos?: number[];
   /** Custom picture-frame image: an external URL or an uploaded data URL. */
   customPhoto?: string;
@@ -262,6 +262,7 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   gamepad: { kind: 'gamepad', name: 'Геймпад', boxWidth: 1.5, boxHeight: 0.95, boxDepth: 0.46 },
   camera: { kind: 'camera', name: 'Фотоаппарат', boxWidth: 1.2, boxHeight: 0.9, boxDepth: 0.5 },
   painting: { kind: 'painting', name: 'Картина с мемом', boxWidth: 1.36, boxHeight: 1.48, boxDepth: 0.3 },
+  ornament: { kind: 'ornament', name: 'Ёлочный шар', boxWidth: 1.15, boxHeight: 1.15, boxDepth: 0.68 },
 };
 
 export type WrapperPattern =
@@ -489,10 +490,11 @@ const PATTERN_WEIGHTS: Array<[WrapperPattern, number]> = [
   ['gingham', 0.04],
 ];
 
-function pickItem(): ItemDef {
-  // Only framed pictures drop from the random gift pool; the 3D models remain
-  // available for custom gifts but are no longer spawned randomly.
-  return ITEMS.painting;
+function pickItem(rng: Rng): ItemDef {
+  // Half of the gifts hold a framed meme picture, half hold a semi-mirror
+  // Christmas ornament printed with a meme. Other 3D models stay available
+  // for custom gifts but are no longer spawned randomly.
+  return rng() < 0.5 ? ITEMS.ornament : ITEMS.painting;
 }
 
 function makeLayers(count: number, rng: Rng, lowTier: boolean, outerPalette: Palette): WrapperSpec[] {
@@ -593,8 +595,8 @@ export function generateGift(openedCount: number, rng: Rng = Math.random, lowTie
   const giftNumber = openedCount + 1;
   const theme = pickGiftTheme(rng);
   const palette = pickThemePalette(theme, rng);
-  const picked = pickItem();
-  const item: ItemSpec = picked.kind === 'painting'
+  const picked = pickItem(rng);
+  const item: ItemSpec = picked.kind === 'painting' || picked.kind === 'ornament'
     ? { kind: picked.kind, name: picked.name, photos: [drawMeme(rng)] }
     : picked;
   const box: BoxSpec = { width: picked.boxWidth, height: picked.boxHeight, depth: picked.boxDepth };

@@ -27,6 +27,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'hud.unwrapped': ['Unwrapped:', 'Распаковано:'],
   'hud.score': ['Score:', 'Очки:'],
   'hud.buildGift': ['Build a gift', 'Собрать подарок'],
+  'hud.memeTree': ['Meme tree', 'Ёлка мемов'],
 
   'note.from': ['From: {name}', 'От: {name}'],
   'note.forYou': ['A gift for you', 'Подарок для тебя'],
@@ -35,6 +36,8 @@ const MESSAGES: Record<string, readonly [string, string]> = {
 
   'controls.finish': ['Tear the rest', 'Сорвать остаток'],
   'controls.next': ['Next gift', 'Следующий подарок'],
+  'controls.hangOrnament': ['Hang on the tree', 'Повесить на ёлку'],
+  'controls.backToGift': ['Back to gift', 'К подарку'],
 
   'hint.pullFilm': ['Pull and tear the film', 'Потяни и порви плёнку'],
   'hint.pullRibbonOrFilm': ['Pull the ribbon or the film', 'Потяни за ленточку или плёнку'],
@@ -45,6 +48,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'hint.pullWall': ['Pull the side and open the gift', 'Потяни стенку и открой подарок'],
   'hint.inspect': ['Drag the gift to look around', 'Потяни подарок, чтобы осмотреть'],
   'hint.inspectOrReset': ['Drag the gift to look around, or reset it below', 'Потяни подарок, чтобы осмотреть, или сбрось его кнопкой ниже'],
+  'hint.spinTree': ['Drag to spin the meme tree', 'Потяни, чтобы покрутить ёлку мемов'],
 
   'debug.strength': ['Film strength', 'Прочность плёнки'],
 
@@ -71,6 +75,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'snapshot.promptCopy': ['Copy the snapshot link:', 'Скопируй ссылку на снимок:'],
 
   'kind.painting': ['Painting in a frame', 'Картина в рамке'],
+  'kind.ornament': ['Christmas ornament', 'Ёлочный шар'],
   'kind.gpu': ['Graphics card', 'Видеокарта'],
   'kind.cpu': ['Processor', 'Процессор'],
   'kind.smartphone': ['Smartphone', 'Смартфон'],
@@ -126,9 +131,9 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   ],
   'constructor.sectionGift': ['Gift', 'Подарок'],
   'constructor.kindLabel': ['What is inside', 'Что внутри'],
-  'constructor.frameMeme': ['Frame photo from the set', 'Фото для рамки из набора'],
+  'constructor.frameMeme': ['Picture from the set', 'Картинка из набора'],
   'constructor.memeOption': ['Picture {n}', 'Картинка {n}'],
-  'constructor.framePreviewAlt': ['Frame photo preview', 'Превью фото для рамки'],
+  'constructor.framePreviewAlt': ['Picture preview', 'Превью картинки'],
   'constructor.photoUrlLabel': ['Or paste an image link', 'Или вставь ссылку на изображение'],
   'constructor.photoUrlPlaceholder': ['https://example.com/photo.jpg', 'https://example.com/photo.jpg'],
   'constructor.photoUrlHelp': [
@@ -208,9 +213,9 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   'constructor.extraSnow': ['snow', 'снег'],
   'constructor.extraTear': ['tear-open perforation', 'отрывная перфорация'],
   'constructor.extraBoxless': ['no box', 'без коробки'],
-  'constructor.summaryPhotoUrl': ['Frame photo: image link', 'Фото для рамки: по ссылке'],
-  'constructor.summaryPhotoCustom': ['Frame photo: custom uploaded', 'Фото для рамки: своё загруженное'],
-  'constructor.summaryPhotoMeme': ['Frame photo: picture {n}', 'Фото для рамки: картинка {n}'],
+  'constructor.summaryPhotoUrl': ['Picture: image link', 'Картинка: по ссылке'],
+  'constructor.summaryPhotoCustom': ['Picture: custom uploaded', 'Картинка: своё загруженное'],
+  'constructor.summaryPhotoMeme': ['Picture: picture {n}', 'Картинка: картинка {n}'],
   'constructor.longLink': [
     'The link is long ({count} characters) — Telegram or another messenger may truncate it. Shorten the message or use Share.',
     'Ссылка получилась длинной ({count} знаков) — Telegram или другой мессенджер может её обрезать. Можно сократить поздравление или отправить через «Поделиться».',

@@ -193,15 +193,26 @@ describe('gift generator', () => {
     expect(generateGift(0, () => 0.1).boxColor).not.toBe(gift.boxColor);
   });
 
-  it('only spawns framed paintings in the random gift pool', () => {
-    const first = generateGift(1, () => 0.05);
-    const last = generateGift(1, () => 0.99);
-    for (const gift of [first, last]) {
-      const def = ITEMS.painting;
-      expect(gift.item.kind).toBe('painting');
-      expect(gift.item.photos).toHaveLength(1);
-      expect(gift.box).toEqual({ width: def.boxWidth, height: def.boxHeight, depth: def.boxDepth });
-    }
+  it('spawns framed paintings and meme ornaments in the random gift pool', () => {
+    const ornament = generateGift(1, () => 0.05);
+    expect(ornament.item.kind).toBe('ornament');
+    expect(ornament.item.photos).toHaveLength(1);
+    expect(ornament.box).toEqual({
+      width: ITEMS.ornament.boxWidth,
+      height: ITEMS.ornament.boxHeight,
+      depth: ITEMS.ornament.boxDepth,
+    });
+    expect(ornament.box.width).toBe(ornament.box.height);
+    expect(ornament.boxless).toBe(false);
+
+    const painting = generateGift(1, () => 0.99);
+    expect(painting.item.kind).toBe('painting');
+    expect(painting.item.photos).toHaveLength(1);
+    expect(painting.box).toEqual({
+      width: ITEMS.painting.boxWidth,
+      height: ITEMS.painting.boxHeight,
+      depth: ITEMS.painting.boxDepth,
+    });
   });
 
   it('mixes kraft paper, noble colours and varied ribbon styles in the random pool', () => {

@@ -16,6 +16,7 @@ import { SoundEngine, type SoundMaterial } from './audio.ts';
 import { encodeSharedGift, giftFromSharedConfig, readSharedGiftStateFromLocation, type SharedGiftConfig } from './shareGift.ts';
 import { initI18n, onLanguageChange, t } from './i18n.ts';
 import { shortenUrl } from './shortLink.ts';
+import { loadTreeOrnaments, saveTreeOrnaments, type MemeTreeOrnament } from './memeTree.ts';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -29,6 +30,10 @@ const scorePopElement = document.querySelector<HTMLDivElement>('#score-pop');
 const hintElement = document.querySelector<HTMLDivElement>('#hint');
 const finishButton = document.querySelector<HTMLButtonElement>('#finish');
 const nextButton = document.querySelector<HTMLButtonElement>('#next');
+const hangButton = document.querySelector<HTMLButtonElement>('#hang-ornament');
+const treeBackButton = document.querySelector<HTMLButtonElement>('#tree-back');
+const treeOpenButton = document.querySelector<HTMLButtonElement>('#tree-open');
+const treeCountElement = document.querySelector<HTMLElement>('#tree-count');
 const strengthInput = document.querySelector<HTMLInputElement>('#strength');
 const strengthValue = document.querySelector<HTMLSpanElement>('#strength-value');
 const pbrDebugElement = document.querySelector<HTMLDivElement>('#pbr-debug');
@@ -198,6 +203,10 @@ let currentSharedConfig: SharedGiftConfig | null = null;
 let brokenSharedGift = initialSharedState.status === 'invalid';
 let giftNote: { from: string; msg: string } | null = null;
 let snapshotStatusState: { key: string; warn: boolean } | null = null;
+let treeOrnaments: MemeTreeOrnament[] = loadTreeOrnaments();
+let hungThisGift = false;
+let treeOpen = false;
+let treePointerId: number | null = null;
 
 function setInterfaceVisible(visible: boolean): void {
   document.body.classList.toggle('ui-hidden', !visible);
@@ -370,6 +379,52 @@ function setHint(key: string, visible: boolean): void {
 function hideButtons(): void {
   if (finishButton) finishButton.hidden = true;
   if (nextButton) nextButton.hidden = true;
+  if (hangButton) hangButton.hidden = true;
+  if (treeBackButton) treeBackButton.hidden = true;
+}
+
+function updateTreeCount(): void {
+  if (treeCountElement) treeCountElement.textContent = String(treeOrnaments.length);
+}
+
+function showGiftActions(): void {
+  if (treeOpen) return;
+  if (nextButton) nextButton.hidden = false;
+  if (hangButton) {
+    hangButton.hidden = !(gift?.item.kind === 'ornament' && !hungThisGift);
+  }
+  if (treeBackButton) treeBackButton.hidden = true;
+}
+
+function openTree(newestIndex = -1): void {
+  treeOpen = true;
+  treePointerId = null;
+  if (finishButton) finishButton.hidden = true;
+  if (nextButton) nextButton.hidden = true;
+  if (hangButton) hangButton.hidden = true;
+  if (treeBackButton) treeBackButton.hidden = false;
+  if (treeOpenButton) treeOpenButton.hidden = true;
+  hideGiftNote();
+  view.showTree(treeOrnaments, newestIndex);
+  setHint('hint.spinTree', true);
+}
+
+function closeTree(): void {
+  if (!treeOpen) return;
+  treeOpen = false;
+  treePointerId = null;
+  view.endTreeDrag();
+  view.hideTree();
+  if (treeBackButton) treeBackButton.hidden = true;
+  if (treeOpenButton) treeOpenButton.hidden = false;
+  if (phase === 'next') {
+    showGiftActions();
+    setHint('hint.inspect', true);
+  } else if (phase === 'reveal') {
+    hideButtons();
+    setHint('', false);
+  }
+  showGiftNote();
 }
 
 function setStrength(value: number): void {
@@ -479,6 +534,7 @@ function startGift(): void {
   hideGiftNote();
   rootGift = next;
   gift = next;
+  hungThisGift = false;
   innerStage = false;
   layerIndex = 0;
   if (scorePopElement) scorePopElement.hidden = true;
@@ -633,6 +689,14 @@ linkErrorHomeButton?.addEventListener('click', () => {
 view.canvas.addEventListener('pointerdown', (event) => {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
 
+  if (treeOpen) {
+    treePointerId = event.pointerId;
+    view.beginTreeDrag(event.clientX);
+    view.canvas.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    return;
+  }
+
   if (phase === 'next') {
     inspectPointerId = event.pointerId;
     view.beginInspect(event.clientX, event.clientY);
@@ -699,6 +763,12 @@ view.canvas.addEventListener('pointerdown', (event) => {
 });
 
 view.canvas.addEventListener('pointermove', (event) => {
+  if (event.pointerId === treePointerId) {
+    view.updateTreeDrag(event.clientX);
+    event.preventDefault();
+    return;
+  }
+
   if (event.pointerId === inspectPointerId) {
     if (phase === 'next') view.updateInspect(event.clientX, event.clientY);
     event.preventDefault();
@@ -749,6 +819,13 @@ view.canvas.addEventListener('pointermove', (event) => {
 });
 
 view.canvas.addEventListener('pointerup', (event) => {
+  if (event.pointerId === treePointerId) {
+    treePointerId = null;
+    view.endTreeDrag();
+    releasePointer(event.pointerId);
+    return;
+  }
+
   if (event.pointerId === inspectPointerId) {
     inspectPointerId = null;
     view.endInspect();
@@ -804,6 +881,13 @@ view.canvas.addEventListener('pointerup', (event) => {
 });
 
 view.canvas.addEventListener('pointercancel', (event) => {
+  if (event.pointerId === treePointerId) {
+    treePointerId = null;
+    view.endTreeDrag();
+    releasePointer(event.pointerId);
+    return;
+  }
+
   if (event.pointerId === inspectPointerId) {
     inspectPointerId = null;
     view.endInspect();
@@ -845,6 +929,34 @@ finishButton?.addEventListener('click', () => {
 
 nextButton?.addEventListener('click', () => {
   nextGift();
+});
+
+hangButton?.addEventListener('click', () => {
+  if (!gift || gift.item.kind !== 'ornament' || hungThisGift) return;
+  audio.unlock();
+  audio.playClick();
+  const entry: MemeTreeOrnament = {
+    meme: gift.item.photos?.[0] ?? 0,
+    tint: `#${gift.palette.item.toString(16).padStart(6, '0')}`,
+  };
+  if (gift.item.customPhoto) entry.customPhoto = gift.item.customPhoto;
+  treeOrnaments = saveTreeOrnaments([...treeOrnaments, entry]);
+  hungThisGift = true;
+  updateTreeCount();
+  openTree(treeOrnaments.length - 1);
+});
+
+treeOpenButton?.addEventListener('click', () => {
+  audio.unlock();
+  audio.playClick();
+  if (treeOpen) closeTree();
+  else openTree();
+});
+
+treeBackButton?.addEventListener('click', () => {
+  audio.unlock();
+  audio.playClick();
+  closeTree();
 });
 
 window.addEventListener('resize', () => {
@@ -916,8 +1028,10 @@ function frame(now: number): void {
   }
   if (phase === 'reveal' && nowPerf - revealStart >= REVEAL_READY_MS) {
     phase = 'next';
-    if (nextButton) nextButton.hidden = false;
-    setHint('hint.inspect', true);
+    if (!treeOpen) {
+      showGiftActions();
+      setHint('hint.inspect', true);
+    }
   }
 
   view.update(dt);
@@ -943,6 +1057,7 @@ onLanguageChange(() => {
 });
 
 updateHud();
+updateTreeCount();
 if (brokenSharedGift) {
   if (linkErrorElement) linkErrorElement.hidden = false;
 } else {

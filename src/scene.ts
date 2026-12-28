@@ -5,6 +5,7 @@ import type { BreakEvent, Solver2D, TornBoundaryEdge } from './solver2d.ts';
 import { defaultRibbonLookFor } from './generator.ts';
 import type { GiftSpec, ItemSpec, Palette, RibbonStyle, WrapperPattern, WrapperSpec } from './generator.ts';
 import { getCustomPhotoTexture, getMemeTexture } from './memeTextures.ts';
+import type { MemeTreeOrnament } from './memeTree.ts';
 import { ParticleSystem } from './effects.ts';
 
 const BOX_Y = -0.05;
@@ -108,6 +109,13 @@ function easeOutCubic(value: number): number {
 function easeInOutCubic(value: number): number {
   const t = clamp01(value);
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function easeOutBack(value: number): number {
+  const t = clamp01(value);
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -495,22 +503,24 @@ function createCreaseNormalTexture(): THREE.DataTexture {
     const v = y / size;
     for (let x = 0; x < size; x += 1) {
       const u = x / size;
-      // Narrow elongated folds running mostly along U, with sparse off-angle
-      // creases and no symmetric cross-hatch / checker pattern.
-      const bend = 0.22 * Math.sin(TAU * (u + 0.6 * Math.sin(TAU * v)))
-        + 0.1 * Math.sin(TAU * (2 * u + v) + 0.8);
-      const longFoldA = ridge(TAU * (3 * v + bend) + 0.5, 3.0);
+      // Soft elongated folds running mostly along U, with sparse off-angle
+      // creases and no symmetric cross-hatch / checker pattern. Lower
+      // frequencies and gentler ridge exponents keep the folds from looking
+      // sharp or too dense on the sheet.
+      const bend = 0.2 * Math.sin(TAU * (u + 0.6 * Math.sin(TAU * v)))
+        + 0.08 * Math.sin(TAU * (2 * u + v) + 0.8);
+      const longFoldA = ridge(TAU * (2 * v + bend) + 0.5, 2.1);
       const longFoldB = ridge(
-        TAU * (5 * v + 0.35 * Math.sin(TAU * v) + 0.18 * Math.sin(TAU * (u + 2 * v))) + 1.7,
-        4.2,
+        TAU * (3 * v + 0.3 * Math.sin(TAU * v) + 0.14 * Math.sin(TAU * (u + 2 * v))) + 1.7,
+        2.6,
       );
-      const offAngle = ridge(TAU * (v - u + 0.25 * Math.sin(TAU * (u + v))) + 0.9, 5.0);
-      const undulation = 0.065
+      const offAngle = ridge(TAU * (v - u + 0.25 * Math.sin(TAU * (u + v))) + 0.9, 3.0);
+      const undulation = 0.055
         * Math.sin(TAU * (u + 0.35 * Math.sin(TAU * (v + 0.2))))
         * (0.55 + 0.45 * Math.sin(TAU * (2 * v) + 0.3));
-      const fineFibre = ridge(TAU * (7 * v + 0.18 * Math.sin(TAU * (3 * u))) + 1.1, 10.0);
-      heights[y * size + x] = 0.46 * longFoldA + 0.3 * longFoldB
-        + 0.08 * offAngle + undulation + 0.06 * fineFibre;
+      const fineFibre = ridge(TAU * (5 * v + 0.16 * Math.sin(TAU * (2 * u))) + 1.1, 5.0);
+      heights[y * size + x] = 0.4 * longFoldA + 0.2 * longFoldB
+        + 0.035 * offAngle + undulation + 0.025 * fineFibre;
     }
   }
   const data = new Uint8Array(size * size * 4);
@@ -519,8 +529,8 @@ function createCreaseNormalTexture(): THREE.DataTexture {
   );
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
-      const dx = (at(x + 1, y) - at(x - 1, y)) * 9.0;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * 9.0;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 6.5;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 6.5;
       let nx = -dx;
       let ny = -dy;
       let nz = 1;
@@ -1537,6 +1547,127 @@ function createShimmerGlintTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+interface OrnamentModelOptions {
+  radius?: number;
+  photos?: number[];
+  customPhoto?: string;
+  /** Tint colour for the semi-mirror body (hex number or `#rrggbb`). */
+  tint?: number | string;
+  envMap: THREE.Texture;
+}
+
+function createOrnamentModel(options: OrnamentModelOptions): THREE.Group {
+  const radius = options.radius ?? 0.31;
+  const group = new THREE.Group();
+  const tint = new THREE.Color(0xe9edf2);
+  if (options.tint !== undefined) {
+    try {
+      tint.lerp(new THREE.Color(options.tint), 0.34);
+    } catch {
+      // Ignore malformed tint strings and keep the silver default.
+    }
+  }
+
+  // Semi-mirror body: metallic enough to reflect the studio environment while
+  // still softly scattering light so it reads as a glass bauble, not chrome.
+  const body = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 48, 32),
+    new THREE.MeshPhysicalMaterial({
+      color: tint,
+      metalness: 0.86,
+      roughness: 0.2,
+      clearcoat: 1,
+      clearcoatRoughness: 0.12,
+      envMap: options.envMap,
+      envMapIntensity: 1.3,
+    }),
+  );
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Curved picture window on the front of the ball, surrounded by a thin
+  // gilded rim so the printed meme reads like a Christmas ornament medallion.
+  const phiLength = 1.04;
+  const thetaLength = 1.16;
+  const rimScale = 1.09;
+  const gold = new THREE.MeshStandardMaterial({
+    color: 0xd7b26c,
+    metalness: 0.92,
+    roughness: 0.22,
+    envMap: options.envMap,
+    envMapIntensity: 1.35,
+  });
+  const rim = new THREE.Mesh(
+    new THREE.SphereGeometry(
+      radius * 1.004,
+      40,
+      28,
+      Math.PI / 2 - (phiLength * rimScale) / 2,
+      phiLength * rimScale,
+      Math.PI / 2 - (thetaLength * rimScale) / 2,
+      Math.min(Math.PI - 0.05, thetaLength * rimScale),
+    ),
+    gold,
+  );
+  rim.castShadow = true;
+  group.add(rim);
+
+  const photoTexture = options.customPhoto
+    ? getCustomPhotoTexture(options.customPhoto)
+    : getMemeTexture(options.photos?.[0] ?? 0);
+  const photo = new THREE.Mesh(
+    new THREE.SphereGeometry(
+      radius * 1.012,
+      40,
+      28,
+      Math.PI / 2 - phiLength / 2,
+      phiLength,
+      Math.PI / 2 - thetaLength / 2,
+      thetaLength,
+    ),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: photoTexture,
+      roughness: 0.34,
+      metalness: 0.04,
+      envMap: options.envMap,
+      envMapIntensity: 0.55,
+    }),
+  );
+  photo.castShadow = true;
+  group.add(photo);
+
+  // Golden crown and hanging loop.
+  const capHeight = radius * 0.16;
+  const cap = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.22, radius * 0.27, capHeight, 28),
+    gold,
+  );
+  cap.position.y = radius + capHeight * 0.25;
+  cap.castShadow = true;
+  group.add(cap);
+
+  const collar = new THREE.Mesh(
+    new THREE.TorusGeometry(radius * 0.16, radius * 0.028, 10, 28),
+    gold,
+  );
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = radius + capHeight * 0.02;
+  collar.castShadow = true;
+  group.add(collar);
+
+  const loop = new THREE.Mesh(
+    new THREE.TorusGeometry(radius * 0.105, radius * 0.028, 10, 28),
+    gold,
+  );
+  loop.position.y = radius + capHeight * 0.95 + radius * 0.06;
+  loop.castShadow = true;
+  group.add(loop);
+
+  return group;
+}
+
 function shimmerLevelForKind(kind: WrapperPreset['look']['kind']): number {
   return kind === 'glitter' ? 0.95 : kind === 'foil' ? 0.55 : kind === 'satin' ? 0.32 : 0.16;
 }
@@ -1774,6 +1905,23 @@ export class GameView {
   private inspecting = false;
   private inspectLastX = 0;
   private inspectLastY = 0;
+
+  private treeRoot: THREE.Group | null = null;
+  private treeVisible = false;
+  private treeYaw = 0;
+  private treeTargetYaw = 0;
+  private treeDragging = false;
+  private treeDragLastX = 0;
+  private treeTime = 0;
+  private treeOrnaments: Array<{
+    group: THREE.Group;
+    baseY: number;
+    baseScale: number;
+    baseRotY: number;
+    phase: number;
+    appear: boolean;
+    age: number;
+  }> = [];
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -2190,7 +2338,7 @@ export class GameView {
     };
     this.wrapperCreaseUniforms = creaseUniforms;
     this.wrapperCreaseTension = 0;
-    this.attachHoloToMaterial(material, 0.9, creaseUniforms);
+    this.attachHoloToMaterial(material, 0.78, creaseUniforms);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.castShadow = true;
@@ -2990,6 +3138,14 @@ export class GameView {
     for (const uniform of this.holoTimeUniforms) {
       uniform.value = this.holoTime;
     }
+    if (this.treeVisible) {
+      this.updateTree(dt);
+      const treeBlend = 1 - Math.exp(-dt * 10);
+      this.cameraFocus.lerp(this.desiredFocus, treeBlend);
+      this.cameraDistance += (this.desiredDistance - this.cameraDistance) * treeBlend;
+      this.applyCamera();
+      return;
+    }
     this.particles.update(dt);
 
     this.updateWrapperFade(dt);
@@ -3014,6 +3170,7 @@ export class GameView {
 
   render(): void {
     this.renderer.render(this.scene, this.camera);
+    if (this.treeVisible) return;
     let anyGlint = false;
     for (const glint of this.shimmerSprites) {
       if (glint.sprite.visible) {
@@ -3051,6 +3208,10 @@ export class GameView {
   }
 
   private updateCameraFit(instant: boolean): void {
+    if (this.treeVisible) {
+      this.fitTreeCamera(instant);
+      return;
+    }
     const box = this.gift?.box ?? { width: 2.05, height: 1.55, depth: 0.55 };
     const halfWidth = box.width / 2;
     const halfHeight = box.height / 2;
@@ -3239,13 +3400,21 @@ export class GameView {
         shadowMaterial.opacity = CONTACT_SHADOW_OPACITY * fade;
         this.contactShadow.visible = fade > 0.01;
       }
-      // Let the painting float out lying flat first, then raise it to face the player.
+      // Let the item float out lying flat first, then raise it to face the player.
       const stand = easeInOutCubic((t - 0.14) / 0.6);
       this.itemTilt.rotation.x = (Math.PI / 2) * stand;
       const settle = Math.max(0, t - 0.74);
       const damping = Math.exp(-settle * 5.5);
-      this.itemGroup.rotation.z = Math.sin(settle * 7.5) * damping * 0.07 + this.inspectYaw;
-      this.itemGroup.rotation.x = this.inspectPitch;
+      if (this.gift?.item.kind === 'ornament') {
+        // The bauble receives a slower, wider spin so the printed meme and
+        // mirror reflections catch the light before it settles facing front.
+        this.itemGroup.rotation.z = Math.sin(settle * 3.1) * Math.exp(-settle * 1.6) * 0.42
+          + this.inspectYaw;
+        this.itemGroup.rotation.x = Math.sin(settle * 2.4) * damping * 0.05 + this.inspectPitch;
+      } else {
+        this.itemGroup.rotation.z = Math.sin(settle * 7.5) * damping * 0.07 + this.inspectYaw;
+        this.itemGroup.rotation.x = this.inspectPitch;
+      }
       return;
     }
     const settle = t - 0.42;
@@ -3398,9 +3567,9 @@ export class GameView {
               0.36
             );
             float holoAlpha = uHoloStrength
-              * (0.09 + 0.31 * pow(holoBand, 1.7))
+              * (0.065 + 0.24 * pow(holoBand, 1.7))
               * (0.85 + 0.3 * (1.0 - holoFacing));
-            outgoingLight = mix(outgoingLight, holoColor, clamp(holoAlpha, 0.0, 0.7));
+            outgoingLight = mix(outgoingLight, holoColor, clamp(holoAlpha, 0.0, 0.58));
           }
           #include <opaque_fragment>`,
         );
@@ -3418,7 +3587,7 @@ export class GameView {
       vertexColors: false,
       side: THREE.FrontSide,
     }, spec.pattern, spec.patternShift);
-    this.attachHoloToMaterial(material, 0.85);
+    this.attachHoloToMaterial(material, 0.74);
     const underlayerGeometry = new THREE.PlaneGeometry(this.gift.box.width, this.gift.box.height);
     applyWorldUv(underlayerGeometry);
     const mesh = new THREE.Mesh(underlayerGeometry, material);
@@ -3675,9 +3844,12 @@ export class GameView {
     const fitDepth = (h - 2 * e - 0.04) / Math.max(0.001, itemSize.z);
     const fitY = (d - 2 * e - 0.03) / Math.max(0.001, itemSize.y);
     const isPainting = gift.item.kind === 'painting';
-    if (isPainting) {
-      // A painting keeps its real size in a normal box, but shrinks to fit a
-      // small nested box on the way in, then returns to full size on reveal.
+    const isOrnament = gift.item.kind === 'ornament';
+    const isUpright = isPainting || isOrnament;
+    if (isUpright) {
+      // A painting or ornament keeps its real size in a normal box, but
+      // shrinks to fit a small nested box on the way in, then returns to full
+      // size on reveal.
       const paintFitX = (w - 2 * e - 0.04) / Math.max(0.001, itemSize.x);
       const paintFitY = (h - 2 * e - 0.04) / Math.max(0.001, itemSize.y);
       const paintFitZ = (d - 2 * e - 0.03) / Math.max(0.001, itemSize.z);
@@ -3691,8 +3863,8 @@ export class GameView {
       // Keep the whole frame behind the multi-layer underlayer plane
       // (UNDERLAYER_Z) so it cannot show through the second wrapping layer.
       this.itemStartLocal.set(0, 0, -0.085);
-    } else if (isPainting) {
-      // Centre the frame in the depth of the box so it never pokes through the card.
+    } else if (isUpright) {
+      // Centre the item in the depth of the box so it never pokes through the card.
       this.itemStartLocal.set(0, 0, (LID_Z - d + e) / 2);
     } else {
       this.itemStartLocal.set(0, -h / 2 + e + 0.32, -d / 2);
@@ -3720,7 +3892,7 @@ export class GameView {
       }
     }
     const itemTilt = new THREE.Group();
-    itemTilt.rotation.x = isPainting ? 0 : Math.PI / 2;
+    itemTilt.rotation.x = isUpright ? 0 : Math.PI / 2;
     itemTilt.add(item);
     const itemMount = new THREE.Group();
     itemMount.position.copy(this.itemStartLocal);
@@ -3745,7 +3917,7 @@ export class GameView {
         vertexColors: false,
         side: THREE.FrontSide,
       }, innerLayer.pattern, innerLayer.patternShift);
-      this.attachHoloToMaterial(innerMaterial, 0.86);
+      this.attachHoloToMaterial(innerMaterial, 0.75);
       const preview = new THREE.Group();
       const innerDepth = Math.min(inner.box.depth, Math.max(0.1, d - 2 * e - 0.025));
       const previewCenterZ = (LID_Z - d + e) / 2;
@@ -3786,7 +3958,7 @@ export class GameView {
     this.boxRoot = root;
     this.itemGroup = itemMount;
     this.itemTilt = itemTilt;
-    this.itemIsPainting = isPainting;
+    this.itemIsPainting = isUpright;
     this.frontPanel = panel;
     this.boxWallMaterial = coverMat;
     this.boxUnwrapPending = false;
@@ -4036,6 +4208,17 @@ export class GameView {
           envMapIntensity: 0.3,
         });
         add(new THREE.PlaneGeometry(photoW, photoH), photoMaterial, 0, 0, 0.0486);
+        break;
+      }
+      case 'ornament': {
+        const ornament = createOrnamentModel({
+          radius: 0.31,
+          photos: spec.photos,
+          customPhoto: spec.customPhoto,
+          tint: palette.item,
+          envMap: this.envMap,
+        });
+        group.add(ornament);
         break;
       }
     }
@@ -5350,6 +5533,344 @@ export class GameView {
     this.inspecting = false;
   }
 
+  showTree(ornaments: MemeTreeOrnament[], newestIndex = -1): void {
+    this.disposeTree();
+    this.treeRoot = this.buildMemeTree(ornaments, newestIndex);
+    this.scene.add(this.treeRoot);
+    this.treeVisible = true;
+    this.treeTime = 0;
+    this.treeYaw = -0.32;
+    this.treeTargetYaw = -0.32;
+    this.treeDragging = false;
+    this.stage.visible = false;
+    this.floorReflection.visible = false;
+    this.contactShadow.visible = false;
+    this.particles.clear();
+    this.fitTreeCamera(false);
+  }
+
+  hideTree(): void {
+    if (!this.treeVisible) return;
+    this.treeVisible = false;
+    this.treeDragging = false;
+    this.disposeTree();
+    this.stage.visible = true;
+    if (this.gift) {
+      this.floorReflection.visible = true;
+      this.contactShadow.visible = !this.gift.boxless;
+    }
+    this.updateCameraFit(false);
+  }
+
+  beginTreeDrag(clientX: number): void {
+    if (!this.treeVisible) return;
+    this.treeDragging = true;
+    this.treeDragLastX = clientX;
+  }
+
+  updateTreeDrag(clientX: number): void {
+    if (!this.treeVisible || !this.treeDragging) return;
+    const dx = clientX - this.treeDragLastX;
+    this.treeDragLastX = clientX;
+    this.treeTargetYaw += dx * 0.011;
+  }
+
+  endTreeDrag(): void {
+    this.treeDragging = false;
+  }
+
+  private disposeTree(): void {
+    if (this.treeRoot) {
+      this.scene.remove(this.treeRoot);
+      disposeObject(this.treeRoot);
+      this.treeRoot = null;
+    }
+    this.treeOrnaments.length = 0;
+  }
+
+  private buildMemeTree(ornaments: MemeTreeOrnament[], newestIndex: number): THREE.Group {
+    const root = new THREE.Group();
+    root.position.set(0, -0.75, 0);
+
+    const tiers: Array<{ radius: number; baseY: number; height: number }> = [
+      { radius: 1.25, baseY: 0.72, height: 1.65 },
+      { radius: 0.98, baseY: 1.52, height: 1.45 },
+      { radius: 0.7, baseY: 2.28, height: 1.35 },
+    ];
+    const radiusAt = (y: number): number => {
+      let best = 0;
+      for (const tier of tiers) {
+        if (y < tier.baseY || y > tier.baseY + tier.height) continue;
+        const r = tier.radius * (tier.baseY + tier.height - y) / tier.height;
+        if (r > best) best = r;
+      }
+      return best;
+    };
+
+    const potMat = new THREE.MeshStandardMaterial({
+      color: 0x8e2f3c,
+      roughness: 0.55,
+      metalness: 0.08,
+      envMap: this.envMap,
+      envMapIntensity: 0.45,
+    });
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.3, 0.46, 28), potMat);
+    pot.position.y = 0.23;
+    root.add(pot);
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xd7b26c,
+      metalness: 0.9,
+      roughness: 0.24,
+      envMap: this.envMap,
+      envMapIntensity: 1.3,
+    });
+    const potRim = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.03, 10, 32), goldMat);
+    potRim.rotation.x = Math.PI / 2;
+    potRim.position.y = 0.46;
+    root.add(potRim);
+
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x593e2a, roughness: 0.85, metalness: 0 });
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.55, 14), trunkMat);
+    trunk.position.y = 0.62;
+    root.add(trunk);
+
+    const foliageMats = [
+      new THREE.MeshStandardMaterial({
+        color: 0x2c5943,
+        roughness: 0.86,
+        metalness: 0.02,
+        flatShading: true,
+        envMap: this.envMap,
+        envMapIntensity: 0.22,
+      }),
+      new THREE.MeshStandardMaterial({
+        color: 0x32664d,
+        roughness: 0.86,
+        metalness: 0.02,
+        flatShading: true,
+        envMap: this.envMap,
+        envMapIntensity: 0.22,
+      }),
+    ];
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f3, roughness: 0.92, metalness: 0 });
+    tiers.forEach((tier, index) => {
+      const centerY = tier.baseY + tier.height / 2;
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(tier.radius, tier.height, 14, 1),
+        foliageMats[index % foliageMats.length],
+      );
+      cone.position.y = centerY;
+      root.add(cone);
+      // Frosted tip on each tier.
+      const snowHeight = tier.height * 0.24;
+      const snowRadius = tier.radius * 0.24;
+      const snow = new THREE.Mesh(
+        new THREE.ConeGeometry(snowRadius, snowHeight, 14, 1),
+        snowMat,
+      );
+      snow.position.y = centerY + tier.height / 2 - snowHeight / 2 + 0.008;
+      root.add(snow);
+    });
+
+    // Gold bead garland winding around the silhouette of the tree.
+    const beadCount = 84;
+    const beadGeo = new THREE.SphereGeometry(0.026, 8, 6);
+    const beads = new THREE.InstancedMesh(beadGeo, goldMat, beadCount);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < beadCount; i += 1) {
+      const t = i / (beadCount - 1);
+      const y = 0.9 + t * 2.42;
+      const angle = t * Math.PI * 2 * 4.4 + 0.4;
+      const r = radiusAt(y) + 0.025;
+      dummy.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      beads.setMatrixAt(i, dummy.matrix);
+    }
+    beads.instanceMatrix.needsUpdate = true;
+    root.add(beads);
+
+    // Warm fairy lights scattered between the branches.
+    const lightCount = 30;
+    const bulbGeo = new THREE.SphereGeometry(0.032, 8, 6);
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, lightCount);
+    const bulbColors = [new THREE.Color(0xffe2a0), new THREE.Color(0xffb3a6), new THREE.Color(0xd7e9ff)];
+    for (let i = 0; i < lightCount; i += 1) {
+      const t = (i + 0.35) / lightCount;
+      const y = 0.86 + t * 2.5;
+      const angle = i * 2.399963229728653 + 1.1;
+      const r = radiusAt(y) + 0.055;
+      dummy.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+      dummy.updateMatrix();
+      bulbs.setMatrixAt(i, dummy.matrix);
+      bulbs.setColorAt(i, bulbColors[i % bulbColors.length]);
+    }
+    bulbs.instanceMatrix.needsUpdate = true;
+    if (bulbs.instanceColor) bulbs.instanceColor.needsUpdate = true;
+    root.add(bulbs);
+
+    // Star on top.
+    const starShape = new THREE.Shape();
+    for (let i = 0; i < 10; i += 1) {
+      const angle = (i * Math.PI) / 5 - Math.PI / 2;
+      const r = i % 2 === 0 ? 0.21 : 0.09;
+      const x = Math.cos(angle) * r;
+      const y = Math.sin(angle) * r;
+      if (i === 0) starShape.moveTo(x, y);
+      else starShape.lineTo(x, y);
+    }
+    starShape.closePath();
+    const starGeo = new THREE.ExtrudeGeometry(starShape, {
+      depth: 0.05,
+      bevelEnabled: true,
+      bevelSize: 0.012,
+      bevelThickness: 0.012,
+      bevelSegments: 1,
+    });
+    starGeo.center();
+    const starMat = new THREE.MeshStandardMaterial({
+      color: 0xe8bd60,
+      metalness: 0.78,
+      roughness: 0.24,
+      emissive: 0x6b4712,
+      emissiveIntensity: 0.55,
+      envMap: this.envMap,
+      envMapIntensity: 1.25,
+    });
+    const star = new THREE.Mesh(starGeo, starMat);
+    star.position.y = 3.78;
+    root.add(star);
+    const starLight = new THREE.PointLight(0xffd79a, 0.55, 4.5);
+    starLight.position.set(0, 3.55, 0.35);
+    root.add(starLight);
+
+    // Hung meme ornaments, placed deterministically around the branches.
+    const stringMat = new THREE.LineBasicMaterial({ color: 0xd8b773, transparent: true, opacity: 0.8 });
+    ornaments.forEach((entry, index) => {
+      const y = 0.96 + ((index * 0.3819660112501051) % 1) * 2.3;
+      const angle = index * 2.399963229728653 + 0.45;
+      const surface = radiusAt(y) + 0.13;
+      const x = Math.cos(angle) * surface;
+      const z = Math.sin(angle) * surface;
+      const ornament = createOrnamentModel({
+        radius: 0.225,
+        photos: [entry.meme],
+        customPhoto: entry.customPhoto,
+        tint: entry.tint,
+        envMap: this.envMap,
+      });
+      const baseScale = 1;
+      const baseRotY = Math.PI / 2 - angle;
+      ornament.position.set(x, y, z);
+      ornament.rotation.y = baseRotY;
+      ornament.scale.setScalar(baseScale);
+      root.add(ornament);
+
+      const topY = y + 0.225 * 1.35;
+      const anchorRadius = Math.max(0.08, radiusAt(y + 0.42) - 0.02);
+      const stringGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(x * 0.985, topY, z * 0.985),
+        new THREE.Vector3(
+          Math.cos(angle) * anchorRadius,
+          y + 0.42,
+          Math.sin(angle) * anchorRadius,
+        ),
+      ]);
+      root.add(new THREE.Line(stringGeo, stringMat));
+
+      const appear = index === newestIndex;
+      this.treeOrnaments.push({
+        group: ornament,
+        baseY: y,
+        baseScale,
+        baseRotY,
+        phase: index * 1.73,
+        appear,
+        age: 0,
+      });
+      if (appear) {
+        ornament.scale.setScalar(0.001);
+        ornament.position.y = y + 0.55;
+      }
+    });
+
+    root.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
+    });
+    return root;
+  }
+
+  private updateTree(dt: number): void {
+    this.treeTime += dt;
+    if (this.treeRoot) {
+      const blend = 1 - Math.exp(-dt * 12);
+      this.treeYaw += (this.treeTargetYaw - this.treeYaw) * blend;
+      this.treeRoot.rotation.y = this.treeYaw;
+    }
+    for (const item of this.treeOrnaments) {
+      if (item.appear) {
+        item.age += dt;
+        const progress = Math.min(1, item.age / 0.7);
+        const k = easeOutBack(progress);
+        item.group.scale.setScalar(Math.max(0.001, item.baseScale * k));
+        item.group.position.y = item.baseY + (1 - progress) * 0.55;
+        if (progress >= 1) {
+          item.appear = false;
+          item.group.position.y = item.baseY;
+          item.group.scale.setScalar(item.baseScale);
+        }
+      }
+      item.group.rotation.x = Math.sin(this.treeTime * 1.15 + item.phase) * 0.045;
+      item.group.rotation.y = item.baseRotY + Math.sin(this.treeTime * 0.7 + item.phase) * 0.06;
+    }
+  }
+
+  private fitTreeCamera(instant: boolean): void {
+    const focusX = 0;
+    const focusY = 0.95;
+    const focusZ = 0;
+    const aspect = Math.max(0.2, this.camera.aspect);
+    const tanV = Math.tan((this.camera.fov * Math.PI) / 360);
+    const tanH = tanV * aspect;
+    const marginX = 0.82;
+    const marginY = 0.74;
+    const dir = this.cameraDir;
+    const upY = dir.z;
+    const upZ = -dir.y;
+    let distance = 1.2;
+    const consider = (x: number, y: number, z: number): void => {
+      const qx = x - focusX;
+      const qy = y - focusY;
+      const qz = z - focusZ;
+      const along = qx * dir.x + qy * dir.y + qz * dir.z;
+      const right = Math.abs(qx);
+      const up = Math.abs(qy * upY + qz * upZ);
+      distance = Math.max(
+        distance,
+        along + right / (tanH * marginX),
+        along + up / (tanV * marginY),
+      );
+    };
+    for (const x of [-1.35, 1.35]) {
+      for (const y of [-0.8, 3.35]) {
+        for (const z of [-1.35, 1.35]) consider(x, y, z);
+      }
+    }
+    this.desiredFocus.set(focusX, focusY, focusZ);
+    this.desiredDistance = distance * 1.02;
+    if (instant) {
+      this.cameraFocus.copy(this.desiredFocus);
+      this.cameraDistance = this.desiredDistance;
+      this.applyCamera();
+    }
+  }
+
   private resetInspect(): void {
     this.inspecting = false;
     this.inspectYaw = 0;
@@ -6559,8 +7080,8 @@ export class GameView {
     const mapping = this.wrapperMapping;
     const grabNode = solver.grabIndex !== null ? solver.nodes[solver.grabIndex] : null;
     const grabPull = clamp01(solver.grabLag() / 0.16);
-    const grabRadius = Math.min(solver.config.width, solver.config.height) * 0.24;
-    const strainRef = Math.max(0.02, mapping.tensionRef * 0.7);
+    const grabRadius = Math.min(solver.config.width, solver.config.height) * 0.2;
+    const strainRef = Math.max(0.02, mapping.tensionRef * 0.85);
 
     for (let i = 0; i < solver.nodeCount; i++) {
       const node = solver.nodes[i];
@@ -6569,11 +7090,11 @@ export class GameView {
       const tension = clamp01(node.strain / mapping.tensionRef);
       const factor = 1 + tension * mapping.highlight;
       color.setXYZ(i, factor, factor, factor);
-      let mask = clamp01((node.strain / strainRef - 0.35) / 0.65);
+      let mask = clamp01((node.strain / strainRef - 0.45) / 0.55);
       if (grabNode && grabPull > 0) {
         const dist = Math.hypot(node.x - grabNode.x, node.y - grabNode.y);
         const falloff = Math.max(0, 1 - dist / Math.max(0.05, grabRadius));
-        const grabMask = falloff * falloff * falloff * grabPull;
+        const grabMask = falloff * falloff * falloff * falloff * grabPull;
         if (grabMask > mask) mask = grabMask;
       }
       const clampedMask = clamp01(mask);
@@ -6685,7 +7206,7 @@ export class GameView {
     this.wrapperCreaseTension += (target - this.wrapperCreaseTension) * blend;
     const tension = clamp01(this.wrapperCreaseTension);
     const eased = tension * tension * (3 - 2 * tension);
-    crease.strength.value = 2.0 * eased;
-    crease.scale.value.set(1 - 0.42 * eased, 1 + 0.08 * eased);
+    crease.strength.value = 1.2 * eased;
+    crease.scale.value.set(1 - 0.32 * eased, 1 + 0.04 * eased);
   }
 }

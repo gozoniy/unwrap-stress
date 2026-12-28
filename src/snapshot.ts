@@ -99,7 +99,7 @@ function finalStageGift(gift: GiftSpec): GiftSpec {
 }
 
 async function preloadGiftPhoto(gift: GiftSpec): Promise<void> {
-  if (gift.item.kind !== 'painting') return;
+  if (gift.item.kind !== 'painting' && gift.item.kind !== 'ornament') return;
   if (gift.item.customPhoto) {
     getCustomPhotoTexture(gift.item.customPhoto);
     await whenCustomPhotoTextureReady(gift.item.customPhoto);

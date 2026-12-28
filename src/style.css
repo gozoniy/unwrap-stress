@@ -553,6 +553,8 @@ body::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  font: inherit;
+  cursor: pointer;
   min-height: 34px;
   padding: 0 14px;
   border: 1px solid var(--line);
@@ -574,6 +576,28 @@ body::before {
 
 .builder-link:active {
   transform: scale(0.97);
+}
+
+.builder-link[hidden] {
+  display: none;
+}
+
+.tree-link {
+  gap: 6px;
+}
+
+.tree-link b {
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn--gold {
+  border-color: rgba(255, 218, 146, 0.62);
+  background: #a56a22;
+  box-shadow: 0 12px 26px rgba(126, 84, 26, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  color: #fff9ed;
 }
 
 .gift-note {

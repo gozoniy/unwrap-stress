@@ -326,9 +326,9 @@ export function giftFromSharedConfig(config: SharedGiftConfig): GiftSpec {
   const ribbonLook = defaultRibbonLookFor(boxColor, palette);
   const boxless = config.boxless && kind === 'painting';
   const customPhoto = config.photoUrl ?? config.photo;
-  const item: ItemSpec = kind === 'painting'
+  const item: ItemSpec = kind === 'painting' || kind === 'ornament'
     ? {
-      kind: 'painting',
+      kind,
       name: def.name,
       ...(customPhoto ? { customPhoto } : { photos: [config.meme] }),
     }

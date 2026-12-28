@@ -162,6 +162,32 @@ describe('shared gift links', () => {
     }
   });
 
+  it('round-trips an ornament gift with its meme or custom picture', () => {
+    const decoded = sanitizeSharedGift({
+      ...v2Config,
+      kind: 'ornament',
+      boxless: true,
+      boxes: [{
+        color: '#f1ede4',
+        layers: [{ preset: 'satin', palette: 'ruby', pattern: 'snowflakes' }],
+      }],
+      meme: 16,
+    })!;
+    expect(decoded.kind).toBe('ornament');
+    expect(decoded.boxless).toBe(false);
+    const gift = giftFromSharedConfig(decoded);
+    expect(gift.item.kind).toBe('ornament');
+    expect(gift.item.photos).toEqual([16]);
+    expect(gift.box.width).toBe(gift.box.height);
+    expect(gift.boxless).toBe(false);
+
+    const custom = giftFromSharedConfig(sanitizeSharedGift({
+      ...decoded,
+      photoUrl: 'https://example.com/meme.jpg',
+    })!);
+    expect(custom.item.customPhoto).toBe('https://example.com/meme.jpg');
+  });
+
   it('keeps boxless gifts single-stage without box depth flags', () => {
     const decoded = sanitizeSharedGift({
       ...v2Config,
